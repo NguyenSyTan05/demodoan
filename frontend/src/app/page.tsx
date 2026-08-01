@@ -64,7 +64,7 @@ export default function MeetingRoom() {
       <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
         <div className="bg-gray-800 rounded-xl border border-gray-700 relative">
           <div className="absolute top-2 left-2 bg-black/50 px-2 py-1 rounded">
-            Bạn
+            You
           </div>
           <div className="flex items-center justify-center h-full text-gray-500">
             [Camera]
@@ -72,7 +72,7 @@ export default function MeetingRoom() {
         </div>
         <div className="bg-gray-800 rounded-xl border border-gray-700 relative">
           <div className="absolute top-2 left-2 bg-black/50 px-2 py-1 rounded">
-            Đối tác
+            Guests
           </div>
           <div className="flex items-center justify-center h-full text-gray-500">
             [Camera]
