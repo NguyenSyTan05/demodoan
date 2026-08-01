@@ -6,19 +6,14 @@ from pydantic import BaseModel
 
 app = FastAPI()
 
-origins = [
-    "https://nckh-demo-live-translate.vercel.app",
-    "http://localhost:3000",
-    "http://localhost:3001"
-]
-
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=["*"],  
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 DEEPL_API_KEY = ("f466a25e-2a1f-46ca-9581-14a1294e21da:fx")
 DEEPL_API_URL = "https://api-free.deepl.com/v2/translate"
 
