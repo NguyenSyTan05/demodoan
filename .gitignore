@@ -1,0 +1,23 @@
+# Thư viện và môi trường ảo
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Thông tin bí mật: KHÔNG bao giờ commit (giữ lại các file .env.example)
+.env
+.env.*
+!.env.example
+
+# Bản build / cache
+.next/
+.pytest_cache/
+*.log
+
+# Bản sao lưu frontend Vite cũ (nặng, chỉ để đối chiếu cục bộ)
+frontend_vite_backup/
+
+# Cơ sở dữ liệu cục bộ và file tạm của Office
+*.db
+~$*
