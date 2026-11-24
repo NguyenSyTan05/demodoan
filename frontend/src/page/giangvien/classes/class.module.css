@@ -612,6 +612,16 @@
   min-width: 150px;
 }
 
+.classDescriptionCell {
+  max-width: 220px;
+  margin-top: 2px;
+  overflow: hidden;
+  color: #64748b;
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .classNameCell {
   max-width: 220px;
   margin-top: 3px;

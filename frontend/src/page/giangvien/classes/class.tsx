@@ -653,6 +653,11 @@ export default function ClassManagement() {
                   </td>
                   <td className={styles.classNameColumn}>
                     <div className={styles.classNameCell}>{cls.name}</div>
+                    {cls.description && (
+                      <div className={styles.classDescriptionCell}>
+                        {cls.description}
+                      </div>
+                    )}
                   </td>
                   <td className={styles.scheduleCardCell}>
                     <div className={styles.scheduleCell}>
@@ -670,7 +675,7 @@ export default function ClassManagement() {
                   <td className={styles.hoursCardCell}>
                     <div className={styles.hoursProgressText}>
                       <span>
-                        {cls.hoursLearned ?? 0} / {cls.hours ?? 0} giờ
+                        {cls.hoursLearned ?? "?"} / {cls.hours ?? "?"} giờ
                       </span>
                       <span className={styles.hoursPercent}>
                         {cls.hours && cls.hours > 0

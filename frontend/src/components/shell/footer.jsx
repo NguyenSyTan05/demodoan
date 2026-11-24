@@ -8,12 +8,10 @@ import {
   Copy,
   Mail,
   MapPin,
-  Phone,
 } from "lucide-react";
 import "./footer.css";
 
 const contactEmail = "classbridge38@gmail.com";
-const contactPhone = "0336683102";
 
 export default function Footer({ language = "vi" }) {
   const isVi = language === "vi";
@@ -45,7 +43,6 @@ export default function Footer({ language = "vi" }) {
                 alt=""
                 width={38}
                 height={38}
-                priority
               />
             </span>
             <div className="site-footer-brand-copy">
@@ -69,7 +66,7 @@ export default function Footer({ language = "vi" }) {
           <h2>{isVi ? "ĐIỀU HƯỚNG & HỖ TRỢ" : "NAVIGATION & SUPPORT"}</h2>
           <ul>
             <li>
-              <Link to="/landing">{isVi ? "Trang chủ" : "Home"}</Link>
+              <Link to="/">{isVi ? "Trang chủ" : "Home"}</Link>
             </li>
             <li>
               <Link to="/#tinh-nang">{isVi ? "Giới thiệu" : "About"}</Link>
@@ -93,10 +90,6 @@ export default function Footer({ language = "vi" }) {
           <p className="site-footer-location">
             <MapPin size={15} aria-hidden="true" />
             <span>{isVi ? "Trường Chinh, Đà Nẵng, Việt Nam" : "Da Nang, Vietnam"}</span>
-          </p>
-          <p className="site-footer-location">
-            <Phone size={15} aria-hidden="true" />
-            <span>{contactPhone}</span>
           </p>
           <div className="site-footer-email">
             <Mail size={15} aria-hidden="true" />

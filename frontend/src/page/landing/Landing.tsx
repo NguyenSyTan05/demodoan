@@ -36,14 +36,14 @@ export default function Landing() {
   return (
     <div className={styles.container}>
       <header className={styles.header}>
-        <Link to="/landing" className={styles.logoWrapper}>
+        <Link to="/" className={styles.logoWrapper}>
           <span className={styles.logoIcon}>
             <Image
               src="/classbridge-logo-transparent.png"
               alt=""
               width={42}
               height={42}
-              priority
+              preload
             />
           </span>
           <span className={styles.logoText}>ClassBridge</span>

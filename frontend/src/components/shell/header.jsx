@@ -63,10 +63,6 @@ export default function Header({ user: authenticatedUser }) {
         className="app-header-brand"
         href="/"
         aria-label="ClassBridge"
-        onClick={(event) => {
-          event.preventDefault();
-          window.location.assign("/");
-        }}
       >
         <span className="app-header-brand-mark">
           <Image
@@ -74,7 +70,7 @@ export default function Header({ user: authenticatedUser }) {
             alt=""
             width={40}
             height={38}
-            priority
+            preload
           />
         </span>
         <span>ClassBridge</span>

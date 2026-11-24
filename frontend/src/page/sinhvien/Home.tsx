@@ -251,7 +251,7 @@ export default function StudentHome() {
 
         <div className={styles.topbarActions}>
           <button className={styles.bellButton} aria-label="Thông báo">🔔</button>
-          <span className={styles.userLabel} title="Tài khoản đang đăng nhập">Sinh Viên: {studentName || '—'}</span>
+          <span className={styles.userLabel} title="Tài khoản đang đăng nhập">Sinh viên: {studentName || '—'}</span>
           <div className={styles.avatar} title={studentName}>{initial}</div>
           <button className={styles.logoutBtn} onClick={handleLogout}>
             Đăng xuất
