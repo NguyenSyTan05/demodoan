@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from core.auth import require_user
 
 from modules.question_clustering.schema import (
     AggregateRequest,
@@ -30,6 +32,7 @@ router = APIRouter()
     "/api/v1/questions/aggregate",
     response_model=AggregateResponse,
     responses={422: {"model": ErrorResponse}, 400: {"model": ErrorResponse}},
+    dependencies=[Depends(require_user)],
 )
 async def aggregate_questions(payload: AggregateRequest, request: Request):
     """Gom cụm câu hỏi song ngữ EN/VI và chọn câu hỏi đại diện cho Giảng viên."""

@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from core import auth
 from core.ai import ai_service
 from core.session_scope import SessionScoped
 from modules.live_translate.rooms import RoomRegistry
@@ -35,6 +36,8 @@ logger = logging.getLogger("classbridge.lifespan")
 # --- Quản lý vòng đời (Lifespan): Tải toàn bộ model 1 lần khi khởi động ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Cấu hình xác thực sai (SECRET_KEY ngắn, AI_AUTH_MODE lạ) -> dừng trước khi nạp model
+    auth.validate_settings()
     logger.info("Đang tải toàn bộ mô hình AI lên bộ nhớ...")
     try:
         # 1. Tải Faster-Whisper và NLLB-200

@@ -12,7 +12,7 @@ import QAToast from '../../components/room/QAToast/QAToast';
 import Transcript from '../../components/room/Transcript/Transcript';
 import UserParticipant from '../../components/room/UserParticipant/UserParticipant';
 import BottomControles from '../../components/layout/BottomControles/BottomControles';
-import { aiUrl, aiWsUrl, currentSession } from '../../lib/ai';
+import { aiFetch, aiWsUrl, currentSession } from '../../lib/ai';
 
 // react-pdf dùng window/document nên chỉ được tải ở trình duyệt (không render phía server)
 const SlideViewer = dynamic(() => import('../../components/room/SlideViewer/SlideViewer'), { ssr: false });
@@ -248,7 +248,7 @@ export default function AIClassroomPage() {
     localStorage.setItem("room_questions", JSON.stringify(updatedQuestions));
 
     // Gửi câu hỏi lên kho chung phía server, gắn đúng phiên học (?session=)
-    fetch(aiUrl("/api/v1/questions"), {
+    aiFetch("/api/v1/questions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(newQuestion),

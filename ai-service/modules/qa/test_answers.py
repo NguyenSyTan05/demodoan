@@ -139,10 +139,11 @@ class TestAnswersWebSocketBroadcast:
         with api_client.websocket_connect("/api/v1/ws/qa") as ws:
             ws.receive_json()  # initial empty snapshot
 
-            api_client.post("/api/v1/answers", json={
+            # assert before waiting on the socket, so a failed POST cannot hang the test
+            assert api_client.post("/api/v1/answers", json={
                 "representative_id": "r1", "representative_text": "Q1",
                 "total_count": 3, "answer_text": "A1",
-            })
+            }).status_code == 200
 
             msg = ws.receive_json()
             assert msg["type"] == "upsert"
@@ -158,7 +159,7 @@ class TestAnswersWebSocketBroadcast:
         with api_client.websocket_connect("/api/v1/ws/qa") as ws:
             ws.receive_json()  # snapshot already containing r1
 
-            api_client.delete("/api/v1/answers/r1")
+            assert api_client.delete("/api/v1/answers/r1").status_code == 200
 
             msg = ws.receive_json()
             assert msg == {"type": "remove", "representative_id": "r1"}

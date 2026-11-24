@@ -4,16 +4,163 @@ conftest.py
 Shared pytest fixtures for be/tests/. Extracted from
 test_semantic_aggregation.py so test_answers.py (and any future API test
 module) can reuse the same stubbed-model TestClient without duplicating it.
+
+[AUTH] Tests run in AI_AUTH_MODE=enforce by default (export AI_AUTH_MODE=off to
+run the whole suite with auth disabled). The environment below is forced BEFORE
+core.auth / main are imported:
+  - SECRET_KEY : throwaway 32+ char test value (never the real one)
+  - FLASK_API_URL : fake host; the Flask call is served by an in-process
+    httpx MockTransport (``fake_flask`` fixture), the network is never used.
+``api_client`` sends a valid lecturer token and, when auth is enabled, adds
+``?session=<DEFAULT_TEST_SESSION>`` (a UUID, see ``sid``) to room routes that omit it (enforce mode rejects the
+legacy default scope with 422), so existing test bodies stay unchanged.
 """
 
 from __future__ import annotations
 
+import os
 import sys
+import time
 import types
+import uuid
+from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 import pytest
 
+TEST_SECRET_KEY = "ai-service-test-secret-0123456789-abcdefghijklmnop"
+FAKE_FLASK_URL = "http://flask.test"
+_TEST_SESSION_NS = uuid.UUID("6f1b8a52-3c1e-4d7e-9a43-2b9f0c6d7e11")
+
+
+def sid(name: str) -> str:
+    """Deterministic UUID session id for a readable test name (enforce mode
+    requires UUID session ids on room routes)."""
+    return str(uuid.uuid5(_TEST_SESSION_NS, name))
+
+
+DEFAULT_TEST_SESSION = sid("test-room")
+
+os.environ["SECRET_KEY"] = TEST_SECRET_KEY
+os.environ["FLASK_API_URL"] = FAKE_FLASK_URL
+os.environ.setdefault("AI_AUTH_MODE", "enforce")
+
+import jwt  # noqa: E402
+
+from core import auth  # noqa: E402
+
+auth.reload_settings()
+
+_real_httpx = auth.httpx
+
+# "student" is the legacy student role value Flask still accepts.
+ROLE_TO_ACCESS = {"giang_vien": "lecturer", "sinh_vien": "student", "student": "student", "admin": "admin"}
+ROLE_EMAIL = {"giang_vien": "gv@example.com", "sinh_vien": "sv@example.com", "student": "sv-legacy@example.com",
+              "admin": "admin@example.com"}
+
+# Routes guarded by require_room_access (need ?session= in enforce mode).
+ROOM_PREFIXES = (
+    "/api/v1/questions",
+    "/api/v1/answers",
+    "/api/v1/slides",
+    "/api/v1/ws/qa",
+    "/api/v1/ws/slides",
+)
+
+
+# =====================================================================
+# Tokens
+# =====================================================================
+
+def make_token(role: str = "giang_vien", sub: str | None = None, *, key: str = TEST_SECRET_KEY,
+               algorithm: str = "HS256", ttl: int = 3600, **overrides) -> str:
+    """HS256 token shaped like the ones flask-jwt-extended issues."""
+    now = int(time.time())
+    claims = {
+        "sub": sub if sub is not None else ROLE_EMAIL.get(role, "user@example.com"),
+        "role": role,
+        "type": "access",
+        "jti": str(uuid.uuid4()),
+        "iat": now,
+        "nbf": now,
+        "exp": now + ttl,
+    }
+    claims.update(overrides)
+    claims = {k: v for k, v in claims.items() if v is not None}
+    return jwt.encode(claims, key, algorithm=algorithm)
+
+
+def bearer(role: str = "giang_vien", **kwargs) -> dict:
+    return {"Authorization": "Bearer " + make_token(role, **kwargs)}
+
+
+# =====================================================================
+# Fake Flask (/auth/sessions/<id>/access)
+# =====================================================================
+
+class FakeFlask:
+    """Answers ai-service's room-access call. Default: access derived from the
+    token's role (lecturer/student/admin). Override per session with respond()."""
+
+    def __init__(self) -> None:
+        self.calls: list = []
+        self.overrides: dict[str, tuple[int, object]] = {}
+        self.default: tuple[int, object] | None = None
+        self.error: Exception | None = None
+
+    def respond(self, session: str | None, status: int, body: object = None) -> None:
+        """session=None sets the response for every session."""
+        if session is None:
+            self.default = (status, body)
+        else:
+            self.overrides[session] = (status, body)
+
+    def fail_with(self, exc: Exception) -> None:
+        self.error = exc
+
+    def handler(self, request):
+        self.calls.append(request)
+        if self.error is not None:
+            raise self.error
+        parts = request.url.path.strip("/").split("/")
+        # auth / sessions / <id> / access
+        session = parts[2] if len(parts) == 4 and parts[:2] == ["auth", "sessions"] else None
+        spec = self.overrides.get(session) or self.default
+        if spec is None:
+            token = request.headers.get("authorization", "").removeprefix("Bearer ")
+            claims = jwt.decode(token, options={"verify_signature": False})
+            role = claims.get("role")
+            spec = (200, {"session_id": session, "role": role, "access": ROLE_TO_ACCESS.get(role)})
+        status, body = spec
+        if isinstance(body, (bytes, str)):
+            return _real_httpx.Response(status, content=body)
+        return _real_httpx.Response(status, json=body)
+
+    def session_calls(self) -> list[str]:
+        return [r.url.path for r in self.calls]
+
+
+@pytest.fixture(autouse=True)
+def fake_flask(monkeypatch):
+    auth.reload_settings()  # env may have been changed by the previous test; also clears cache
+    fake = FakeFlask()
+    transport = _real_httpx.MockTransport(fake.handler)
+
+    def async_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return _real_httpx.AsyncClient(*args, **kwargs)
+
+    monkeypatch.setattr(
+        auth, "httpx",
+        types.SimpleNamespace(AsyncClient=async_client, HTTPError=_real_httpx.HTTPError),
+    )
+    yield fake
+    auth._access_cache.clear()
+
+
+# =====================================================================
+# Model stub + TestClients
+# =====================================================================
 
 class _StubSentenceTransformer:
     """[TEST DOUBLE] Stands in for the real multilingual model so API
@@ -41,8 +188,58 @@ def stub_model_module(monkeypatch):
     yield
 
 
+def _has_header(headers, name: str) -> bool:
+    if headers is None:
+        return False
+    keys = headers.keys() if hasattr(headers, "keys") else [k for k, _ in headers]
+    return any(str(k).lower() == name for k in keys)
+
+
+def _with_default_session(url):
+    if not auth.settings.enabled:
+        return url
+    text = str(url)
+    parts = urlsplit(text)
+    if not parts.path.startswith(ROOM_PREFIXES):
+        return url
+    if "session" in parse_qs(parts.query, keep_blank_values=True):
+        return url
+    return text + ("&" if parts.query else "?") + "session=" + DEFAULT_TEST_SESSION
+
+
+def _authed_client_class():
+    from fastapi.testclient import TestClient
+
+    class AuthedTestClient(TestClient):
+        """Adds a lecturer token (and a default room in enforce mode) when the test
+        did not set them itself."""
+
+        default_role = "giang_vien"
+
+        def request(self, method, url, **kwargs):
+            headers = kwargs.get("headers")
+            if not _has_header(headers, "authorization"):
+                merged = dict(headers or {})
+                merged.update(bearer(self.default_role))
+                kwargs["headers"] = merged
+            return super().request(method, _with_default_session(url), **kwargs)
+
+        def websocket_connect(self, url, *args, **kwargs):
+            return super().websocket_connect(_with_default_session(url), *args, **kwargs)
+
+    return AuthedTestClient
+
+
 @pytest.fixture()
 def api_client(stub_model_module):
+    import main
+    with _authed_client_class()(main.app) as client:
+        yield client
+
+
+@pytest.fixture()
+def raw_client(stub_model_module):
+    """Plain TestClient: no token, no default session (for auth tests)."""
     from fastapi.testclient import TestClient
     import main
     with TestClient(main.app) as client:

@@ -1,6 +1,9 @@
 "use client";
 
 import { Link } from "@/lib/router-compat";
+import { useStoredSession } from "@/lib/session";
+import api from "../../services/api";
+import authService from "../../services/auth.service";
 import {
   GraduationCap,
   ArrowRight,
@@ -14,6 +17,21 @@ import styles from "./landing.module.css";
 
 // Trang chủ giới thiệu (giao diện lấy từ dự án /sinhvien)
 export default function Landing() {
+  // Đã đăng nhập (token còn hạn) -> hiện tài khoản và đưa thẳng vào trang theo vai trò
+  const session = useStoredSession();
+  const startHref = session ? session.home : "/login";
+
+  const handleLogout = async () => {
+    try {
+      await api.post("/auth/logout"); // ghi audit log, lỗi cũng bỏ qua (giống trang sinh viên)
+    } catch {
+      /* ignore */
+    }
+    authService.logout();
+    // Báo cho useStoredSession cập nhật ngay trong tab hiện tại
+    window.dispatchEvent(new Event("storage"));
+  };
+
   return (
     <div className={styles.container}>
       <header className={styles.header}>
@@ -31,8 +49,21 @@ export default function Landing() {
         </nav>
 
         <div className={styles.authGroup}>
-          <Link to="/login" className={styles.loginBtn}>Đăng nhập</Link>
-          <Link to="/register" className={styles.signupBtn}>Đăng ký</Link>
+          {session ? (
+            <>
+              <button type="button" onClick={handleLogout} className={styles.loginBtn}>
+                Đăng xuất
+              </button>
+              <Link to={session.home} className={styles.signupBtn}>
+                {session.user.full_name || session.user.email || "Tài khoản"} · Vào hệ thống
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link to="/login" className={styles.loginBtn}>Đăng nhập</Link>
+              <Link to="/register" className={styles.signupBtn}>Đăng ký</Link>
+            </>
+          )}
         </div>
       </header>
 
@@ -54,7 +85,7 @@ export default function Landing() {
         </p>
 
         <div className={styles.actionButtons}>
-          <Link to="/login" className={styles.actionLink}>
+          <Link to={startHref} className={styles.actionLink}>
             <button type="button" className={styles.primaryBtn}>
               Vào phòng học ngay
               <ArrowRight size={16} />

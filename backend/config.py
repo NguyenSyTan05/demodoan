@@ -1,3 +1,4 @@
+import math
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -11,10 +12,39 @@ if not email_config_path.exists():
 load_dotenv(email_config_path, override=True)
 
 
+MIN_SECRET_KEY_LENGTH = 32
+
+
+def _require_secret_key():
+    value = os.getenv("SECRET_KEY")
+    if not value or len(value) < MIN_SECRET_KEY_LENGTH:
+        raise RuntimeError(
+            "Thiếu hoặc SECRET_KEY quá ngắn: biến môi trường SECRET_KEY là bắt buộc "
+            f"và phải dài ít nhất {MIN_SECRET_KEY_LENGTH} ký tự. "
+            "Hãy đặt một chuỗi ngẫu nhiên dài trong backend/.env, ví dụ tạo bằng: "
+            'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+        )
+    return value
+
+
+def _token_hours(name, default):
+    """Số giờ sống của JWT theo vai trò; phải là số dương."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return float(default)
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0.0
+    if not (math.isfinite(value) and value > 0):
+        raise RuntimeError(f"{name} phải là số giờ dương (ví dụ 1, 4, 8), nhận được: {raw!r}")
+    return value
+
+
 class Config:
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SECRET_KEY = os.getenv("SECRET_KEY", "dev_secret_key")
+    SECRET_KEY = _require_secret_key()
     FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
     SMTP_HOST = os.getenv("SMTP_HOST")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
@@ -23,3 +53,7 @@ class Config:
     SMTP_FROM = os.getenv("SMTP_FROM")
     SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
     EMAIL_VALIDATION_API_KEY = os.getenv("EMAIL_VALIDATION_API_KEY")
+    # Thời hạn access token theo vai trò (giờ). Cùng một SECRET_KEY ký cho mọi vai trò.
+    ADMIN_TOKEN_HOURS = _token_hours("ADMIN_TOKEN_HOURS", 1)
+    LECTURER_TOKEN_HOURS = _token_hours("LECTURER_TOKEN_HOURS", 8)
+    STUDENT_TOKEN_HOURS = _token_hours("STUDENT_TOKEN_HOURS", 4)
