@@ -1,11 +1,11 @@
 "use client";
 
+import Image from "next/image";
 import { Link } from "@/lib/router-compat";
 import { useStoredSession } from "@/lib/session";
 import api from "../../services/api";
 import authService from "../../services/auth.service";
 import {
-  GraduationCap,
   ArrowRight,
   Play,
   Brain,
@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Sparkles,
 } from "lucide-react";
+import Footer from "@/components/shell/footer";
 import styles from "./landing.module.css";
 
 // Trang chủ giới thiệu (giao diện lấy từ dự án /sinhvien)
@@ -35,10 +36,16 @@ export default function Landing() {
   return (
     <div className={styles.container}>
       <header className={styles.header}>
-        <Link to="/" className={styles.logoWrapper}>
-          <div className={styles.logoIcon}>
-            <GraduationCap size={22} color="#ffffff" />
-          </div>
+        <Link to="/landing" className={styles.logoWrapper}>
+          <span className={styles.logoIcon}>
+            <Image
+              src="/classbridge-logo-transparent.png"
+              alt=""
+              width={42}
+              height={42}
+              priority
+            />
+          </span>
           <span className={styles.logoText}>ClassBridge</span>
         </Link>
 
@@ -116,42 +123,7 @@ export default function Landing() {
         </div>
       </aside>
 
-      <footer className={styles.footer}>
-        <div className={styles.footerContainer}>
-          <div className={styles.footerContent}>
-            <div className={styles.footerBrand}>
-              <img src="/logotachnen.png" className={styles.footerLogo} alt="Logo" />
-              <p>ClassBridge - AI</p>
-            </div>
-            <div className={styles.footerColumn}>
-              <h3>Điều hướng</h3>
-              <ul>
-                <li><Link to="/">Trang chủ</Link></li>
-                <li><a href="#">Giới thiệu</a></li>
-              </ul>
-            </div>
-            <div className={styles.footerColumn}>
-              <h3>Hỗ trợ</h3>
-              <ul>
-                <li><a href="#">Chính sách Bảo mật</a></li>
-                <li><a href="#">Điều khoản Dịch vụ</a></li>
-                <li><a href="#">Trung tâm trợ giúp</a></li>
-              </ul>
-            </div>
-            <div className={styles.footerColumn}>
-              <h3>Liên hệ</h3>
-              <ul>
-                <li>Đà Nẵng</li>
-                <li>classbridge38@gmail.com</li>
-              </ul>
-            </div>
-          </div>
-          <div className={styles.footerCopyright}>
-            &copy; 2026 ClassBridge - AI. Trợ giảng hỗ trợ công nghệ dành cho
-            giảng viên nước ngoài tại DTU.
-          </div>
-        </div>
-      </footer>
+      <Footer language="vi" />
     </div>
   );
 }
