@@ -65,8 +65,40 @@ class TestLanguage:
 
     def test_trust_whisper_for_plain_text(self):
         assert decide_language("Hello everyone", "en", 0.99) == "en"
-        assert decide_language("Hello everyone", "vi", 0.6) == "vi"
+        # Từ vựng tiếng Anh rõ ràng thắng nhãn sai của Whisper; câu không có từ nhận diện thì tin Whisper
+        assert decide_language("Hello everyone", "vi", 0.6) == "en"
+        assert decide_language("Okay", "vi", 0.6) == "vi"
 
     def test_unaccented_vietnamese_fallback(self):
         assert decide_language("xin chao cac ban", "ko", 0.2) == "vi"
         assert decide_language("good morning", None, 0.0) == "en"
+
+
+class TestRegressionFalsePositives:
+    """Các câu thật từng bị bộ lọc loại nhầm (review module STT)."""
+
+    def test_sentences_containing_media_words_kept(self):
+        for t in (
+            "Today we process an image with a CNN.",
+            "In this video lecture we cover deadlock.",
+            "Hãy xem video này để hiểu rõ hơn.",
+            "Ảnh đầu vào là một picture 28 nhân 28.",
+        ):
+            assert not is_hallucination(t, no_speech_prob=0.1, avg_logprob=-0.4), t
+
+    def test_bare_media_word_still_blocked(self):
+        for t in ("Picture.", "Video", "image"):
+            assert is_hallucination(t, no_speech_prob=0.1, avg_logprob=-0.2), t
+
+    def test_greetings_kept_when_confident(self):
+        for t in ("Xin chào các bạn.", "Cảm ơn các bạn.", "Thank you.", "Tạm biệt các bạn.", "Hello"):
+            assert not is_hallucination(t, no_speech_prob=0.05, avg_logprob=-0.3), t
+
+    def test_greetings_blocked_when_low_confidence(self):
+        for t in ("Xin chào các bạn.", "Thank you.", "Cảm ơn các bạn."):
+            assert is_hallucination(t, no_speech_prob=0.7, avg_logprob=-0.3), t
+            assert is_hallucination(t, no_speech_prob=0.05, avg_logprob=-1.2), t
+
+    def test_finalize_keeps_trailing_media_word_of_real_sentence(self):
+        assert finalize_text("We process an image").lower().endswith("image")
+        assert finalize_text("Explain the cloud architecture. Picture.") == "Explain the cloud architecture."

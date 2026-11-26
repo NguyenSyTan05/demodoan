@@ -27,8 +27,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import itertools
 import logging
+import os
+import re
 import time
+import wave
+from pathlib import Path
 from typing import Any
 
 import numpy
@@ -36,13 +41,21 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from core.ai import ai_service
 from core.session_scope import normalize_session
-from modules.live_translate.audio_utils import xuly_am_thanh
+from modules.live_translate.audio_utils import (
+    TARGET_SAMPLE_RATE,
+    decode_pcm16,
+    decode_pcm32,
+    preprocess_audio_for_stt,
+    xuly_am_thanh,
+)
 from modules.live_translate.rooms import HISTORY_LIMIT, RoomRegistry
 from modules.live_translate.segmenter import UtteranceSegmenter
 from modules.live_translate.speech_engine import SpeechEngine
 from modules.live_translate.text_filters import (
+    apply_vi_tone_correction,
     decide_language,
     finalize_text,
+    is_decoder_loop,
     is_hallucination,
     remove_repeated_phrases,
 )
@@ -55,17 +68,52 @@ MAX_FRAME_BYTES = 8 * 1024 * 1024
 MAX_QUEUE = 8  # số câu chờ nhận dạng; đầy thì bỏ câu cũ nhất để không trễ dần
 LANGS = {"auto", "vi", "en"}
 
+# Ghi âm giọng giảng viên để đối chiếu/đo WER: MẶC ĐỊNH TẮT (quyền riêng tư + dung lượng đĩa).
+# Bật bằng STT_SAVE_AUDIO=1. Mỗi câu một file WAV tên duy nhất, và một file PCM16 thô nối đuôi cho cả buổi
+# (ghi nối đuôi nên chi phí tuyến tính; mở bằng Audacity: Import > Raw, signed 16-bit, 16000 Hz, mono).
+_seg_counter = itertools.count(1)  # time_ns trên Windows có độ phân giải thô -> có thể trùng tên
+_RECORDINGS_DIR = Path(__file__).resolve().parents[2] / "transcripts" / "recordings"
+
+
+def _save_audio_enabled() -> bool:
+    return os.getenv("STT_SAVE_AUDIO") == "1"
+
+
+def _safe_session_name(session: str | None) -> str:
+    return re.sub(r"[^a-zA-Z0-9_\-]", "_", session or "default")[:80] or "default"
+
+
+def _save_utterance_wav(session: str, audio: numpy.ndarray) -> str | None:
+    """Lưu WAV 16 kHz mono của một câu nói (tên theo thời gian, không bao giờ ghi đè câu khác)
+    và nối thêm PCM thô vào file cả buổi. Không bao giờ ném lỗi."""
+    try:
+        safe = _safe_session_name(session)
+        sess_dir = _RECORDINGS_DIR / safe
+        sess_dir.mkdir(parents=True, exist_ok=True)
+        seg_path = sess_dir / f"seg_{int(time.time())}_{next(_seg_counter):06d}.wav"
+        norm = preprocess_audio_for_stt(audio)
+        pcm16 = numpy.clip(norm * 32767.0, -32768, 32767).astype(numpy.int16).tobytes()
+        with wave.open(str(seg_path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(TARGET_SAMPLE_RATE)
+            wf.writeframes(pcm16)
+        with open(_RECORDINGS_DIR / f"{safe}_full_lecture.pcm16", "ab") as full:
+            full.write(pcm16)
+        return str(seg_path)
+    except Exception:
+        logger.debug("Không lưu được WAV cho phiên '%s'", session, exc_info=True)
+        return None
+
 
 def decode_frame(data: bytes, fmt: str) -> numpy.ndarray:
     """Giải mã một gói nhị phân thành PCM float32 16 kHz mono."""
     if not data or len(data) > MAX_FRAME_BYTES:
         return numpy.empty(0, dtype=numpy.float32)
     if fmt == "pcm16":
-        usable = len(data) - (len(data) % 2)
-        return numpy.frombuffer(data[:usable], dtype=numpy.int16).astype(numpy.float32) / 32768.0
+        return decode_pcm16(data)
     if fmt == "pcm32":
-        usable = len(data) - (len(data) % 4)
-        return numpy.nan_to_num(numpy.frombuffer(data[:usable], dtype=numpy.float32).copy())
+        return decode_pcm32(data)
     return xuly_am_thanh(data)  # webm/opus (bản cũ)
 
 
@@ -101,14 +149,28 @@ async def _process_utterance(
     started = time.perf_counter()
     wall_end = time.time()  # lúc câu nói kết thúc (xấp xỉ: ngay khi nhận dạng bắt đầu)
 
-    result = await asyncio.to_thread(engine.transcribe, audio, None if language == "auto" else language)
+    wav_path = await asyncio.to_thread(_save_utterance_wav, scope, audio) if _save_audio_enabled() else None
+
+    forced_lang = None if language == "auto" else language
+    result = await asyncio.to_thread(engine.transcribe, audio, forced_lang)
     if result is None:
+        return
+    if is_decoder_loop(result.text):
         return
     text = finalize_text(result.text)
     if not text or is_hallucination(
-        text, no_speech_prob=result.no_speech_prob, avg_logprob=result.avg_logprob
+        text,
+        no_speech_prob=result.no_speech_prob,
+        avg_logprob=result.avg_logprob,
+        forced_lang=forced_lang,
+        detected_lang=result.language,
     ):
         return
+
+    # Sửa dấu thanh tiếng Việt (underthesea nếu đã cài; chạy ngoài event loop)
+    lang_hint = forced_lang or result.language
+    if lang_hint == "vi" or (lang_hint is None and result.language_prob < 0.7):
+        text = await asyncio.to_thread(apply_vi_tone_correction, text)
 
     source = decide_language(text, result.language, result.language_prob)
     target = "vi" if source == "en" else "en"
@@ -153,7 +215,7 @@ async def _process_utterance(
             {"type": "result", "segment_id": segment_id, "original_text": text,
              "translated_text": translated, "source_lang": source, "target_lang": target,
              "stt_sec": stt_seconds, "duration_sec": round(time.perf_counter() - started, 3),
-             "timestamp": stamp},
+             "audio_file": wav_path, "timestamp": stamp},
         )
 
     task = asyncio.create_task(translate())
