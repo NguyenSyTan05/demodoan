@@ -1,0 +1,20 @@
+# Mẫu cấu hình Cloudflare Tunnel. Sao chép thành  %USERPROFILE%\.cloudflared\config.yml
+# rồi thay <TUNNEL_ID> và đường dẫn file credentials do `cloudflared tunnel create` in ra.
+tunnel: <TUNNEL_ID>
+credentials-file: C:\Users\<TEN_USER_WINDOWS>\.cloudflared\<TUNNEL_ID>.json
+
+# Dùng 127.0.0.1 (không dùng "localhost"): trên Windows localhost có thể phân giải sang IPv6 (::1)
+# trong khi Flask/uvicorn chỉ nghe IPv4 -> Cloudflare báo 502 ngẫu nhiên.
+ingress:
+  # /internal/* chỉ dành cho ai-service gọi Flask trực tiếp trên máy này (không qua tunnel).
+  # Chặn ở đây để không ai từ internet chạm được. Rule này PHẢI đứng trước rule api.
+  - hostname: api.classbridgedtu.id.vn
+    path: ^/internal(/|$)
+    service: http_status:404
+  - hostname: api.classbridgedtu.id.vn
+    service: http://127.0.0.1:5000      # Flask (serve.py)
+  - hostname: app.classbridgedtu.id.vn
+    service: http://127.0.0.1:4000      # Next.js (npm start)
+  - hostname: ai.classbridgedtu.id.vn
+    service: http://127.0.0.1:8000      # FastAPI (WebSocket tự được hỗ trợ)
+  - service: http_status:404            # dòng cuối bắt buộc

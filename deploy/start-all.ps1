@@ -1,0 +1,69 @@
+﻿<#
+  Khởi động toàn bộ ClassBridge để demo qua Cloudflare Tunnel (tên miền classbridgedtu.id.vn).
+  Chạy từ thư mục gốc dự án:   powershell -ExecutionPolicy Bypass -File deploy\start-all.ps1
+  Tuỳ chọn:  -SkipBuild   (bỏ qua `npm run build` khi frontend chưa đổi)
+             -NoTunnel    (chỉ chạy dịch vụ, ví dụ để thử trên localhost)
+
+  Điều kiện: đã làm xong deploy\README.md (cài cloudflared, tạo tunnel, backend\.env, frontend\.env.production.local).
+  Script KHÔNG in giá trị bí mật. SECRET_KEY của ai-service được lấy từ backend\.env để hai bên luôn trùng nhau.
+#>
+param([switch]$SkipBuild, [switch]$NoTunnel)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$envFile = Join-Path $root "backend\.env"
+if (-not (Test-Path $envFile)) { throw "Thiếu backend\.env (xem deploy\README.md)" }
+
+# Lấy SECRET_KEY từ backend\.env (không in ra màn hình)
+$line = Get-Content $envFile | Where-Object { $_ -match '^\s*SECRET_KEY\s*=' } | Select-Object -First 1
+if (-not $line) { throw "backend\.env chưa có SECRET_KEY" }
+$secret = ($line -replace '^\s*SECRET_KEY\s*=\s*', '').Trim().Trim('"').Trim("'")
+if ($secret.Length -lt 32) { throw "SECRET_KEY trong backend\.env phải dài tối thiểu 32 ký tự" }
+
+function Start-Window($title, $workdir, $command) {
+    # Mỗi dịch vụ một cửa sổ PowerShell riêng, giữ mở để xem log
+    Start-Process powershell -ArgumentList @(
+        "-NoExit", "-ExecutionPolicy", "Bypass", "-Command",
+        "`$host.UI.RawUI.WindowTitle = '$title'; Set-Location '$workdir'; $command"
+    ) | Out-Null
+}
+
+$venvB = Join-Path $root "backend\.venv\Scripts\Activate.ps1"
+$venvA = Join-Path $root "ai-service\.venv\Scripts\Activate.ps1"
+$actB = if (Test-Path $venvB) { "& '$venvB'; " } else { "" }
+$actA = if (Test-Path $venvA) { "& '$venvA'; " } else { "" }
+
+# 1) Flask: đứng sau tunnel nên TRUST_PROXY=1; chỉ nghe localhost
+Start-Window "ClassBridge - Flask :5000" (Join-Path $root "backend") `
+    "$actB`$env:TRUST_PROXY='1'; python serve.py"
+
+# 2) ai-service: SECRET_KEY phải giống Flask; chỉ nhận origin của frontend.
+#    Đặt biến môi trường ở tiến trình cha rồi để cửa sổ con kế thừa, KHÔNG nhúng khóa vào dòng lệnh
+#    (dòng lệnh của tiến trình hiện trong Task Manager / Win32_Process).
+$env:SECRET_KEY = $secret
+$env:FLASK_API_URL = "http://127.0.0.1:5000"
+$env:AI_ALLOWED_ORIGINS = "https://app.classbridgedtu.id.vn"
+Start-Window "ClassBridge - AI :8000" (Join-Path $root "ai-service") `
+    "${actA}python -m uvicorn main:app --host 127.0.0.1 --port 8000"
+Remove-Item Env:SECRET_KEY, Env:FLASK_API_URL, Env:AI_ALLOWED_ORIGINS -ErrorAction SilentlyContinue
+
+# 3) Frontend: bản build production (KHÔNG dùng npm run dev khi truy cập qua tên miền)
+$fe = Join-Path $root "frontend"
+if (-not $SkipBuild) {
+    Write-Host "Đang build frontend (có thể mất 1-3 phút)..."
+    Push-Location $fe; npm run build; $code = $LASTEXITCODE; Pop-Location
+    if ($code -ne 0) { throw "npm run build thất bại" }
+}
+Start-Window "ClassBridge - Frontend :4000" $fe "npm start"
+
+# 4) Cloudflare Tunnel
+if (-not $NoTunnel) {
+    if (-not (Get-Command cloudflared -ErrorAction SilentlyContinue)) {
+        throw "Chưa cài cloudflared (xem deploy\README.md bước 1)"
+    }
+    Start-Window "ClassBridge - Tunnel" $root "cloudflared tunnel run classbridge"
+}
+
+Write-Host ""
+Write-Host "Đã mở các cửa sổ dịch vụ. Chờ ai-service nạp model (vài phút lần đầu) rồi chạy:"
+Write-Host "  powershell -File deploy\check-health.ps1"
