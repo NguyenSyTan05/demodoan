@@ -16,6 +16,7 @@ lecturer_classes_bp = importlib.import_module(
     "routes.giangvien.classes.class"
 ).lecturer_classes_bp
 
+from routes.internal_sync import internal_sync_bp
 from routes.login import login_bp
 from routes.register_account_student import register_account_bp
 from routes.student_classes import student_classes_bp, student_sessions_bp
@@ -36,6 +37,7 @@ route_blueprints = (
     lecturer_quick_questions_bp,
     lecturer_session_detail_bp,
     giangvien_dashboard_bp,
+    internal_sync_bp,
     lecturer_classes_bp,
     login_bp,
     send_verification_bp,

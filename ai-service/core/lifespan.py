@@ -18,6 +18,7 @@ from fastapi import FastAPI
 
 from core import auth
 from core.ai import ai_service
+from core.flask_sync import FlaskSync
 from core.session_scope import SessionScoped
 from modules.live_translate.rooms import RoomRegistry
 from modules.live_translate.speech_engine import WhisperEngine
@@ -88,6 +89,12 @@ async def lifespan(app: FastAPI):
         app.state.slide_decks = SessionScoped[SlideDeck](SlideDeck, max_sessions=MAX_DECKS)
         app.state.slide_manager = QAConnectionManager()
         logger.info("Slide event store sẵn sàng (theo phiên, InMemory — chưa có database)")
+
+        # 7. Lưu bền qua Flask (câu hỏi, trả lời, phụ đề): ghi nền + nạp lại phòng khi cần.
+        #    ai-service không có DATABASE_URL; xem core/flask_sync.py. Tắt bằng AI_PERSIST_MODE=off.
+        app.state.flask_sync = FlaskSync.from_env()
+        await app.state.flask_sync.start()
+        logger.info("Lưu bền qua Flask: %s", "bật" if app.state.flask_sync.enabled else "tắt")
     except Exception as exc:
         logger.critical("LỖI KHỞI ĐỘNG: Không thể tải mô hình: %s", exc)
         raise exc
@@ -95,6 +102,8 @@ async def lifespan(app: FastAPI):
     yield
 
     logger.info("Đang tắt dịch vụ ClassBridge...")
+    await app.state.flask_sync.stop()
+    app.state.flask_sync = None
     app.state.aggregator = None
     app.state.speech_engine = None
     app.state.live_rooms = None

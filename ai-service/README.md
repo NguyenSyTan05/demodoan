@@ -40,6 +40,20 @@ ai-service không tự đọc file `.env`; đặt biến trong shell (xem `.env.
 | `POST /api/v1/translate`, `POST /api/v1/questions/aggregate` | token hợp lệ bất kỳ (không kiểm phòng) |
 | `/healthz`, 3 WebSocket | chưa kiểm tra |
 
+## Lưu bền qua Flask (`core/flask_sync.py`)
+RAM vẫn phục vụ realtime; câu hỏi, câu trả lời và phụ đề (+ bản dịch) còn được ghi nền vào PostgreSQL **qua Flask**
+(`/internal/...` trong `backend/routes/internal_sync.py`). ai-service không có `DATABASE_URL`.
+- Xác thực: ai-service tự ký JWT 5 phút bằng `SECRET_KEY` (`role="service"`, `type="internal"`); Flask chỉ nhận token này ở `/internal`
+  và từ chối nó ở mọi route khác; token người dùng bị 403 ở `/internal`. Không có bí mật mới.
+- Ghi nền: hàng đợi 1000 thao tác, một worker gửi theo thứ tự, thử lại tối đa 3 lần (lỗi mạng/5xx), bỏ khi 4xx hoặc hàng đợi đầy
+  (có log). Flask lỗi không làm hỏng REST/WebSocket. Idempotent: gửi lại không tạo bản trùng.
+- Nạp lại: lần đầu một phòng được truy cập sau khi khởi động, kéo câu hỏi/trả lời (`GET /internal/sessions/<id>/qa`) và
+  `seq` + 50 dòng phụ đề gần nhất (`.../transcripts`) từ Flask. Flask lỗi -> dùng RAM trống, 30 giây sau thử lại.
+- `AI_PERSIST_MODE=off` tắt hẳn (test mặc định tắt). Thiếu/ngắn `SECRET_KEY` -> tự tắt kèm cảnh báo.
+- Chỉ lưu khi `session` là UUID; câu hỏi của giảng viên/quản trị chỉ ở RAM (bảng `questions` cần `student_session_id`).
+- Phụ đề: WebSocket chưa xác thực nên ai biết `session_id` đều có thể kích hoạt ghi; Flask chỉ nhận khi phiên tồn tại và chưa ENDED/CANCELLED.
+- Chưa lưu: sự kiện chuyển slide (lượt sau).
+
 ## Dịch trực tiếp: `WS /api/v1/ws/live-translate`
 | Tham số | Ý nghĩa |
 |---|---|
@@ -67,5 +81,5 @@ Người vào muộn (progressive) nhận `{"type":"history","items":[...]}` (50
 - **WebSocket chưa xác thực**: REST đã kiểm JWT + quyền phòng, nhưng ai biết `session_id` vẫn nghe được
   WebSocket và gửi được âm thanh nếu khai `role=lecturer` (giai đoạn 2).
 - Quyền phòng được nhớ tối đa 5 phút: token bị thu hồi / sinh viên bị gỡ khỏi lớp vẫn còn quyền đến khi hết hạn cache.
-- Kho dữ liệu là in-memory, mất khi khởi động lại (chưa có database).
+- Kho dữ liệu là in-memory (nguồn phục vụ realtime); bản lưu bền nằm trong DB qua Flask, nạp lại khi phòng được truy cập lần đầu. Slide-event vẫn chỉ ở RAM.
 - Trên máy hiện tại GPU chưa dùng được (thiếu `cublas64_12.dll`), STT chạy CPU.

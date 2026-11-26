@@ -65,3 +65,26 @@ def role_required(*roles, message=DEFAULT_FORBIDDEN_MESSAGE, code=ROLE_FORBIDDEN
         return wrapper
 
     return decorator
+
+
+# --- Cuộc gọi nội bộ từ ai-service sang Flask (/internal/...) -------------------------
+SERVICE_ROLE = "service"
+INTERNAL_TOKEN_TYPE = "internal"
+INTERNAL_ONLY_MESSAGE = "Chỉ dịch vụ nội bộ mới được gọi chức năng này."
+
+
+def service_required(fn):
+    """Decorator cho endpoint /internal: chỉ nhận JWT do ai-service ký (cùng SECRET_KEY) với
+    claim role="service" và type="internal". Token người dùng (type "access", mọi vai trò)
+    -> 403; thiếu/sai/hết hạn -> 401. Ngược lại, token service không qua được
+    @jwt_required()/role_required thường vì type khác "access"."""
+
+    @wraps(fn)
+    @jwt_required(verify_type=False)
+    def wrapper(*args, **kwargs):
+        claims = get_jwt()
+        if claims.get("role") != SERVICE_ROLE or claims.get("type") != INTERNAL_TOKEN_TYPE:
+            return jsonify({"message": INTERNAL_ONLY_MESSAGE, "code": ROLE_FORBIDDEN_CODE}), 403
+        return fn(*args, **kwargs)
+
+    return wrapper

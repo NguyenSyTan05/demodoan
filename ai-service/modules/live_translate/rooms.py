@@ -40,6 +40,8 @@ class Room:
     subscribers: list[_Subscriber] = field(default_factory=list)
     history: deque = field(default_factory=lambda: deque(maxlen=HISTORY_LIMIT))
     seq: int = 0
+    t0: float | None = None  # mốc thời gian (epoch) để tính start/end_seconds của phụ đề lưu DB
+    hydrated: bool = False  # đã nạp seq/lịch sử từ Flask chưa (core/flask_sync.py)
 
     def next_segment_id(self) -> int:
         self.seq += 1

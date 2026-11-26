@@ -364,8 +364,10 @@ CREATE TABLE questions (
     normalized_text TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','GROUPED','ANSWERED','CLOSED')),
     is_anonymous BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    client_ref VARCHAR(100)  -- id do client tạo (migration 005); idempotency + nạp lại RAM của ai-service
 );
+CREATE UNIQUE INDEX uq_questions_session_client_ref ON questions(session_id, client_ref) WHERE client_ref IS NOT NULL;
 
 CREATE TABLE question_groups (
     group_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -401,6 +403,7 @@ CREATE TABLE answers (
     lecturer_id UUID NOT NULL REFERENCES lecturers(lecturer_id) ON DELETE RESTRICT,
     answer_en TEXT NOT NULL,
     answer_vi TEXT NOT NULL,
+    total_count INTEGER NOT NULL DEFAULT 1,  -- migration 005
     source_type VARCHAR(20) NOT NULL DEFAULT 'LECTURER' CHECK (source_type IN ('LECTURER','CHATBOT_ESCALATION')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP

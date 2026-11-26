@@ -10,7 +10,7 @@ Hệ thống lớp học song ngữ Anh–Việt: giảng viên nói → STT →
 | Backend tài khoản/lớp | `backend/` | Flask, JWT, SQLAlchemy, PostgreSQL (Neon) | 5000 |
 | Backend AI realtime | `ai-service/` | FastAPI, faster-whisper, NLLB-200, MiniLM | 8000 |
 
-- `session_id` (UUID bảng `sessions` ở Flask) nối hai backend. Flask biết ai thuộc lớp nào; FastAPI dùng nó để tách dữ liệu từng phòng (lưu trong RAM, mất khi restart).
+- `session_id` (UUID bảng `sessions` ở Flask) nối hai backend. Flask biết ai thuộc lớp nào; FastAPI dùng nó để tách dữ liệu từng phòng (RAM phục vụ realtime; câu hỏi, trả lời, phụ đề còn được ghi nền vào DB qua Flask `/internal/...` và nạp lại khi restart — xem `ai-service/README.md`; slide-event vẫn chỉ ở RAM).
 - Frontend gọi Flask bằng REST + JWT, gọi FastAPI bằng REST + WebSocket (`?session=<session_id>`).
 - Schema DB: `db.sql` + `backend/migrations/001…004`. Thay đổi schema = thêm migration mới, đồng thời cập nhật `db.sql`.
 

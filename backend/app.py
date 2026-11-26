@@ -1,4 +1,5 @@
 
+import os
 from urllib.parse import urlsplit
 
 from flask import Flask, jsonify, request
@@ -15,9 +16,26 @@ app = Flask(__name__)
 app.config.from_object(Config)
 app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
 
+# Đứng sau Cloudflare Tunnel/reverse proxy: mọi request tới từ 127.0.0.1 nên giới hạn tốc độ theo IP
+# (đăng nhập, đăng ký...) sẽ gộp tất cả người dùng làm một. TRUST_PROXY=1 -> đọc IP thật từ
+# X-Forwarded-For. CHỈ bật khi Flask chỉ nhận request qua proxy (nếu mở thẳng ra mạng thì IP giả được).
+if os.getenv("TRUST_PROXY") == "1":
+    from werkzeug.middleware.proxy_fix import ProxyFix
+
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0)
+
 # Initialize extensions
 db.init_app(app)
-JWTManager(app)
+jwt_manager = JWTManager(app)
+
+
+@jwt_manager.token_verification_loader
+def only_internal_routes_accept_service_tokens(jwt_header, jwt_data):
+    """Token của ai-service (role "service" / type "internal") chỉ có giá trị ở /internal/...;
+    các route thường (kể cả chỉ dùng @jwt_required()) coi nó là không hợp lệ (401)."""
+    if jwt_data.get("role") == "service" or jwt_data.get("type") == "internal":
+        return request.path.startswith("/internal/")
+    return True
 
 # Register existing route blueprints
 for route_blueprint in route_blueprints:
@@ -71,4 +89,5 @@ def home():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    # Debug chỉ bật khi đặt FLASK_DEBUG=1 (máy dev). Khi triển khai dùng `python serve.py` (waitress).
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1")

@@ -37,7 +37,7 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from core.ai import ai_service
 from core.session_scope import normalize_session
 from modules.live_translate.audio_utils import xuly_am_thanh
-from modules.live_translate.rooms import RoomRegistry
+from modules.live_translate.rooms import HISTORY_LIMIT, RoomRegistry
 from modules.live_translate.segmenter import UtteranceSegmenter
 from modules.live_translate.speech_engine import SpeechEngine
 from modules.live_translate.text_filters import (
@@ -69,12 +69,37 @@ def decode_frame(data: bytes, fmt: str) -> numpy.ndarray:
     return xuly_am_thanh(data)  # webm/opus (bản cũ)
 
 
+def _persist_transcript(
+    app_state: Any, room: Any, segment_id: int, text: str, source: str, target: str, translated: str,
+    *, audio_seconds: float, wall_end: float, processing_ms: int,
+) -> None:
+    """Xếp hàng ghi phụ đề (+ bản dịch) vào DB qua Flask — nền, không chặn, không bao giờ làm hỏng phụ đề.
+    chunk_index = segment_id (Room.seq, tiếp tục sau số đã lưu nhờ hydrate_room); thời gian tính theo giây
+    kể từ lúc bắt đầu phiên (hoặc câu đầu tiên của phòng nếu Flask không có giờ bắt đầu)."""
+    sync = getattr(app_state, "flask_sync", None)
+    if sync is None or not sync.enabled:
+        return
+    try:
+        start_wall = wall_end - audio_seconds
+        if room.t0 is None:
+            room.t0 = start_wall
+        start = max(0.0, start_wall - room.t0)
+        sync.save_transcript(room.session, {
+            "chunk_index": segment_id, "original_text": text, "source_lang": source, "target_lang": target,
+            "translated_text": translated or None, "start_seconds": round(start, 3),
+            "end_seconds": round(start + audio_seconds, 3), "processing_time_ms": processing_ms,
+        })
+    except Exception:
+        logger.exception("Không xếp hàng được phụ đề để lưu DB")
+
+
 async def _process_utterance(
     app_state: Any, scope: str, audio: numpy.ndarray, language: str, translations: set[asyncio.Task]
 ) -> None:
     engine: SpeechEngine = app_state.speech_engine
     rooms: RoomRegistry = app_state.live_rooms
     started = time.perf_counter()
+    wall_end = time.time()  # lúc câu nói kết thúc (xấp xỉ: ngay khi nhận dạng bắt đầu)
 
     result = await asyncio.to_thread(engine.transcribe, audio, None if language == "auto" else language)
     if result is None:
@@ -87,7 +112,14 @@ async def _process_utterance(
 
     source = decide_language(text, result.language, result.language_prob)
     target = "vi" if source == "en" else "en"
-    segment_id = rooms.room(scope).next_segment_id()
+    room = rooms.room(scope)
+    sync = getattr(app_state, "flask_sync", None)
+    if sync is not None and sync.enabled and not room.hydrated:
+        await sync.hydrate_room(room, HISTORY_LIMIT)  # lúc vào phòng Flask lỗi -> thử lại trước khi đánh số câu
+    # Chưa nạp được số câu đã lưu (Flask lỗi) -> vẫn phát phụ đề realtime nhưng KHÔNG ghi DB câu này,
+    # vì chunk_index đánh lại từ 1 sẽ đụng phụ đề đã lưu.
+    persist = sync is not None and sync.enabled and room.hydrated
+    segment_id = room.next_segment_id()
     stamp = time.strftime("%H:%M:%S")
     stt_seconds = round(time.perf_counter() - started, 3)
 
@@ -108,6 +140,12 @@ async def _process_utterance(
             logger.exception("Dịch thất bại")
             translated = ""
         translated = remove_repeated_phrases(translated)
+        if persist:
+            _persist_transcript(
+                app_state, room, segment_id, text, source, target, translated,
+                audio_seconds=len(audio) / 16_000, wall_end=wall_end,
+                processing_ms=int((time.perf_counter() - started) * 1000),
+            )
         await rooms.publish_translation(
             scope,
             {"type": "translation", "segment_id": segment_id,
@@ -144,6 +182,12 @@ async def live_translate(
 
     await websocket.accept()
     room = rooms.join(scope, websocket, progressive)
+    sync = getattr(app_state, "flask_sync", None)
+    if sync is not None and sync.enabled:
+        try:  # nạp seq + lịch sử đã lưu (sau khi khởi động lại); lỗi Flask không cản kết nối
+            await sync.hydrate_room(room, HISTORY_LIMIT)
+        except Exception:
+            logger.exception("Nạp lại phòng '%s' thất bại", scope)
     logger.info("🟢 WS %s vào phòng '%s' (%s)", "giảng viên" if is_lecturer else "người xem", scope or "mặc định", websocket.client)
     if progressive and room.history:
         await websocket.send_json({"type": "history", "items": list(room.history)})

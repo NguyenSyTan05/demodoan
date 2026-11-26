@@ -13,7 +13,18 @@ modules/question_clustering/semantic_question_aggregator.py.
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+
+# Đồng bộ với backend/routes/internal_sync.py (MAX_TEXT, MAX_CLIENT_REF): vượt giới hạn thì Flask từ chối
+# và dữ liệu không được lưu bền, nên chặn ngay tại đây bằng lỗi 422 rõ ràng.
+MAX_TEXT = 5000
+MAX_ID = 100
+
+
+def _check_len(value: str, limit: int, label: str) -> str:
+    if len(value.strip()) > limit:
+        raise ValueError(f"{label} quá dài (tối đa {limit} ký tự).")
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -24,6 +35,16 @@ class QuestionInput(BaseModel):
     id: str
     text: str
     timestamp: str
+
+    @field_validator("id")
+    @classmethod
+    def _id_len(cls, v: str) -> str:
+        return _check_len(v, MAX_ID, "Mã câu hỏi")
+
+    @field_validator("text")
+    @classmethod
+    def _text_len(cls, v: str) -> str:
+        return _check_len(v, MAX_TEXT, "Nội dung câu hỏi")
 
 
 class QuestionListResponse(BaseModel):
@@ -39,6 +60,16 @@ class AnswerRequest(BaseModel):
     representative_text: str
     total_count: int
     answer_text: str
+
+    @field_validator("representative_id")
+    @classmethod
+    def _rep_id_len(cls, v: str) -> str:
+        return _check_len(v, MAX_ID, "Mã câu hỏi đại diện")
+
+    @field_validator("answer_text")
+    @classmethod
+    def _answer_len(cls, v: str) -> str:
+        return _check_len(v, MAX_TEXT, "Nội dung câu trả lời")
 
 
 class AnswerOutput(BaseModel):

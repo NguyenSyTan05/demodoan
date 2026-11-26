@@ -18,7 +18,8 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
-from core.auth import ANY_MEMBER, LECTURER_ONLY, STUDENT_OR_LECTURER, require_room_access
+from core.auth import ANY_MEMBER, LECTURER_ONLY, STUDENT_OR_LECTURER, RoomAccess, require_room_access
+from core.flask_sync import FlaskSync
 from core.session_scope import normalize_session, session_param
 
 from modules.qa.answer_store import AnswerRecord, AnswerStore
@@ -39,6 +40,17 @@ from modules.question_clustering.semantic_question_aggregator import (
 router = APIRouter()
 
 
+async def _hydrate(app, session: str) -> None:
+    """Lần đầu phòng được truy cập sau khi khởi động: nạp câu hỏi/trả lời đã lưu từ Flask (nếu bật lưu bền)."""
+    sync: FlaskSync | None = getattr(app.state, "flask_sync", None)
+    if sync is not None and sync.enabled:
+        await sync.hydrate_qa(session, app.state.question_stores.get(session), app.state.answer_stores.get(session))
+
+
+def _sync(app) -> FlaskSync | None:
+    return getattr(app.state, "flask_sync", None)
+
+
 # =====================================================================
 # Câu hỏi sinh viên
 # =====================================================================
@@ -49,10 +61,12 @@ router = APIRouter()
 @router.post(
     "/api/v1/questions",
     response_model=QuestionInput,
-    dependencies=[Depends(require_room_access(STUDENT_OR_LECTURER))],
 )
 async def submit_question(
-    payload: QuestionInput, request: Request, session: str = Depends(session_param)
+    payload: QuestionInput,
+    request: Request,
+    session: str = Depends(session_param),
+    access: RoomAccess = Depends(require_room_access(STUDENT_OR_LECTURER)),
 ):
     """Sinh viên/giảng viên gửi MỘT câu hỏi — lưu vào QuestionStore chung.
     Dùng đúng luật validate của aggregator (text không rỗng, timestamp hợp
@@ -64,8 +78,15 @@ async def submit_question(
     except InvalidQuestionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    await _hydrate(request.app, session)
     store: QuestionStore = request.app.state.question_stores.get(session)
     store.add(QuestionRecord(id=payload.id, text=payload.text, timestamp=payload.timestamp))
+
+    # Lưu bền (nền, không chặn): chuyển tiếp danh tính từ token đã xác thực để Flask tìm student_session.
+    # Giảng viên chỉ thấy nội dung — API trả về không lộ người gửi.
+    sync = _sync(request.app)
+    if sync is not None:
+        sync.save_question(session, payload.id, payload.text, payload.timestamp, access.user.sub, access.access)
 
     return payload
 
@@ -78,6 +99,7 @@ async def submit_question(
 async def list_questions(request: Request, session: str = Depends(session_param)):
     """Toàn bộ câu hỏi đã lưu — Dashboard/phòng live gọi cái này thay vì
     đọc localStorage, rồi POST kết quả sang /aggregate."""
+    await _hydrate(request.app, session)
     store: QuestionStore = request.app.state.question_stores.get(session)
     return QuestionListResponse(
         questions=[QuestionInput(**r.__dict__) for r in store.list_all()]
@@ -94,10 +116,14 @@ async def remove_question(
     """Dashboard gọi cái này khi xoá 1 topic — nếu không, câu hỏi đó vẫn
     còn trong QuestionStore và sẽ hồi sinh ở lần GET /api/v1/questions kế
     tiếp dù đã "xoá" khỏi localStorage cục bộ."""
+    await _hydrate(request.app, session)
     store: QuestionStore = request.app.state.question_stores.get(session)
     removed = store.remove(question_id)
     if not removed:
         raise HTTPException(status_code=404, detail="Question not found")
+    sync = _sync(request.app)
+    if sync is not None:
+        sync.delete_question(session, question_id)
     return {"status": "deleted"}
 
 
@@ -119,6 +145,7 @@ async def submit_answer(
     """Giảng viên gửi (hoặc sửa) câu trả lời cho một cụm câu hỏi. Gửi lại
     cùng representative_id sẽ GHI ĐÈ câu trả lời cũ (upsert). Đẩy real-time
     qua WebSocket /api/v1/ws/qa cho mọi sinh viên đang kết nối."""
+    await _hydrate(request.app, session)
     store: AnswerStore = request.app.state.answer_stores.get(session)
     record = AnswerRecord(
         representative_id=payload.representative_id,
@@ -129,6 +156,12 @@ async def submit_answer(
     )
     store.upsert(record)
     output = AnswerOutput(**record.__dict__)
+
+    sync = _sync(request.app)
+    if sync is not None:
+        sync.save_answer(
+            session, record.representative_id, record.representative_text, record.total_count, record.answer_text
+        )
 
     qa_manager: QAConnectionManager = request.app.state.qa_manager
     await qa_manager.broadcast({"type": "upsert", "answer": output.model_dump()}, session)
@@ -145,10 +178,14 @@ async def remove_answer(
 ):
     """Giảng viên xoá câu trả lời — đẩy real-time qua WebSocket để sinh
     viên đang xem gỡ nó khỏi màn hình ngay lập tức."""
+    await _hydrate(request.app, session)
     store: AnswerStore = request.app.state.answer_stores.get(session)
     removed = store.delete(representative_id)
     if not removed:
         raise HTTPException(status_code=404, detail="Answer not found")
+    sync = _sync(request.app)
+    if sync is not None:
+        sync.delete_answer(session, representative_id)
 
     qa_manager: QAConnectionManager = request.app.state.qa_manager
     await qa_manager.broadcast({"type": "remove", "representative_id": representative_id}, session)
@@ -164,6 +201,7 @@ async def remove_answer(
 async def list_answers(request: Request, session: str = Depends(session_param)):
     """Trạng thái hiện tại — dùng cho Dashboard Giảng viên (fetch sau mỗi
     hành động) và làm fallback nếu client không dùng được WebSocket."""
+    await _hydrate(request.app, session)
     store: AnswerStore = request.app.state.answer_stores.get(session)
     return AnswerListResponse(answers=[AnswerOutput(**r.__dict__) for r in store.list_all()])
 
@@ -179,6 +217,7 @@ async def qa_websocket(websocket: WebSocket, session: str | None = Query(None)) 
         await websocket.close(code=1008)  # session sai định dạng
         return
 
+    await _hydrate(websocket.app, scope)
     manager: QAConnectionManager = websocket.app.state.qa_manager
     store: AnswerStore = websocket.app.state.answer_stores.get(scope)
 

@@ -1,0 +1,584 @@
+"""Endpoint NỘI BỘ để ai-service lưu bền dữ liệu phòng học (câu hỏi, trả lời, phụ đề).
+
+Chỉ ai-service gọi, bằng JWT ngắn hạn ký chung SECRET_KEY với role="service", type="internal"
+(auth_utils.service_required). Token sinh viên/giảng viên/quản trị -> 403. Flask là nơi DUY NHẤT ghi DB.
+
+Câu hỏi/trả lời lưu theo id do client tạo (questions.client_ref, migration 005): cùng (phiên, client_ref)
+gửi lại không tạo bản trùng. Mọi endpoint idempotent để ai-service thử lại an toàn.
+
+POST   /internal/sessions/<sid>/questions                    {client_id, text, timestamp, author_email, author_role}
+DELETE /internal/sessions/<sid>/questions/<client_id>        (đánh dấu CLOSED, không xoá hẳn)
+PUT    /internal/sessions/<sid>/answers/<rep_client_id>      {representative_text, total_count, answer_text}
+DELETE /internal/sessions/<sid>/answers/<rep_client_id>
+GET    /internal/sessions/<sid>/qa                           câu hỏi + trả lời để nạp lại RAM của ai-service
+POST   /internal/sessions/<sid>/transcripts                  {chunk_index, original_text, source_lang, ...}
+GET    /internal/sessions/<sid>/transcripts?limit=50         lịch sử phụ đề + chunk_index lớn nhất + giờ bắt đầu phiên
+"""
+
+import math
+import uuid
+from datetime import datetime, timezone
+from uuid import UUID
+
+from flask import Blueprint, current_app, jsonify, request
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from auth_utils import service_required
+from extensions import db
+
+
+internal_sync_bp = Blueprint("internal_sync", __name__, url_prefix="/internal")
+
+MAX_CLIENT_REF = 100
+MAX_TEXT = 5000
+MAX_HISTORY = 200
+INT_MAX = 2**31 - 1  # INTEGER của PostgreSQL
+MAX_SECONDS = 999_999_999.0  # NUMERIC(12,3)
+CLOSED_STATUSES = ("ENDED", "CANCELLED")
+
+# Chữ cái chỉ có trong tiếng Việt -> coi câu là tiếng Việt, ngược lại tiếng Anh.
+_VI_CHARS = frozenset("ăâđêôơưàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ")
+
+
+def _err(code, status, message=None):
+    body = {"code": code}
+    if message:
+        body["message"] = message
+    return jsonify(body), status
+
+
+def _norm_session(session_id):
+    try:
+        return str(UUID(session_id))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def _detect_lang(value):
+    return "VI" if any(ch in _VI_CHARS for ch in (value or "").lower()) else "EN"
+
+
+def _lang_code(value):
+    code = str(value or "").strip().upper()
+    return code if code in ("EN", "VI") else None
+
+
+def _parse_time(value):
+    """Chuỗi ISO-8601 -> datetime aware (UTC nếu thiếu múi giờ); không hợp lệ -> None."""
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00").replace(" ", "T", 1))
+        except ValueError:
+            return None
+    else:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _iso(value):
+    dt = _parse_time(value)
+    return dt.isoformat() if dt else (str(value) if value is not None else None)
+
+
+def _clean_text(value, limit=MAX_TEXT):
+    if not isinstance(value, str):
+        return None
+    # PostgreSQL không nhận NUL; surrogate lẻ không mã hoá được UTF-8 -> psycopg2 ném ValueError (500).
+    value = value.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8").strip()
+    return value if value and len(value) <= limit else None
+
+
+def _json():
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
+
+
+def _client_ref(value):
+    return value if isinstance(value, str) and 0 < len(value) <= MAX_CLIENT_REF else None
+
+
+def _session_row(session_id):
+    """(session_id, status, lecturer_id, started_at) hoặc None nếu không có phiên."""
+    return db.session.execute(
+        text(
+            """
+            SELECT CAST(s.session_id AS TEXT) AS session_id, s.status,
+                   CAST(c.lecturer_id AS TEXT) AS lecturer_id, s.started_at
+            FROM sessions s JOIN classes c ON c.class_id = s.class_id
+            WHERE s.session_id = :sid
+            """
+        ),
+        {"sid": session_id},
+    ).mappings().first()
+
+
+def _find_question(session_id, ref):
+    """Tra câu hỏi theo id client (client_ref) hoặc, nếu id đó là UUID, theo question_id."""
+    row = db.session.execute(
+        text(
+            "SELECT CAST(question_id AS TEXT) AS question_id, status FROM questions "
+            "WHERE session_id = :sid AND client_ref = :ref"
+        ),
+        {"sid": session_id, "ref": ref},
+    ).mappings().first()
+    if row or _norm_session(ref) is None:
+        return row
+    return db.session.execute(
+        text(
+            "SELECT CAST(question_id AS TEXT) AS question_id, status FROM questions "
+            "WHERE session_id = :sid AND question_id = :qid"
+        ),
+        {"sid": session_id, "qid": _norm_session(ref)},
+    ).mappings().first()
+
+
+def _db_error(action):
+    db.session.rollback()
+    current_app.logger.exception("Internal sync failed: %s", action)
+    return _err("database_unavailable", 503)
+
+
+# ---------------------------------------------------------------------------
+# Câu hỏi
+# ---------------------------------------------------------------------------
+
+def _student_session_id(session_id, email):
+    """student_session_id của sinh viên (theo email) trong phiên; tạo nếu chưa có. None nếu không phải
+    sinh viên đang hoạt động đã tham gia lớp của phiên."""
+    student = db.session.execute(
+        text(
+            """
+            SELECT CAST(st.student_id AS TEXT) AS student_id
+            FROM sessions s
+            JOIN class_members cm ON cm.class_id = s.class_id AND upper(cm.status) = 'ACTIVE'
+            JOIN students st ON st.student_id = cm.student_id
+            WHERE s.session_id = :sid AND lower(st.email) = lower(:email) AND st.is_active = TRUE
+            """
+        ),
+        {"sid": session_id, "email": email},
+    ).mappings().first()
+    if not student:
+        return None
+    db.session.execute(
+        text(
+            """
+            INSERT INTO student_sessions (student_id, session_id, is_active, last_active_at, left_at)
+            VALUES (:student_id, :sid, TRUE, CURRENT_TIMESTAMP, NULL)
+            ON CONFLICT (student_id, session_id)
+            DO UPDATE SET is_active = TRUE, last_active_at = CURRENT_TIMESTAMP, left_at = NULL
+            """
+        ),
+        {"student_id": student["student_id"], "sid": session_id},
+    )
+    return db.session.execute(
+        text(
+            "SELECT CAST(student_session_id AS TEXT) FROM student_sessions "
+            "WHERE student_id = :student_id AND session_id = :sid"
+        ),
+        {"student_id": student["student_id"], "sid": session_id},
+    ).scalar_one()
+
+
+@internal_sync_bp.route("/sessions/<session_id>/questions", methods=["POST"])
+@service_required
+def save_question(session_id):
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    body = _json()
+    ref = _client_ref(body.get("client_id"))
+    original = _clean_text(body.get("text"))
+    if not ref or not original:
+        return _err("invalid_question", 422)
+    created = _parse_time(body.get("timestamp")) or datetime.now(timezone.utc)
+    author_email = body.get("author_email")
+    try:
+        if not _session_row(sid):
+            return _err("session_not_found", 404)
+        existing = _find_question(sid, ref)
+        if existing:
+            return jsonify({"persisted": True, "question_id": existing["question_id"], "duplicate": True})
+        # Ẩn danh với giảng viên: chỉ ai-service/Flask biết sinh viên nào; API trả lời không lộ.
+        if body.get("author_role") != "student" or not isinstance(author_email, str) or not author_email:
+            return jsonify({"persisted": False, "reason": "author_not_student"})
+        student_session_id = _student_session_id(sid, author_email)
+        if not student_session_id:
+            return jsonify({"persisted": False, "reason": "author_not_member"})
+
+        qid = str(UUID(ref)) if _norm_session(ref) else str(uuid.uuid4())
+        params = {
+            "qid": qid, "ssid": student_session_id, "sid": sid, "text": original,
+            "lang": _detect_lang(original), "created": created, "ref": ref,
+        }
+        insert = text(
+            """
+            INSERT INTO questions (question_id, student_session_id, session_id, original_text, language,
+                                   status, is_anonymous, created_at, client_ref)
+            VALUES (:qid, :ssid, :sid, :text, :lang, 'PENDING', TRUE, :created, :ref)
+            ON CONFLICT DO NOTHING
+            """
+        )
+        db.session.execute(insert, params)
+        row = _find_question(sid, ref)
+        if not row:  # question_id (UUID do client) đã dùng ở phiên khác -> cấp UUID mới
+            params["qid"] = str(uuid.uuid4())
+            db.session.execute(insert, params)
+            row = _find_question(sid, ref)
+        db.session.commit()
+        if not row:
+            return _err("question_not_saved", 409)
+        return jsonify({"persisted": True, "question_id": row["question_id"]}), 201
+    except SQLAlchemyError:
+        return _db_error("save_question")
+
+
+@internal_sync_bp.route("/sessions/<session_id>/questions/<client_id>", methods=["DELETE"])
+@service_required
+def close_question(session_id, client_id):
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    try:
+        row = _find_question(sid, client_id)
+        if not row:
+            return _err("question_not_found", 404)
+        db.session.execute(
+            text("UPDATE questions SET status = 'CLOSED' WHERE question_id = :qid"),
+            {"qid": row["question_id"]},
+        )
+        db.session.commit()
+        return jsonify({"status": "closed"})
+    except SQLAlchemyError:
+        return _db_error("close_question")
+
+
+# ---------------------------------------------------------------------------
+# Trả lời (gắn với question_groups: mỗi cụm = câu hỏi đại diện)
+# ---------------------------------------------------------------------------
+
+def _group_for(sid, question_id):
+    """question_groups của câu hỏi đại diện này trong phiên; tạo (kèm thành viên) nếu chưa có."""
+    group_id = db.session.execute(
+        text(
+            "SELECT CAST(group_id AS TEXT) FROM question_groups "
+            "WHERE session_id = :sid AND representative_question_id = :qid"
+        ),
+        {"sid": sid, "qid": question_id},
+    ).scalar()
+    if group_id:
+        return group_id
+    group_id = str(uuid.uuid4())
+    db.session.execute(
+        text(
+            "INSERT INTO question_groups (group_id, session_id, representative_question_id, status) "
+            "VALUES (:gid, :sid, :qid, 'OPEN')"
+        ),
+        {"gid": group_id, "sid": sid, "qid": question_id},
+    )
+    db.session.execute(
+        text(
+            "INSERT INTO question_group_members (group_member_id, group_id, question_id, assigned_by) "
+            "VALUES (:mid, :gid, :qid, 'AI') ON CONFLICT DO NOTHING"
+        ),
+        {"mid": str(uuid.uuid4()), "gid": group_id, "qid": question_id},
+    )
+    return group_id
+
+
+@internal_sync_bp.route("/sessions/<session_id>/answers/<rep_id>", methods=["PUT"])
+@service_required
+def save_answer(session_id, rep_id):
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    body = _json()
+    answer = _clean_text(body.get("answer_text"))
+    total = body.get("total_count")
+    if not answer:
+        return _err("invalid_answer", 422)
+    total = min(total, INT_MAX) if isinstance(total, int) and not isinstance(total, bool) and total >= 1 else 1
+    try:
+        session = _session_row(sid)
+        if not session:
+            return _err("session_not_found", 404)
+        question = _find_question(sid, rep_id)
+        if not question:
+            return _err("question_not_found", 404)
+        group_id = _group_for(sid, question["question_id"])
+        # answers có answer_en/answer_vi NOT NULL: chỉ điền cột đúng ngôn ngữ, cột kia để rỗng (chưa dịch).
+        vi = _detect_lang(answer) == "VI"
+        params = {
+            "gid": group_id, "lid": session["lecturer_id"], "en": "" if vi else answer,
+            "vi": answer if vi else "", "total": total,
+        }
+        updated = db.session.execute(
+            text(
+                """
+                UPDATE answers SET answer_en = :en, answer_vi = :vi, total_count = :total,
+                       lecturer_id = :lid, updated_at = CURRENT_TIMESTAMP
+                WHERE group_id = :gid AND source_type = 'LECTURER'
+                """
+            ),
+            params,
+        )
+        if not updated.rowcount:
+            db.session.execute(
+                text(
+                    """
+                    INSERT INTO answers (answer_id, group_id, lecturer_id, answer_en, answer_vi,
+                                         total_count, source_type)
+                    VALUES (:aid, :gid, :lid, :en, :vi, :total, 'LECTURER')
+                    """
+                ),
+                {**params, "aid": str(uuid.uuid4())},
+            )
+        db.session.execute(
+            text("UPDATE question_groups SET status = 'ANSWERED', updated_at = CURRENT_TIMESTAMP WHERE group_id = :gid"),
+            {"gid": group_id},
+        )
+        db.session.execute(
+            text("UPDATE questions SET status = 'ANSWERED' WHERE question_id = :qid AND status <> 'CLOSED'"),
+            {"qid": question["question_id"]},
+        )
+        db.session.commit()
+        return jsonify({"persisted": True, "group_id": group_id})
+    except SQLAlchemyError:
+        return _db_error("save_answer")
+
+
+@internal_sync_bp.route("/sessions/<session_id>/answers/<rep_id>", methods=["DELETE"])
+@service_required
+def delete_answer(session_id, rep_id):
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    try:
+        question = _find_question(sid, rep_id)
+        if not question:
+            return _err("question_not_found", 404)
+        gid = db.session.execute(
+            text(
+                "SELECT CAST(group_id AS TEXT) FROM question_groups "
+                "WHERE session_id = :sid AND representative_question_id = :qid"
+            ),
+            {"sid": sid, "qid": question["question_id"]},
+        ).scalar()
+        if not gid:
+            return _err("answer_not_found", 404)
+        db.session.execute(
+            text("DELETE FROM answers WHERE group_id = :gid AND source_type = 'LECTURER'"), {"gid": gid}
+        )
+        db.session.execute(
+            text("UPDATE question_groups SET status = 'OPEN', updated_at = CURRENT_TIMESTAMP WHERE group_id = :gid"),
+            {"gid": gid},
+        )
+        db.session.execute(
+            text("UPDATE questions SET status = 'PENDING' WHERE question_id = :qid AND status = 'ANSWERED'"),
+            {"qid": question["question_id"]},
+        )
+        db.session.commit()
+        return jsonify({"status": "deleted"})
+    except SQLAlchemyError:
+        return _db_error("delete_answer")
+
+
+@internal_sync_bp.route("/sessions/<session_id>/qa", methods=["GET"])
+@service_required
+def load_qa(session_id):
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    try:
+        if not _session_row(sid):
+            return _err("session_not_found", 404)
+        questions = db.session.execute(
+            text(
+                """
+                SELECT COALESCE(client_ref, CAST(question_id AS TEXT)) AS id, original_text, created_at
+                FROM questions WHERE session_id = :sid AND status <> 'CLOSED'
+                ORDER BY created_at, question_id
+                """
+            ),
+            {"sid": sid},
+        ).mappings().all()
+        answers = db.session.execute(
+            text(
+                """
+                SELECT COALESCE(q.client_ref, CAST(q.question_id AS TEXT)) AS rid, q.original_text,
+                       a.total_count, a.answer_en, a.answer_vi, a.updated_at
+                FROM answers a
+                JOIN question_groups g ON g.group_id = a.group_id
+                JOIN questions q ON q.question_id = g.representative_question_id
+                WHERE g.session_id = :sid AND a.source_type = 'LECTURER' AND q.status <> 'CLOSED'
+                ORDER BY a.updated_at
+                """
+            ),
+            {"sid": sid},
+        ).mappings().all()
+        return jsonify({
+            "questions": [
+                {"id": r["id"], "text": r["original_text"], "timestamp": _iso(r["created_at"])}
+                for r in questions
+            ],
+            "answers": [
+                {
+                    "representative_id": r["rid"],
+                    "representative_text": r["original_text"],
+                    "total_count": r["total_count"],
+                    "answer_text": r["answer_en"] or r["answer_vi"],
+                    "answered_at": _iso(r["updated_at"]),
+                }
+                for r in answers
+            ],
+        })
+    except SQLAlchemyError:
+        return _db_error("load_qa")
+
+
+# ---------------------------------------------------------------------------
+# Phụ đề
+# ---------------------------------------------------------------------------
+
+def _seconds(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(value) or value < 0 or value > MAX_SECONDS:
+        return None  # ngoài miền NUMERIC(12,3) -> bỏ giá trị, vẫn lưu phụ đề
+    return round(value, 3)
+
+
+@internal_sync_bp.route("/sessions/<session_id>/transcripts", methods=["POST"])
+@service_required
+def save_transcript(session_id):
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    body = _json()
+    chunk = body.get("chunk_index")
+    original = _clean_text(body.get("original_text"), 20000)
+    source = _lang_code(body.get("source_lang"))
+    if (
+        isinstance(chunk, bool) or not isinstance(chunk, int) or chunk < 0 or chunk > INT_MAX
+        or not original or not source
+    ):
+        return _err("invalid_transcript", 422)
+    start, end = _seconds(body.get("start_seconds")), _seconds(body.get("end_seconds"))
+    if start is not None and end is not None and end < start:
+        end = start
+    translated = _clean_text(body.get("translated_text"), 20000)
+    target = _lang_code(body.get("target_lang")) or ("VI" if source == "EN" else "EN")
+    processing_ms = body.get("processing_time_ms")
+    processing_ms = processing_ms if isinstance(processing_ms, int) and not isinstance(processing_ms, bool) and 0 <= processing_ms <= INT_MAX else None
+    try:
+        session = _session_row(sid)
+        if not session:
+            return _err("session_not_found", 404)
+        if str(session["status"] or "").upper() in CLOSED_STATUSES:
+            return _err("session_closed", 409)
+        db.session.execute(
+            text(
+                """
+                INSERT INTO transcripts (transcript_id, session_id, lecturer_id, chunk_index, start_seconds,
+                                         end_seconds, original_text, language, source_type)
+                VALUES (:tid, :sid, :lid, :chunk, :start, :end, :text, :lang, 'STT')
+                ON CONFLICT (session_id, chunk_index) DO NOTHING
+                """
+            ),
+            {
+                "tid": str(uuid.uuid4()), "sid": sid, "lid": session["lecturer_id"], "chunk": chunk,
+                "start": start, "end": end, "text": original, "lang": source,
+            },
+        )
+        existing = db.session.execute(
+            text(
+                "SELECT CAST(transcript_id AS TEXT) AS transcript_id, original_text FROM transcripts "
+                "WHERE session_id = :sid AND chunk_index = :chunk"
+            ),
+            {"sid": sid, "chunk": chunk},
+        ).mappings().one()
+        if (existing["original_text"] or "").strip() != original:
+            # chunk_index đã dùng cho câu KHÁC (vd ai-service đánh số lại): không đè bản dịch vào câu cũ.
+            db.session.rollback()
+            return _err("chunk_conflict", 409, "chunk_index đã được dùng cho một câu khác.")
+        transcript_id = existing["transcript_id"]
+        if translated:
+            db.session.execute(
+                text(
+                    """
+                    INSERT INTO transcript_translations (translation_id, transcript_id, source_language,
+                                                         target_language, translated_text, provider,
+                                                         processing_time_ms)
+                    VALUES (:id, :tid, :src, :tgt, :text, 'nllb-200', :ms)
+                    ON CONFLICT (transcript_id, target_language)
+                    DO UPDATE SET translated_text = excluded.translated_text
+                    """
+                ),
+                {
+                    "id": str(uuid.uuid4()), "tid": transcript_id, "src": source, "tgt": target,
+                    "text": translated, "ms": processing_ms,
+                },
+            )
+        db.session.commit()
+        return jsonify({"persisted": True, "transcript_id": transcript_id}), 201
+    except SQLAlchemyError:
+        return _db_error("save_transcript")
+
+
+@internal_sync_bp.route("/sessions/<session_id>/transcripts", methods=["GET"])
+@service_required
+def load_transcripts(session_id):
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    try:
+        limit = min(max(int(request.args.get("limit", 50)), 1), MAX_HISTORY)
+    except ValueError:
+        limit = 50
+    try:
+        session = _session_row(sid)
+        if not session:
+            return _err("session_not_found", 404)
+        max_chunk = db.session.execute(
+            text("SELECT MAX(chunk_index) FROM transcripts WHERE session_id = :sid"), {"sid": sid}
+        ).scalar()
+        rows = db.session.execute(
+            text(
+                """
+                SELECT t.chunk_index, t.original_text, t.language, t.created_at,
+                       tt.translated_text, tt.target_language
+                FROM transcripts t
+                LEFT JOIN transcript_translations tt ON tt.transcript_id = t.transcript_id
+                     AND tt.target_language = CASE WHEN t.language = 'EN' THEN 'VI' ELSE 'EN' END
+                WHERE t.session_id = :sid
+                ORDER BY t.chunk_index DESC
+                LIMIT :limit
+                """
+            ),
+            {"sid": sid, "limit": limit},
+        ).mappings().all()
+        started = _parse_time(session["started_at"])
+        return jsonify({
+            "status": session["status"],
+            "max_chunk_index": max_chunk,
+            "session_started_at": started.timestamp() if started else None,
+            "items": [
+                {
+                    "chunk_index": r["chunk_index"],
+                    "original_text": r["original_text"],
+                    "source_lang": str(r["language"]).lower(),
+                    "translated_text": r["translated_text"] or "",
+                    "target_lang": str(r["target_language"] or ("vi" if r["language"] == "EN" else "en")).lower(),
+                    "created_at": _iso(r["created_at"]),
+                }
+                for r in reversed(rows)
+            ],
+        })
+    except SQLAlchemyError:
+        return _db_error("load_transcripts")

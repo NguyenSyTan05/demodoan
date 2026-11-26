@@ -44,6 +44,8 @@ DEFAULT_TEST_SESSION = sid("test-room")
 os.environ["SECRET_KEY"] = TEST_SECRET_KEY
 os.environ["FLASK_API_URL"] = FAKE_FLASK_URL
 os.environ.setdefault("AI_AUTH_MODE", "enforce")
+# Lưu bền qua Flask tắt mặc định trong test (test riêng của nó tự bật với fake Flask).
+os.environ["AI_PERSIST_MODE"] = "off"
 
 import jwt  # noqa: E402
 
@@ -244,3 +246,65 @@ def raw_client(stub_model_module):
     import main
     with TestClient(main.app) as client:
         yield client
+
+
+# =====================================================================
+# Fake Flask /internal (lưu bền câu hỏi/trả lời/phụ đề) — core/flask_sync.py
+# =====================================================================
+
+class FakeInternalFlask:
+    """Ghi lại mọi cuộc gọi /internal của ai-service. Cấu hình:
+    - ``fail_next``: số cuộc gọi đầu trả HTTP ``fail_status`` (hoặc ném lỗi mạng nếu ``network_down``).
+    - ``responses``: {(METHOD, path_suffix): (status, json)} cho GET nạp lại / ghi."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        self.fail_next = 0
+        self.fail_status = 503
+        self.network_down = False
+        self.responses: dict[tuple[str, str], tuple[int, object]] = {}
+
+    def handler(self, request):
+        import json as _json
+
+        body = _json.loads(request.content) if request.content else None
+        claims = jwt.decode(
+            request.headers.get("authorization", "").removeprefix("Bearer "),
+            TEST_SECRET_KEY, algorithms=["HS256"],
+        )
+        self.calls.append({"method": request.method, "path": request.url.path, "json": body, "claims": claims,
+                           "query": dict(request.url.params)})
+        if self.network_down:
+            raise _real_httpx.ConnectError("flask down")
+        if self.fail_next > 0:
+            self.fail_next -= 1
+            return _real_httpx.Response(self.fail_status, json={"code": "boom"})
+        for (method, suffix), (status, payload) in self.responses.items():
+            if request.method == method and request.url.path.endswith(suffix):
+                return _real_httpx.Response(status, json=payload)
+        return _real_httpx.Response(200, json={"persisted": True})
+
+    def writes(self) -> list[dict]:
+        return [c for c in self.calls if c["method"] != "GET"]
+
+    def reads(self) -> list[dict]:
+        return [c for c in self.calls if c["method"] == "GET"]
+
+
+@pytest.fixture()
+def internal_flask():
+    return FakeInternalFlask()
+
+
+@pytest.fixture()
+def make_sync(internal_flask):
+    """FlaskSync bật sẵn, nói chuyện với FakeInternalFlask (không nghỉ giữa các lần thử)."""
+    from core.flask_sync import FlaskSync
+
+    def _make(**kwargs):
+        return FlaskSync(
+            base_url=FAKE_FLASK_URL, secret=TEST_SECRET_KEY,
+            transport=_real_httpx.MockTransport(internal_flask.handler), backoff=(0.0, 0.0), **kwargs,
+        )
+
+    return _make
