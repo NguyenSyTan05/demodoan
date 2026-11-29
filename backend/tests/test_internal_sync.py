@@ -274,3 +274,26 @@ def test_transcript_history_for_rehydrating_rooms(client, svc, seeded):
     assert data["session_started_at"] == pytest.approx(1767254400.0)  # 2026-01-01 08:00 UTC
     empty = client.get(f"/internal/sessions/{ENDED}/transcripts", headers=svc).get_json()
     assert empty["max_chunk_index"] is None and empty["items"] == []
+
+
+# ---- tên người hỏi (chỉ giảng viên, qua ai-service) -----------------------------
+
+def test_question_authors_maps_client_id_to_student_name(client, svc, seeded):
+    assert q(client, svc, "q-1").status_code == 201
+    r = client.get(f"/internal/sessions/{SID}/question-authors", headers=svc)
+    assert r.status_code == 200
+    assert r.get_json() == {"authors": {"q-1": {"name": "SV Test"}}}
+
+
+def test_question_authors_excludes_closed_and_unknown_session(client, svc, seeded):
+    q(client, svc, "q-1")
+    client.delete(f"/internal/sessions/{SID}/questions/q-1", headers=svc)
+    assert client.get(f"/internal/sessions/{SID}/question-authors", headers=svc).get_json() == {"authors": {}}
+    assert client.get(f"/internal/sessions/{GHOST}/question-authors", headers=svc).status_code == 404
+    assert client.get("/internal/sessions/not-a-uuid/question-authors", headers=svc).status_code == 400
+
+
+def test_question_authors_requires_service_token(client, make_token, seeded):
+    assert client.get(f"/internal/sessions/{SID}/question-authors").status_code == 401
+    assert client.get(f"/internal/sessions/{SID}/question-authors",
+                      headers=make_token("giang_vien", "gv@example.com")).status_code == 403

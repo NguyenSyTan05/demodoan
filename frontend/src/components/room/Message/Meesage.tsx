@@ -92,6 +92,7 @@ export default function Message({message = [], onSendMessage}: MessageProps) {
                         <div className={styles.messageMeta}>
                             <span>{a.total_count} student{a.total_count > 1 ? 's' : ''} asked</span>
                         </div>
+                        <p style={{ fontSize: '11px', opacity: 0.7 }}>ID: ẩn danh</p>
                         <p>{a.representative_text}</p>
                         <p style={{ color: '#6ee7b7', marginTop: '4px' }}>{a.answer_text}</p>
                     </article>

@@ -264,3 +264,35 @@ def test_hydrate_404_means_nothing_to_load(env):
     assert client.get(f"/api/v1/questions?session={ROOM}", headers=authed()).json()["questions"] == []
     client.get(f"/api/v1/questions?session={ROOM}", headers=authed())
     assert len(flask.reads()) == 1
+
+
+# ---------------------------------------------------------------- tên người hỏi (chỉ giảng viên)
+
+def test_lecturer_sees_question_authors_from_flask(env):
+    client, sync, flask = env
+    flask.responses[("GET", "/question-authors")] = (200, {"authors": {"q-1": {"name": "SV Test"}}})
+    r = client.get(f"/api/v1/questions/authors?session={ROOM}", headers=authed("giang_vien"))
+    assert r.status_code == 200 and r.json() == {"authors": {"q-1": {"name": "SV Test"}}}
+
+
+def test_student_cannot_see_question_authors(env):
+    client, sync, flask = env
+    flask.responses[("GET", "/question-authors")] = (200, {"authors": {"q-1": {"name": "SV Test"}}})
+    r = client.get(f"/api/v1/questions/authors?session={ROOM}", headers=authed("sinh_vien"))
+    if auth.settings.enabled:
+        assert r.status_code == 403 and "SV Test" not in r.text
+        assert flask.reads() == []  # bị chặn trước khi hỏi Flask
+
+
+def test_student_question_list_never_contains_author(env):
+    client, sync, flask = env
+    client.post(f"/api/v1/questions?session={ROOM}", json=question(), headers=authed("sinh_vien"))
+    body = client.get(f"/api/v1/questions?session={ROOM}", headers=authed("sinh_vien")).json()
+    assert set(body["questions"][0]) == {"id", "text", "timestamp"}
+
+
+def test_question_authors_empty_when_flask_down(env):
+    client, sync, flask = env
+    flask.network_down = True
+    r = client.get(f"/api/v1/questions/authors?session={ROOM}", headers=authed("giang_vien"))
+    assert r.status_code == 200 and r.json() == {"authors": {}}

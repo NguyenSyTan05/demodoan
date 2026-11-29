@@ -346,6 +346,14 @@ class FlaskSync:
         failed_at = self._hydrate_failed_at.get(key)
         return failed_at is None or time.monotonic() - failed_at >= HYDRATE_RETRY_AFTER_S
 
+    async def question_authors(self, session: str) -> dict:
+        """{id câu hỏi: {name, code}} từ Flask (chỉ dùng cho giảng viên). Rỗng nếu tắt lưu bền / Flask lỗi."""
+        if not self.enabled or not is_uuid(session):
+            return {}
+        body = await self._get(self.session_path(session, "question-authors"))
+        authors = body.get("authors") if isinstance(body, dict) else None
+        return authors if isinstance(authors, dict) else {}
+
     async def hydrate_qa(self, session: str, questions, answers) -> None:
         """Nạp câu hỏi + trả lời đã lưu vào hai store (chỉ thêm cái chưa có trong RAM). Mỗi store chỉ nạp một lần."""
         if not self.enabled or not is_uuid(session):

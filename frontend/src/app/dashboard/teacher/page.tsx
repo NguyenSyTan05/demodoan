@@ -73,6 +73,8 @@ const translations = {
     sendToQA: "Send to Q&A",
     removeFromQA: "Remove from Q&A",
     questionIdLabel: (id: string) => `Question ID: ${id}`,
+    askedByLabel: (name: string) => `Asked by: ${name}`,
+    askedByUnknown: "Asked by: unknown (not saved)",
 
     aiInsights: "AI INSIGHTS",
     sessionOverview: "Session Overview",
@@ -180,6 +182,8 @@ const translations = {
     sendToQA: "Gửi tới Q&A",
     removeFromQA: "Gỡ khỏi Q&A",
     questionIdLabel: (id: string) => `Mã câu hỏi: ${id}`,
+    askedByLabel: (name: string) => `Người hỏi: ${name}`,
+    askedByUnknown: "Người hỏi: chưa xác định (chưa được lưu)",
 
     aiInsights: "THÔNG TIN AI",
     sessionOverview: "Tổng quan phiên học",
@@ -233,6 +237,11 @@ interface QuestionInput {
   id: string;
   text: string;
   timestamp: string;
+}
+
+interface QuestionAuthor {
+  name: string;
+  code?: string;
 }
 
 interface QuestionEcho {
@@ -308,6 +317,7 @@ export default function TeacherDashboard() {
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, AnswerOutput>>({});
+  const [questionAuthors, setQuestionAuthors] = useState<Record<string, QuestionAuthor>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [searchTerm, setSearchTerm] = useState("");
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
@@ -1126,7 +1136,17 @@ export default function TeacherDashboard() {
                               <div className={styles.questionContent}>
                                 <p>{question.text}</p>
 
-                                <span>{t.questionIdLabel(question.id)}</span>
+                                <span>
+                                  {questionAuthors[question.id]
+                                    ? t.askedByLabel(
+                                        questionAuthors[question.id].code
+                                          ? `${questionAuthors[question.id].name} (${questionAuthors[question.id].code})`
+                                          : questionAuthors[question.id].name,
+                                      )
+                                    : t.askedByUnknown}
+                                  {" · "}
+                                  {t.questionIdLabel(question.id)}
+                                </span>
                               </div>
                             </div>
                           ))}

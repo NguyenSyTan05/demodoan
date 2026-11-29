@@ -66,7 +66,11 @@ export default function QAToast() {
           <div className={styles.badge}>
             {toast.total_count} asked · New answer
           </div>
-          <div className={styles.question}>{toast.representative_text}</div>
+          <div className={styles.question}>
+            <small style={{ opacity: 0.7 }}>ID: ẩn danh</small>
+            <br />
+            {toast.representative_text}
+          </div>
           <div className={styles.answer}>{toast.answer_text}</div>
         </div>
       ))}

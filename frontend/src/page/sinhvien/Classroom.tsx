@@ -389,6 +389,7 @@ export default function StudentClassroom() {
                 <div style={{ fontSize: "11px", color: "#38bdf8", fontWeight: 600, marginBottom: "4px" }}>
                   {a.total_count} bạn hỏi tương tự
                 </div>
+                <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "2px" }}>ID: ẩn danh</div>
                 <div style={{ fontSize: "14px", color: "#f1f5f9", marginBottom: "6px" }}>{a.representative_text}</div>
                 <div style={{ fontSize: "13px", color: "#a7f3d0", background: "#0b1120", padding: "8px 10px", borderRadius: "6px" }}>
                   {a.answer_text}

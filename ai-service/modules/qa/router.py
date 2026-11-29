@@ -106,6 +106,18 @@ async def list_questions(request: Request, session: str = Depends(session_param)
     )
 
 
+@router.get(
+    "/api/v1/questions/authors",
+    dependencies=[Depends(require_room_access(LECTURER_ONLY))],
+)
+async def question_authors(request: Request, session: str = Depends(session_param)):
+    """Tên người đặt từng câu hỏi — CHỈ giảng viên (LECTURER_ONLY). Sinh viên gọi sẽ bị 403 nên vẫn ẩn danh
+    với nhau; tên không nằm trong RAM của ai-service mà lấy từ DB qua Flask mỗi lần."""
+    sync = _sync(request.app)
+    authors = await sync.question_authors(session) if sync is not None else {}
+    return {"authors": authors}
+
+
 @router.delete(
     "/api/v1/questions/{question_id}",
     dependencies=[Depends(require_room_access(LECTURER_ONLY))],

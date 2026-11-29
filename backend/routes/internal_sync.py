@@ -582,3 +582,31 @@ def load_transcripts(session_id):
         })
     except SQLAlchemyError:
         return _db_error("load_transcripts")
+
+@internal_sync_bp.route("/sessions/<session_id>/question-authors", methods=["GET"])
+@service_required
+def question_authors(session_id):
+    """Tên sinh viên đặt từng câu hỏi — CHỈ ai-service gọi (rồi chỉ trả cho giảng viên). Sinh viên không bao giờ
+    nhận dữ liệu này nên vẫn ẩn danh với nhau. Khóa là id câu hỏi phía client (client_ref)."""
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    try:
+        if not _session_row(sid):
+            return _err("session_not_found", 404)
+        rows = db.session.execute(
+            text(
+                """
+                SELECT COALESCE(q.client_ref, CAST(q.question_id AS TEXT)) AS id, st.full_name
+                FROM questions q
+                JOIN student_sessions ss ON ss.student_session_id = q.student_session_id
+                JOIN students st ON st.student_id = ss.student_id
+                WHERE q.session_id = :sid AND q.status <> 'CLOSED'
+                """
+            ),
+            {"sid": sid},
+        ).mappings().all()
+        return jsonify({"authors": {r["id"]: {"name": r["full_name"]} for r in rows}})
+    except SQLAlchemyError:
+        return _db_error("question_authors")
+
