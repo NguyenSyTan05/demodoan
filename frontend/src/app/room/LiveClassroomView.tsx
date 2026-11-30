@@ -1,5 +1,6 @@
 "use client";
 
+import CaptionScroll from "@/components/room/CaptionScroll";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -12,7 +13,6 @@ import type { SessionInfo } from "@/page/sinhvien/useStudentSession";
 import api from "@/services/api";
 import studentService from "@/services/student.service";
 import type { TranScript } from "@/types";
-import CaptionHistory from "@/components/room/CaptionHistory";
 import { filterInRoomClusters, getVisibleCaptionTracks, type CaptionLangFilter, type QuestionCluster } from "./classroomLogic";
 import { useRoomMedia } from "./useRoomMedia";
 
@@ -333,12 +333,11 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
               <BookmarkCheck size={13} />{t("Phụ đề trong phiên", "Captions this session")} ({Math.max(enTrans.length, vnTrans.length)})
             </span>}
           </div>
-          <CaptionHistory enTrans={enTrans} vnTrans={vnTrans} showEn={showEn} showVi={showVi} heightClass="max-h-48 lg:max-h-56"
-            labels={{
-              enLabel: t("Giảng viên (EN)", "Lecturer (EN)"), viLabel: t("Phụ đề (VI)", "Caption (VI)"),
-              empty: t("Đang chờ phụ đề…", "Waiting for captions…"), waitingVi: t("đang dịch…", "translating…"),
-              latest: t("Mới nhất", "Latest"), region: t("Lịch sử phụ đề, cuộn để xem lại", "Caption history, scroll to review"),
-            }} />
+          <div className="space-y-1 text-sm break-words">
+            {showEn && lastEn && <div><strong className="text-blue-300">{t("Giảng viên", "Lecturer")} (EN):</strong><CaptionScroll items={enTrans} empty="" /></div>}
+            {showVi && lastVi && <div className="text-emerald-300"><strong>{t("Phụ đề", "Caption")} (VI):</strong><CaptionScroll items={vnTrans} empty="" /></div>}
+            {!(showEn && lastEn) && !(showVi && lastVi) && <p className="text-slate-400">{t("Đang chờ phụ đề…", "Waiting for captions…")}</p>}
+          </div>
         </section>
       </main>
 
