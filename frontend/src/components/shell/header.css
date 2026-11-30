@@ -3,20 +3,27 @@
   z-index: 10;
   top: 0;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 28px;
+  gap: clamp(8px, 2vw, 28px);
   width: 100%;
   min-height: 64px;
-  padding: 8px 28px;
+  padding: 8px clamp(10px, 2.2vw, 28px);
   color: #fff;
   background: linear-gradient(105deg, #110d35 0%, #2434c4 100%);
   box-shadow: 0 2px 8px rgba(14, 15, 73, 0.18);
   font-family: Inter, "Segoe UI", Arial, sans-serif;
 }
 
+.app-header-profile-button:focus-visible,
+.app-header-language button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
 .app-header-brand {
   display: inline-flex;
-  flex: 0 0 178px;
+  flex: 0 0 auto;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -48,7 +55,7 @@
   align-items: center;
   gap: 10px;
   flex: 1;
-  max-width: 520px;
+  min-width: 0;
   height: 42px;
   padding: 0 16px;
   background: rgba(255, 255, 255, 0.12);
@@ -104,29 +111,42 @@
 
 .app-header-actions {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 20px;
+  gap: clamp(6px, 1.5vw, 20px);
   margin-left: auto;
 }
 
 .app-header-language {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: rgb(255 255 255 / 62%);
+  gap: 2px;
+  padding: 3px;
+  color: rgb(255 255 255 / 76%);
+  background: rgb(10 15 70 / 45%);
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
   font-size: 12px;
 }
 
 .app-header-language button {
-  padding: 5px 0;
+  min-width: 34px;
+  min-height: 28px;
+  padding: 4px 8px;
   color: rgb(255 255 255 / 76%);
   background: transparent;
   border: 0;
+  border-radius: 999px;
   cursor: pointer;
   font: inherit;
 }
 
-.app-header-language button.active,
+.app-header-language button.active {
+  color: #fff;
+  background: #2563eb;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+}
+
 .app-header-language button:hover {
   color: #fff;
 }
@@ -184,6 +204,7 @@
 }
 
 .app-header-menu button {
+  display: block;
   width: 100%;
   padding: 9px 10px;
   color: #344054;
@@ -196,24 +217,40 @@
   font-size: 13px;
 }
 
-.app-header-menu button:hover {
+.app-header-menu a {
+  display: block;
+  padding: 9px 10px;
+  color: #344054;
+  border-radius: 5px;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.app-header-menu button:hover,
+.app-header-menu a:hover {
   color: #174f91;
   background: #f1f6fc;
 }
 
-@media (max-width: 680px) {
-  .app-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(64px, 24vw) minmax(0, 1fr);
-    gap: 8px;
-    padding: 8px 12px;
+@media (max-width: 900px) {
+  .app-header-name {
+    display: none;
   }
 
-  .app-header-brand {
-    justify-self: start;
-    flex-basis: auto;
-    gap: 6px;
-    font-size: 14px;
+  .app-header-profile-button {
+    gap: 4px;
+    max-width: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .app-header {
+    min-height: 56px;
+    padding: 8px 10px;
+  }
+
+  .app-header-brand-name {
+    display: none;
   }
 
   .app-header-brand-mark {
@@ -223,34 +260,38 @@
   }
 
   .app-header-search {
-    position: static;
-    width: 100%;
-    min-width: 0;
     gap: 6px;
-    padding: 0 8px;
-    transform: none;
+    padding: 0 10px;
+    height: 36px;
   }
 
   .app-header-search input {
-    font-size: 11px;
-  }
-
-  .app-header-actions {
-    justify-self: end;
-    gap: 6px;
-  }
-
-  .app-header-name {
-    max-width: 52px;
-    font-size: 11px;
-  }
-
-  .app-header-profile-button {
-    max-width: 100px;
-    gap: 4px;
+    font-size: 12px;
   }
 
   .app-header-language {
-    gap: 5px;
+    gap: 0;
+    padding: 2px;
+  }
+
+  .app-header-language button {
+    min-width: 28px;
+    min-height: 26px;
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+
+  .app-header-menu {
+    right: -2px;
+  }
+}
+
+@media (max-width: 340px) {
+  .app-header-brand {
+    display: none;
+  }
+
+  .app-header-search input::placeholder {
+    font-size: 11px;
   }
 }

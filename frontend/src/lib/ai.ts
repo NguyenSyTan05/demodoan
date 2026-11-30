@@ -40,8 +40,8 @@ export function withParams(url: string, params: Record<string, Param>): string {
 }
 
 /** URL REST của backend AI, tự gắn phiên hiện tại. */
-export function aiUrl(path: string): string {
-  return withParams(`${aiHttp()}${path}`, { session: currentSession() });
+export function aiUrl(path: string, session: string | null = currentSession()): string {
+  return withParams(`${aiHttp()}${path}`, { session });
 }
 
 /** Header xác thực cho backend AI: cùng JWT Flask lưu ở localStorage("token"). */
@@ -137,12 +137,16 @@ async function reportAiAccessError(path: string, res: Response): Promise<void> {
  * Lỗi 401/403/404/422 về phiên học được tự báo bằng thông báo tiếng Việt (401: về /login?expired=1);
  * Response vẫn được trả lại nguyên vẹn cho nơi gọi.
  */
-export async function aiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+export async function aiFetch(
+  path: string,
+  init: RequestInit = {},
+  session: string | null = currentSession(),
+): Promise<Response> {
   const headers = new Headers(init.headers);
   for (const [key, value] of Object.entries(aiAuthHeaders())) {
     if (!headers.has(key)) headers.set(key, value);
   }
-  const res = await fetch(aiUrl(path), { ...init, headers });
+  const res = await fetch(aiUrl(path, session), { ...init, headers });
   if (typeof window !== "undefined" && isAiAccessStatus(res.status)) {
     void reportAiAccessError(path, res.clone()).catch(() => {});
   }
@@ -152,6 +156,15 @@ export async function aiFetch(path: string, init: RequestInit = {}): Promise<Res
 /** URL WebSocket của backend AI, tự gắn phiên hiện tại. */
 export function aiWsUrl(path: string, extra: Record<string, Param> = {}): string {
   return withParams(`${aiWs()}${path}`, { session: currentSession(), ...extra });
+}
+
+/** WebSocket subprotocols carry the session credential without putting it in the URL. */
+export function aiWsProtocols(): string[] {
+  if (typeof window === "undefined") return ["classbridge.qa.v1"];
+  const token = window.localStorage.getItem("token");
+  return token
+    ? ["classbridge.qa.v1", `classbridge.bearer.${token}`]
+    : ["classbridge.qa.v1"];
 }
 
 /**

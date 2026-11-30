@@ -1,7 +1,15 @@
 .app-layout {
+  --app-header-height: 64px;
+
   display: flex;
   min-height: 100vh;
   flex-direction: column;
+}
+
+@media (max-width: 680px) {
+  .app-layout {
+    --app-header-height: 56px;
+  }
 }
 
 .app-layout-content {

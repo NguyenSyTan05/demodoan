@@ -40,12 +40,12 @@ const readStoredUser = () => {
   }
 };
 
-export default function ChatPage() {
-  const { sessionId } = useParams();
+export default function ChatPage({roomId}: {roomId?: string} = {}) {
+  const params = useParams();
+  const sessionId = roomId || params.sessionId;
   const navigate = useNavigate();
   const role = readStoredUser()?.role;
   const isLecturer = role === "giang_vien";
-  const basePath = isLecturer ? "/giangvien" : "/sinhvien";
   const [sessionName, setSessionName] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [messageText, setMessageText] = useState("");
@@ -128,16 +128,14 @@ export default function ChatPage() {
   };
 
   return (
-    <main className={styles.page}>
-      <header className={styles.header}>
+    <div className={roomId ? styles.embedded : styles.page}>
+      {!roomId && <header className={styles.header}>
         <button
           type="button"
           className={styles.backButton}
           onClick={() =>
             isLecturer
-              ? navigate(
-                  `${basePath}/classroom/${encodeURIComponent(sessionId || "")}/offline`,
-                )
+              ? navigate(`/room?session=${encodeURIComponent(sessionId || "")}`)
               : navigate(-1)
           }
         >
@@ -154,7 +152,7 @@ export default function ChatPage() {
         <span className={canSend ? styles.liveBadge : styles.closedBadge}>
           {canSend ? "Đang diễn ra" : "Chỉ xem"}
         </span>
-      </header>
+      </header>}
 
       <section className={styles.chatPanel} aria-label="Tin nhắn buổi học">
         <div
@@ -253,6 +251,6 @@ export default function ChatPage() {
             : "Danh tính sinh viên được ẩn với những sinh viên khác."}
         </div>
       </section>
-    </main>
+    </div>
   );
 }

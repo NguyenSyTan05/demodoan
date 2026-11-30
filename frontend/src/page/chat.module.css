@@ -8,6 +8,11 @@
   font-family: var(--font-inter, Inter, sans-serif);
 }
 
+.embedded {display:flex; flex:1; min-height:0; color:#172033;}
+.embedded .chatPanel {border:0; border-radius:0; box-shadow:none;}
+.embedded .messageList {min-height:0; padding:12px;}
+.embedded .message {max-width:95%;}
+.embedded .privacyNote {font-size:11px;}
 .header {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

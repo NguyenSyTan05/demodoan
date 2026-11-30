@@ -1,0 +1,15 @@
+.classbridge-site-shell {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+}
+
+.classbridge-site-shell > :first-child {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
+.classbridge-site-shell--room {
+  display: block;
+  min-height: 0;
+}

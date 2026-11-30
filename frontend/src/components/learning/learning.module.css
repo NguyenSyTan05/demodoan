@@ -1,0 +1,140 @@
+.page {
+  min-height: 80vh;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 42px);
+  color: #172033;
+}
+
+.page > h1 { margin: 14px 0 6px; font-size: clamp(1.65rem, 3vw, 2.1rem); }
+.pageIntro h1 { margin: 14px 0 5px; font-size: clamp(1.65rem, 3vw, 2.1rem); }
+.pageIntro p { margin: 0; color: #718099; font-size: .9rem; }
+.page > label { display: block; max-width: 540px; margin-top: 20px; color: #4a5972; font-size: .9rem; font-weight: 700; }
+.page select, .lesson textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  border: 1px solid #cbd6e7;
+  border-radius: 9px;
+  background: #fff;
+  color: #172033;
+  font: inherit;
+}
+.page select { padding: 10px 12px; }
+
+.lesson {
+  margin-top: 18px;
+  overflow: hidden;
+  border: 1px solid #dce5f1;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgb(28 54 104 / 5%);
+  color: #172033;
+  overflow-wrap: anywhere;
+}
+.loading, .error, .empty { margin: 0; padding: 18px 20px; line-height: 1.55; }
+.loading { display: flex; align-items: center; gap: 8px; color: #63718a; }
+.error { color: #b42318; background: #fff5f4; }
+.error button { margin-left: 8px; color: inherit; text-decoration: underline; }
+
+.lessonHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 22px 24px 14px; }
+.lessonHeader h2, .teacherHeading h2 { margin: 3px 0 0; color: #14213d; font-size: 1.22rem; line-height: 1.35; }
+.eyebrow { margin: 0; color: #58709d; font-size: .68rem; font-weight: 800; letter-spacing: .09em; }
+.downloadNotes, .primaryButton {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid #bcd0fd;
+  border-radius: 8px;
+  background: #f6f8ff;
+  color: #1f52c2;
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.primaryButton { border-color: #2563eb; background: #2563eb; color: #fff; }
+.primaryButton:disabled { cursor: wait; opacity: .72; }
+
+.sourceBar { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 24px 16px; border-bottom: 1px solid #e7edf6; }
+.sourceBar span { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 7px; background: #f3f6fb; color: #5c6b85; font-size: .76rem; }
+.sourceBar .reviewed { background: #e9f9ee; color: #1e7840; }
+.tabs { display: flex; overflow-x: auto; padding: 0 12px; border-bottom: 1px solid #e4ebf5; }
+.tabs button { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; padding: 14px 13px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #64748b; font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; }
+.tabs button.activeTab { border-bottom-color: #2563eb; color: #2563eb; }
+.tabPanel { padding: 22px 24px 24px; }
+.panelTitle { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.panelTitle > div, .glossaryHeader { display: flex; align-items: flex-start; gap: 10px; }
+.panelTitle svg, .glossaryHeader > svg { flex: 0 0 auto; margin-top: 2px; color: #3564cf; }
+.panelTitle h3, .glossaryHeader h3 { margin: 0; color: #1a2a47; font-size: 1rem; }
+.panelTitle p, .glossaryHeader p { margin: 4px 0 0; color: #6a7890; font-size: .84rem; line-height: 1.45; }
+
+.fileGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.fileCard { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid #dce5f1; border-radius: 11px; background: #fbfcff; }
+.fileCard > svg { flex: 0 0 auto; color: #e04949; }
+.fileCard div { min-width: 0; flex: 1; }
+.fileCard strong, .fileCard span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fileCard strong { color: #253553; font-size: .84rem; }
+.fileCard span { margin-top: 3px; color: #7b8ba5; font-size: .75rem; }
+.fileCard button { display: grid; flex: 0 0 auto; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 7px; background: #e9efff; color: #2857c7; cursor: pointer; }
+.slideList { display: grid; gap: 9px; }
+.slideItem { border: 1px solid #dfe7f1; border-radius: 10px; background: #fff; }
+.slideItem summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; list-style: none; }
+.slideItem summary::-webkit-details-marker { display: none; }
+.slideItem summary span { flex: 0 0 auto; color: #3564cf; font-size: .74rem; font-weight: 800; }
+.slideItem summary strong { color: #33435f; font-size: .88rem; }
+.slideItem p { margin: 0; padding: 0 14px 14px; color: #52627a; font-size: .88rem; line-height: 1.6; white-space: pre-line; }
+
+.overviewCard, .focusCard { padding: 18px; border-radius: 12px; }
+.overviewCard { display: flex; align-items: flex-start; gap: 12px; border: 1px solid #d9e5ff; background: linear-gradient(120deg, #f6f9ff, #fff); }
+.overviewCard > svg { flex: 0 0 auto; color: #3564cf; }
+.overviewCard h4, .focusCard h4 { margin: 0; color: #243552; font-size: .95rem; }
+.overviewCard p { margin: 8px 0 0; color: #485976; font-size: .9rem; line-height: 1.65; white-space: pre-line; }
+.focusCard { margin-top: 14px; border: 1px solid #f3d47d; background: #fffaf0; }
+.focusTitle { display: flex; align-items: center; gap: 8px; }
+.focusTitle svg { color: #d89208; }
+.focusTitle span { margin-left: auto; color: #8b661a; font-size: .72rem; font-weight: 700; }
+.focusCard ol { display: grid; gap: 8px; margin: 13px 0 0; padding-left: 24px; color: #4b422c; }
+.focusCard li { padding-left: 3px; font-size: .89rem; line-height: 1.55; }
+.focusCard p { margin: 12px 0 0; color: #796d50; font-size: .88rem; }
+
+.notesList { display: grid; gap: 13px; margin: 0; padding-left: 24px; color: #293a56; }
+.notesList > li { padding-left: 4px; }
+.notesList strong { display: block; line-height: 1.5; }
+.notesList ul { display: grid; gap: 5px; margin: 6px 0 0; padding-left: 19px; color: #5a6980; }
+.notesList li { font-size: .89rem; line-height: 1.5; }
+.glossaryHeader { margin: 28px 0 14px; }
+.tableWrap { overflow-x: auto; border: 1px solid #dfe7f1; border-radius: 10px; }
+.lesson table { width: 100%; min-width: 470px; border-collapse: collapse; }
+.lesson th, .lesson td { padding: 11px 13px; border-bottom: 1px solid #e7edf4; text-align: left; vertical-align: top; font-size: .84rem; line-height: 1.5; }
+.lesson th { background: #f5f8fd; color: #50617d; font-size: .76rem; font-weight: 800; }
+.lesson td:first-child { width: 31%; color: #244a9b; font-weight: 700; }
+.lesson tr:last-child td { border-bottom: 0; }
+.syncHint { display: flex; align-items: center; gap: 6px; padding: 11px 24px; border-top: 1px solid #e6edf6; color: #74829a; font-size: .75rem; }
+
+.teacherCard { padding: 24px; }
+.teacherHeading { display: flex; align-items: flex-start; gap: 13px; }
+.iconBadge { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border-radius: 10px; background: #eaf0ff; color: #2858ca; }
+.teacherHeading p:not(.eyebrow) { margin: 6px 0 0; max-width: 720px; color: #62718a; font-size: .88rem; line-height: 1.5; }
+.editorLabel { display: block; margin-top: 22px; color: #40516d; font-size: .84rem; font-weight: 750; }
+.lesson textarea { min-height: 170px; padding: 12px; resize: vertical; line-height: 1.55; }
+.teacherActions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.teacherActions > span { color: #708099; font-size: .8rem; }
+.success { display: flex; align-items: flex-start; gap: 7px; margin: 14px 0 0; padding: 10px 12px; border-radius: 8px; background: #ecfbf0; color: #20713d; font-size: .84rem; line-height: 1.5; }
+.success svg { flex: 0 0 auto; margin-top: 2px; }
+
+@media (max-width: 620px) {
+  .page { padding: 18px 14px; }
+  .lessonHeader, .tabPanel, .teacherCard { padding-right: 16px; padding-left: 16px; }
+  .lessonHeader { flex-direction: column; }
+  .sourceBar { padding-right: 16px; padding-left: 16px; }
+  .tabs { padding: 0 4px; }
+  .tabs button { padding-right: 10px; padding-left: 10px; }
+  .teacherActions { align-items: stretch; flex-direction: column; }
+  .primaryButton { width: 100%; }
+}

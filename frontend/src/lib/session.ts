@@ -10,6 +10,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 export const ROLE_HOME: Record<string, string> = {
   sinh_vien: "/sinhvien",
+  student: "/sinhvien",
   giang_vien: "/giangvien",
   admin: "/admin",
 };

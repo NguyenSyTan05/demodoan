@@ -6,9 +6,14 @@ const joinClassByCode = async (code) => {
   return res.data;
 };
 
-const getMyClasses = async () => {
-  const res = await api.get("/auth/student/classes");
+const getMyClasses = async (signal) => {
+  const res = await api.get("/auth/student/classes", { signal });
   return res.data.classes;
+};
+
+const getQuestionFeed = async (signal) => {
+  const res = await api.get("/auth/student/classes/qa", { signal });
+  return res.data;
 };
 
 // Phiên học mà sinh viên đang vào (chỉ khi đã là thành viên của lớp)
@@ -28,4 +33,4 @@ const leaveSession = async (sessionId) => {
   return res.data;
 };
 
-export default { joinClassByCode, getMyClasses, getSession, joinSession, leaveSession };
+export default { joinClassByCode, getMyClasses, getQuestionFeed, getSession, joinSession, leaveSession };

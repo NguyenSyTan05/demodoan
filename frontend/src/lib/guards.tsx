@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { classJoinCode } from "./class-join";
+import { getStoredSession } from "./session";
 
 type StoredUser = { role?: string; full_name?: string; email?: string };
 
@@ -18,17 +20,20 @@ export function RoleGuard({
   const roleKey = roles.join(",");
 
   useEffect(() => {
+    const joinCode = window.location.pathname === "/sinhvien"
+      ? classJoinCode(window.location.search)
+      : null;
     try {
       const stored = JSON.parse(localStorage.getItem("user") || "null");
       const token = localStorage.getItem("token");
-      if (stored && token && roleKey.split(",").includes(stored.role)) {
+      if (stored && token && roleKey.split(",").includes(stored.role) && (!joinCode || getStoredSession())) {
         setUser(stored);
         return;
       }
     } catch {
       /* dữ liệu hỏng -> coi như chưa đăng nhập */
     }
-    router.replace("/login");
+    router.replace(joinCode ? `/login?join=${encodeURIComponent(joinCode)}` : "/login");
   }, [roleKey, router]);
 
   return user ? <>{children(user)}</> : null;

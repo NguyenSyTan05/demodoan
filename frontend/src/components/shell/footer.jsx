@@ -16,6 +16,12 @@ const contactEmail = "classbridge38@gmail.com";
 export default function Footer({ language = "vi" }) {
   const isVi = language === "vi";
   const [copyStatus, setCopyStatus] = useState("");
+  const copyStatusText =
+    copyStatus === "success"
+      ? isVi ? "Đã sao chép email" : "Email copied"
+      : copyStatus === "error"
+        ? isVi ? "Không thể sao chép email" : "Could not copy email"
+        : "";
 
   const handleCopyEmail = async () => {
     try {
@@ -23,12 +29,10 @@ export default function Footer({ language = "vi" }) {
         throw new Error("Clipboard API is unavailable");
       }
       await navigator.clipboard.writeText(contactEmail);
-      setCopyStatus(isVi ? "Đã sao chép email" : "Email copied");
+      setCopyStatus("success");
     } catch (error) {
       console.error("Could not copy the contact email:", error);
-      setCopyStatus(
-        isVi ? "Không thể sao chép email" : "Could not copy email",
-      );
+      setCopyStatus("error");
     }
   };
 
@@ -56,7 +60,9 @@ export default function Footer({ language = "vi" }) {
               </p>
             </div>
           </div>
-          
+          <p className="site-footer-copyright">
+            © {new Date().getFullYear()} ClassBridge – AI
+          </p>
         </section>
 
         <nav
@@ -72,10 +78,14 @@ export default function Footer({ language = "vi" }) {
               <Link to="/#tinh-nang">{isVi ? "Giới thiệu" : "About"}</Link>
             </li>
             <li>
-              <span>{isVi ? "Chính sách Bảo mật" : "Privacy Policy"}</span>
+              <a href={`mailto:${contactEmail}?subject=${encodeURIComponent(isVi ? "Câu hỏi về quyền riêng tư" : "Privacy question")}`}>
+                {isVi ? "Hỏi về quyền riêng tư" : "Privacy questions"}
+              </a>
             </li>
             <li>
-              <span>{isVi ? "Điều khoản Dịch vụ" : "Terms of Service"}</span>
+              <a href={`mailto:${contactEmail}?subject=${encodeURIComponent(isVi ? "Câu hỏi về điều khoản dịch vụ" : "Terms of service question")}`}>
+                {isVi ? "Hỏi về điều khoản dịch vụ" : "Terms questions"}
+              </a>
             </li>
             <li>
               <a href={`mailto:${contactEmail}`}>
@@ -98,9 +108,9 @@ export default function Footer({ language = "vi" }) {
               type="button"
               onClick={handleCopyEmail}
               aria-label={isVi ? "Sao chép email" : "Copy email"}
-              title={copyStatus || (isVi ? "Sao chép email" : "Copy email")}
+              title={copyStatusText || (isVi ? "Sao chép email" : "Copy email")}
             >
-              {copyStatus.startsWith(isVi ? "Đã" : "Email copied") ? (
+              {copyStatus === "success" ? (
                 <Check size={15} aria-hidden="true" />
               ) : (
                 <Copy size={15} aria-hidden="true" />
@@ -109,14 +119,11 @@ export default function Footer({ language = "vi" }) {
           </div>
           {copyStatus && (
             <span className="site-footer-copy-status" role="status">
-              {copyStatus}
+              {copyStatusText}
             </span>
           )}
         </section>
       </div>
-      <p className="site-footer-copyright">
-        © {new Date().getFullYear()} ClassBridge – AI
-      </p>
     </footer>
   );
 }

@@ -1,11 +1,12 @@
 "use client";
 
+import ChatbotWidget from "../chatbot/ChatbotWidget";
 import Header from "./header";
-import Footer from "./footer";
 import "./layout.css";
 
 export default function Layout({ user, children }) {
   const role = user?.role || "guest";
+  const isLecturer = role === "giang_vien";
 
   return (
     <div className={`app-layout app-layout--${role}`}>
@@ -13,7 +14,7 @@ export default function Layout({ user, children }) {
       <main className="app-layout-content" data-role={role}>
         {children}
       </main>
-      <Footer />
+      {isLecturer && <ChatbotWidget raised />}
     </div>
   );
 }
