@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import TEST_SECRET_KEY, _real_httpx, ws_protocols
+from conftest import TEST_SECRET_KEY, _real_httpx, make_token
 from core.flask_sync import FlaskSync, is_uuid
 from modules.qa.test_persistence import ROOM, OTHER, SNAPSHOT, answer, authed, flush, make_app, question  # noqa: F401
 
@@ -34,7 +34,10 @@ def test_rest_and_ws_never_expose_author_identity(env):
     assert set(listing.json()["questions"][0]) == {"id", "text", "timestamp"}
     client.post(f"/api/v1/answers?session={ROOM}", json=answer(), headers=authed("giang_vien"))
     blobs = [r.text, listing.text, client.get(f"/api/v1/answers?session={ROOM}", headers=authed()).text]
-    with client.websocket_connect(f"/api/v1/ws/qa?session={ROOM}", subprotocols=ws_protocols("sinh_vien")) as ws:
+    with client.websocket_connect(
+        f"/api/v1/ws/qa?session={ROOM}",
+        subprotocols=["classbridge.qa.v1", f"classbridge.bearer.{make_token('giang_vien')}"],
+    ) as ws:
         blobs.append(str(ws.receive_json()))
     for blob in blobs:
         assert "sv@example.com" not in blob and "author" not in blob.lower() and "email" not in blob.lower()

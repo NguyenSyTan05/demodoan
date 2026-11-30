@@ -10,14 +10,16 @@ GET /auth/sessions/<session_id>/access   (Authorization: Bearer <token>)
 401                                  thiếu/sai token (mặc định flask-jwt-extended)
 403 {"code": "session_forbidden"}    không liên quan tới phiên
 403 {"code": "session_closed"}       phiên đã ENDED/CANCELLED (giảng viên, sinh viên);
-                                     quản trị viên vẫn được 200 (chỉ quan sát)
+                                     quản trị viên vẫn được 200 (chỉ quan sát);
+                                     thêm ?allow_closed=1 để thành viên vẫn được 200 sau khi phiên kết thúc
+                                     (xem lại tóm tắt, chatbot bài học)
 404 {"code": "session_not_found"}    không có phiên này
 503 {"code": "session_access_unavailable"}  lỗi cơ sở dữ liệu
 """
 
 from uuid import UUID
 
-from flask import Blueprint, current_app, jsonify
+from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt, get_jwt_identity, jwt_required
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -120,7 +122,7 @@ def get_session_access(session_id):
         return _error("session_forbidden", 403)
     # Chỉ báo "đã đóng" cho người có liên quan tới phiên (không lộ trạng thái cho người ngoài).
     closed = str(session_row[0] or "").upper() in CLOSED_STATUSES
-    if closed and access != "admin":
+    if closed and access != "admin" and request.args.get("allow_closed") != "1":
         return _error("session_closed", 403)
 
     return jsonify({

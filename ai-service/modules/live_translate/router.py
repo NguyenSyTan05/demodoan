@@ -37,12 +37,12 @@ from pathlib import Path
 from typing import Any
 
 import numpy
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
-
-from core.auth import ANY_MEMBER, authenticate_ws, ws_accept_protocol
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 from core.ai import ai_service
-from core.session_scope import normalize_session
+from core.auth import ANY_MEMBER, LECTURER_ONLY, authenticate_ws, require_room_access, require_user, ws_accept_protocol
+from core.session_scope import normalize_session, session_param
+from pydantic import BaseModel, Field
 from modules.live_translate.audio_utils import (
     TARGET_SAMPLE_RATE,
     decode_pcm16,
@@ -69,6 +69,27 @@ router = APIRouter()
 MAX_FRAME_BYTES = 8 * 1024 * 1024
 MAX_QUEUE = 8  # số câu chờ nhận dạng; đầy thì bỏ câu cũ nhất để không trễ dần
 LANGS = {"auto", "vi", "en"}
+_recording_slots = asyncio.Semaphore(2)
+
+
+@router.post("/api/v1/transcribe", dependencies=[Depends(require_user)])
+async def transcribe_recording(request: Request):
+    """Transcribe a short recording for a private notes draft."""
+    audio_bytes = bytearray()
+    async for chunk in request.stream():
+        if len(audio_bytes) + len(chunk) > MAX_FRAME_BYTES:
+            raise HTTPException(413, "Recording is too large")
+        audio_bytes.extend(chunk)
+    async with _recording_slots:
+        try:
+            audio = await asyncio.to_thread(xuly_am_thanh, bytes(audio_bytes))
+        except ValueError as exc:
+            raise HTTPException(422, "Recording is invalid or exceeds 15 seconds") from exc
+        if not audio.size:
+            raise HTTPException(422, "Recording is empty")
+        engine: SpeechEngine = request.app.state.speech_engine
+        result = await asyncio.to_thread(engine.transcribe, audio)
+    return {"text": result.text if result else ""}
 
 # Ghi âm giọng giảng viên để đối chiếu/đo WER: MẶC ĐỊNH TẮT (quyền riêng tư + dung lượng đĩa).
 # Bật bằng STT_SAVE_AUDIO=1. Mỗi câu một file WAV tên duy nhất, và một file PCM16 thô nối đuôi cho cả buổi
@@ -223,6 +244,41 @@ async def _process_utterance(
     task = asyncio.create_task(translate())
     translations.add(task)
     task.add_done_callback(translations.discard)
+
+
+class ManualCaption(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/api/v1/live-captions", dependencies=[Depends(require_room_access(LECTURER_ONLY))])
+async def publish_manual_caption(payload: ManualCaption, request: Request, scope: str = Depends(session_param)):
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(422, "Caption text is required")
+    started = time.perf_counter()
+    try:
+        source = await asyncio.to_thread(ai_service.detect_language, text)
+        target = "vi" if source == "en" else "en"
+        translated = await asyncio.to_thread(ai_service.transcript_text, text, source, target)
+    except Exception as exc:
+        logger.exception("Could not translate a manual caption")
+        raise HTTPException(503, "Translation is unavailable") from exc
+    state = request.app.state
+    rooms: RoomRegistry = state.live_rooms
+    room = rooms.room(scope)
+    sync = getattr(state, "flask_sync", None)
+    if sync and sync.enabled and not room.hydrated:
+        await sync.hydrate_room(room, HISTORY_LIMIT)
+    segment_id = room.next_segment_id()
+    timestamp = time.strftime("%H:%M:%S")
+    result = {"segment_id": segment_id, "original_text": text, "translated_text": translated,
+              "source_lang": source, "target_lang": target, "timestamp": timestamp}
+    await rooms.publish_final(scope, {"type": "final", **result})
+    await rooms.publish_translation(scope, {"type": "translation", **result}, {"type": "result", **result})
+    if room.hydrated:
+        _persist_transcript(state, room, segment_id, text, source, target, translated,
+                            audio_seconds=0, wall_end=time.time(), processing_ms=int((time.perf_counter() - started) * 1000))
+    return result
 
 
 @router.websocket("/api/v1/ws/live-translate")

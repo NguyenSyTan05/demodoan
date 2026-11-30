@@ -50,6 +50,19 @@ sinh viên hoặc admin khai `role=lecturer` bị đóng 1008, nên không đẩ
 Token chỉ được kiểm lúc kết nối; kết nối đang mở không bị ngắt khi token hết hạn (đóng tab/kết nối lại sẽ kiểm lại).
 `AI_AUTH_MODE=off` giữ hành vi cũ không kiểm gì.
 
+## Module từ nhánh nhóm (Đợt 4 gộp)
+| Module | Nội dung |
+|---|---|
+| `modules/summary/` | Tóm tắt bài học (luật hoặc LLM `SUMMARY_LLM_*`), ghi chú sinh viên; lưu JSON theo phiên (`app.state.summary_stores`). Xem lại được sau khi phiên kết thúc (`allow_closed`) |
+| `modules/rag_chatbot/` | Chatbot hỏi đáp theo nội dung buổi học (RAG); Qdrant tuỳ chọn (`QDRANT_URL`); guardrail, PII masker, governor (ngân sách token, `AI_KILL_SWITCH`) |
+| `modules/room_media.py`, `modules/qa/reply_events.py`, `modules/qa/room_audio.py` | WebSocket báo trả lời, âm thanh phòng, signaling presenter; cùng cơ chế token qua subprotocol |
+| `core/batcher.py` | Gom lô khi encode câu hỏi; `/api/v1/metrics` (cần token) đọc số liệu governor |
+| `core/flask_proxy.py` | Proxy Flask qua ai-service, **mặc định tắt** (`AI_FLASK_PROXY=1`) |
+| `POST /api/v1/transcribe`, `POST /api/v1/live-captions` | Phiên âm bản ghi ngắn cho ghi chú; giảng viên đẩy phụ đề thủ công |
+
+`allow_closed`: `require_room_access(..., allow_closed=True)` gọi Flask `GET /auth/sessions/<id>/access?allow_closed=1`;
+thành viên của phiên đã kết thúc vẫn được vào (dùng cho tóm tắt, chatbot). Các route khác vẫn trả 403 `session_closed`.
+
 ## Lưu bền qua Flask (`core/flask_sync.py`)
 RAM vẫn phục vụ realtime; câu hỏi, câu trả lời và phụ đề (+ bản dịch) còn được ghi nền vào PostgreSQL **qua Flask**
 (`/internal/...` trong `backend/routes/internal_sync.py`). ai-service không có `DATABASE_URL`.

@@ -19,7 +19,12 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 from core.auth import (
-    ANY_MEMBER, LECTURER_ONLY, STUDENT_OR_LECTURER, RoomAccess, authenticate_ws, require_room_access,
+    ANY_MEMBER,
+    LECTURER_ONLY,
+    STUDENT_OR_LECTURER,
+    RoomAccess,
+    authenticate_ws,
+    require_room_access,
     ws_accept_protocol,
 )
 from core.flask_sync import FlaskSync
@@ -70,6 +75,7 @@ async def submit_question(
     request: Request,
     session: str = Depends(session_param),
     access: RoomAccess = Depends(require_room_access(STUDENT_OR_LECTURER)),
+    confirm: bool = False,
 ):
     """Sinh viên/giảng viên gửi MỘT câu hỏi — lưu vào QuestionStore chung.
     Dùng đúng luật validate của aggregator (text không rỗng, timestamp hợp
@@ -83,13 +89,27 @@ async def submit_question(
 
     await _hydrate(request.app, session)
     store: QuestionStore = request.app.state.question_stores.get(session)
+    sync = _sync(request.app)
+    if confirm:
+        if access.access != "student":
+            raise HTTPException(status_code=403, detail={"code": "role_forbidden"})
+        if sync is None or not await sync.persist_question(
+            session, payload.id, payload.text, payload.timestamp, access.user.sub
+        ):
+            raise HTTPException(status_code=503, detail="Question persistence is unavailable")
+        store.add(QuestionRecord(id=payload.id, text=payload.text, timestamp=payload.timestamp))
+        return payload
+
     store.add(QuestionRecord(id=payload.id, text=payload.text, timestamp=payload.timestamp))
 
     # Lưu bền (nền, không chặn): chuyển tiếp danh tính từ token đã xác thực để Flask tìm student_session.
     # Giảng viên chỉ thấy nội dung — API trả về không lộ người gửi.
-    sync = _sync(request.app)
-    if sync is not None:
-        sync.save_question(session, payload.id, payload.text, payload.timestamp, access.user.sub, access.access)
+    if sync is not None and sync.enabled:
+        if not sync.save_question(
+            session, payload.id, payload.text, payload.timestamp, access.user.sub, access.access
+        ):
+            store.remove(payload.id)
+            raise HTTPException(status_code=503, detail="Question persistence is unavailable")
 
     return payload
 
@@ -175,7 +195,8 @@ async def submit_answer(
     sync = _sync(request.app)
     if sync is not None:
         sync.save_answer(
-            session, record.representative_id, record.representative_text, record.total_count, record.answer_text
+            session, record.representative_id, record.representative_text, record.total_count,
+            record.answer_text, payload.question_ids,
         )
 
     qa_manager: QAConnectionManager = request.app.state.qa_manager

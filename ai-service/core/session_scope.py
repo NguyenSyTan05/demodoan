@@ -49,15 +49,17 @@ class SessionScoped(Generic[T]):
     """Tạo (lười) và giữ một đối tượng riêng cho mỗi session. Giữ tối đa MAX_SESSIONS
     phiên gần nhất; phạm vi mặc định không bao giờ bị loại."""
 
-    def __init__(self, factory: Callable[[], T], max_sessions: int = MAX_SESSIONS) -> None:
+    def __init__(self, factory: Callable[..., T], max_sessions: int = MAX_SESSIONS, pass_key: bool = False) -> None:
+        """pass_key=True: factory nhận session id làm đối số (kho cần biết mình thuộc phiên nào)."""
         self._factory = factory
+        self._pass_key = pass_key
         self._max = max_sessions
         self._items: "OrderedDict[str, T]" = OrderedDict()
 
     def get(self, session: str = DEFAULT_SCOPE) -> T:
         item = self._items.get(session)
         if item is None:
-            item = self._factory()
+            item = self._factory(session) if self._pass_key else self._factory()
             self._items[session] = item
             self._evict()
         else:

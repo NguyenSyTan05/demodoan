@@ -9,11 +9,14 @@ as the other schema files.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 
 class TranslateRequest(BaseModel):
     text: str
+    source_lang: Literal["vi", "en"] | None = None
 
 
 class TranslateResponse(BaseModel):

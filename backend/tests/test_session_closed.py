@@ -87,6 +87,29 @@ def test_access_closed_session_member_403_session_closed(client, make_token, see
     assert r.get_json() == {"code": "session_closed"}
 
 
+@pytest.mark.parametrize("sid", CLOSED_SIDS)
+@pytest.mark.parametrize("role,email,access", [
+    ("giang_vien", "gv@example.com", "lecturer"),
+    ("sinh_vien", "sv@example.com", "student"),
+])
+def test_allow_closed_lets_members_review_ended_session(client, make_token, seeded, sid, role, email, access):
+    """?allow_closed=1 (tóm tắt, chatbot sau buổi học): thành viên vẫn được 200 khi phiên đã kết thúc."""
+    r = client.get(f"/auth/sessions/{sid}/access?allow_closed=1", headers=make_token(role, email))
+    assert r.status_code == 200
+    assert r.get_json()["access"] == access
+
+
+@pytest.mark.parametrize("role,email,sid", [
+    ("giang_vien", "gv2@example.com", ENDED_SID),
+    ("sinh_vien", "sv2@example.com", ENDED_SID),
+])
+def test_allow_closed_never_widens_membership(client, make_token, seeded, role, email, sid):
+    """allow_closed chỉ bỏ kiểm "đã đóng", không bỏ kiểm thành viên."""
+    r = client.get(f"/auth/sessions/{sid}/access?allow_closed=1", headers=make_token(role, email))
+    assert r.status_code == 403
+    assert r.get_json() == {"code": "session_forbidden"}
+
+
 @pytest.mark.parametrize("sid", CLOSED_SIDS + [OTHER_ENDED_SID])
 def test_access_closed_session_admin_still_200(client, make_token, seeded, sid):
     r = get_access(client, sid, make_token("admin", "admin@example.com"))

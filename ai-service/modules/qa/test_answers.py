@@ -10,8 +10,14 @@ events pushed when a REST call changes the answer store.
 
 from __future__ import annotations
 
-from modules.qa.answer_store import AnswerRecord, InMemoryAnswerStore
+import pytest
+from pydantic import ValidationError
 
+from modules.qa.answer_store import AnswerRecord, InMemoryAnswerStore
+from modules.qa.schema import AnswerRequest
+from starlette.websockets import WebSocketDisconnect
+
+from conftest import make_token, sid
 
 class TestInMemoryAnswerStore:
     def test_upsert_and_list(self):
@@ -117,6 +123,17 @@ class TestAnswersAPI:
         assert resp.json() == {"answers": []}
 
 
+def test_answer_question_ids_are_optional_and_validated():
+    base = {
+        "representative_id": "r1", "representative_text": "Question",
+        "total_count": 1, "answer_text": "Answer",
+    }
+    assert AnswerRequest.model_validate(base).question_ids == []
+    assert AnswerRequest.model_validate({**base, "question_ids": ["q1", "q2"]}).question_ids == ["q1", "q2"]
+    with pytest.raises(ValidationError):
+        AnswerRequest.model_validate({**base, "question_ids": [""]})
+
+
 class TestAnswersWebSocketBroadcast:
     def test_snapshot_on_connect_is_empty_when_no_answers(self, api_client):
         with api_client.websocket_connect("/api/v1/ws/qa") as ws:
@@ -163,3 +180,25 @@ class TestAnswersWebSocketBroadcast:
 
             msg = ws.receive_json()
             assert msg == {"type": "remove", "representative_id": "r1"}
+
+
+def test_qa_websocket_rejects_missing_authentication(raw_client):
+    with pytest.raises(WebSocketDisconnect):
+        with raw_client.websocket_connect(
+            f"/api/v1/ws/qa?session={sid('unauthenticated-room')}",
+            subprotocols=["classbridge.qa.v1"],
+        ) as ws:
+            ws.receive_json()
+
+
+def test_qa_websocket_rejects_non_membership(raw_client, fake_flask):
+    session = sid("forbidden-room")
+    fake_flask.respond(session, 403, {"code": "session_forbidden"})
+    token = make_token("sinh_vien")
+
+    with pytest.raises(WebSocketDisconnect):
+        with raw_client.websocket_connect(
+            f"/api/v1/ws/qa?session={session}",
+            subprotocols=["classbridge.qa.v1", f"classbridge.bearer.{token}"],
+        ) as ws:
+            ws.receive_json()

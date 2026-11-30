@@ -1,0 +1,9 @@
+python_version = "3.11"
+search_path = ["."]
+project-excludes = ["**/__pycache__/**", "**/.venv/**"]
+
+[errors]
+missing-import = false
+parse-error = true
+invalid-syntax = true
+undefined-name = true

@@ -547,3 +547,19 @@ def test_non_canonical_uuid_is_same_room(raw_client, fake_flask, alias):
         assert r.status_code == 422 or [a["representative_id"] for a in r.json()["answers"]] == ["canon"]
     finally:
         raw_client.delete(f"/api/v1/answers/canon?session={ROOM}", headers=bearer("giang_vien"))
+
+
+# ---------------------------------------------------------------- allow_closed (tóm tắt/chatbot sau buổi học)
+
+def test_allow_closed_sends_flag_to_flask_and_is_cached_separately(fake_flask):
+    import asyncio
+
+    from conftest import DEFAULT_TEST_SESSION, make_token
+
+    user = auth.verify_token(make_token("sinh_vien"))
+    asyncio.run(auth.get_room_access(user, DEFAULT_TEST_SESSION))
+    asyncio.run(auth.get_room_access(user, DEFAULT_TEST_SESSION, allow_closed=True))
+    queries = [r.url.query.decode() for r in fake_flask.calls]
+    assert queries == ["", "allow_closed=1"]  # hai khoá cache khác nhau: không dùng chung kết quả
+    asyncio.run(auth.get_room_access(user, DEFAULT_TEST_SESSION, allow_closed=True))
+    assert len(fake_flask.calls) == 2  # lần lặp lại lấy từ cache

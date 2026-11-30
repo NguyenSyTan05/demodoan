@@ -70,13 +70,21 @@ Cập nhật lần cuối: 2026-11-30
 - Cần cài thêm `pypdf` (đã vào `requirements.txt`); cấu hình AI tạo câu hỏi `SUMMARY_LLM_*` và `AI_SERVICE_URL` ở `backend/.env.example`.
 
 ## Đợt 4 — ai-service
-- [ ] Hạ tầng: `core/batcher.py`, `governor.py`, `guardrails.py`, `pii_masker.py`, `pg_stores.py`, `stt_main.py`, `lifespan.py` (NLLB lỗi phải dừng hoặc báo rõ, không im lặng)
-- [ ] Q&A: `reply_events.py`, `room_audio.py`, `room_media.py`; hợp nhất `qa/router.py`, `qa_broadcast.py`, `schema.py`, `flask_sync.py` **giữ** `question_authors` và `/api/v1/questions/authors`
-- [ ] `modules/summary/` và `modules/rag_chatbot/`: đăng ký router trong `main.py`; kiểm tra phụ thuộc Qdrant, ghi vào `requirements.txt` và `.env.example`
-- [ ] `slides/pdf_extractor.py`, `translate/*`, `question_clustering/*`
-- [ ] `live_translate/*`: so từng dòng; giữ bản sửa STT của finalDemo, chỉ thêm phần mới không phá chúng (`ai_service.py`, `tools/`)
-- [ ] Lấy test ai-service của các nguồn (nếu mới hơn)
-- [ ] Cổng: `cd ai-service; pytest` pass ở `AI_AUTH_MODE=enforce` và `off`; `test_stt_engine.py`, `test_text_filters.py` vẫn pass; `GET /docs` thấy endpoint `summaries` và `chatbot`
+- [x] Hạ tầng: `core/batcher.py`, `governor.py`, `guardrails.py`, `pii_masker.py`, `pg_stores.py`, `stt_main.py`, `lifespan.py` (NLLB lỗi phải dừng hoặc báo rõ, không im lặng)
+- [x] Q&A: `reply_events.py`, `room_audio.py`, `room_media.py`; hợp nhất `qa/router.py`, `qa_broadcast.py`, `schema.py`, `flask_sync.py` **giữ** `question_authors` và `/api/v1/questions/authors`
+- [x] `modules/summary/` và `modules/rag_chatbot/`: đăng ký router trong `main.py`; kiểm tra phụ thuộc Qdrant, ghi vào `requirements.txt` và `.env.example`
+- [x] `slides/pdf_extractor.py`, `translate/*`, `question_clustering/*`
+- [x] `live_translate/*`: so từng dòng; giữ bản sửa STT của finalDemo, chỉ thêm phần mới không phá chúng (`ai_service.py`, `tools/`)
+- [x] Lấy test ai-service của các nguồn (qa: `diem`; thêm `test_route_auth_coverage.py`, test `allow_closed`)
+- [ ] Cổng (CHƯA ĐỦ — còn chờ pytest ai-service đủ ở `enforce` và `off`; đã chạy riêng qa, slides, auth, route coverage đều pass; backend 643 pass): `cd ai-service; pytest` pass ở `AI_AUTH_MODE=enforce` và `off`; `test_stt_engine.py`, `test_text_filters.py` vẫn pass; `GET /docs` thấy endpoint `summaries` và `chatbot`
+
+**Ghi chú Đợt 4**
+- Module `summary` và `rag_chatbot` của `diem` chưa từng chạy được: gọi `require_room_access(..., allow_closed=True)` và `app.state.summary_stores` nhưng cả hai chưa tồn tại, router chưa đăng ký. Đã thêm `allow_closed` (Flask `GET /auth/sessions/<id>/access?allow_closed=1` và ai-service, có test), `SessionScoped(pass_key=True)`, `summary_stores`, batcher, RAG trong `core/lifespan.py`.
+- NLLB lỗi: mặc định dừng khởi động; `AI_REQUIRE_NLLB=0` chạy chỉ STT và đặt `app.state.nllb_ready=False`.
+- Cổng proxy Flask (`core/flask_proxy.py`) và CORS phụ mặc định TẮT (bản của nhóm bật sẵn); proxy không tin `X-Forwarded-For` của client trừ `AI_TRUST_PROXY_HEADERS=1`, không proxy `/internal/*`.
+- `AI_STORAGE_BACKEND=postgres/hybrid` (pg_stores) cho ai-service nối thẳng DB — không khuyến nghị, mặc định `memory`.
+- File STT của `diem` (engine, filters, ai_service) đã giống hệt finalDemo, không cần ghép.
+- Cần cài lại phụ thuộc ai-service nếu thiếu (`pypdf`... xem `requirements.txt`).
 
 ## Đợt 5 — Frontend nền
 - [ ] `package.json` (gộp phụ thuộc: QR scanner, OCR…), `eslint.config.mjs`, `globals.css`, `app/layout.tsx`

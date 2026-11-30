@@ -33,7 +33,7 @@ async def translate_text(payload: TranslateRequest):
     if not text:
         raise HTTPException(status_code=422, detail="text must not be empty")
 
-    src_lang = ai_service.detect_language(text)
+    src_lang = payload.source_lang or ai_service.detect_language(text)
     tgt_lang = "en" if src_lang == "vi" else "vi"
 
     try:

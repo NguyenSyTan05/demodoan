@@ -236,15 +236,41 @@ class FlaskSync:
             {"client_id": client_id, "text": text, "timestamp": timestamp, "author_email": email, "author_role": role},
         )
 
+    async def persist_question(self, session: str, client_id: str, text: str, timestamp: str, email: str) -> bool:
+        """Wait for Flask to confirm the write for the student Chat composer."""
+        if not self.enabled or self._client is None or not is_uuid(session):
+            return False
+        try:
+            response = await self._client.post(
+                self.base_url + self.session_path(session, "questions"),
+                json={"client_id": client_id, "text": text, "timestamp": timestamp,
+                      "author_email": email, "author_role": "student", "confirm": True},
+                headers=self._headers(),
+            )
+            if not response.is_success:
+                return False
+            body = response.json()
+            return isinstance(body, dict) and body.get("persisted") is True
+        except (httpx.HTTPError, ValueError):
+            return False
+
     def delete_question(self, session: str, client_id: str) -> bool:
         return self.submit(
             "question", session, "DELETE", self.session_path(session, f"questions/{quote(client_id, safe='')}")
         )
 
-    def save_answer(self, session: str, rep_id: str, rep_text: str, total_count: int, answer_text: str) -> bool:
+    def save_answer(
+        self, session: str, rep_id: str, rep_text: str, total_count: int, answer_text: str,
+        question_ids: list[str] | None = None,
+    ) -> bool:
+        payload: dict[str, object] = {
+            "representative_text": rep_text, "total_count": total_count, "answer_text": answer_text,
+        }
+        if question_ids:
+            payload["question_ids"] = question_ids
         return self.submit(
             "answer", session, "PUT", self.session_path(session, f"answers/{quote(rep_id, safe='')}"),
-            {"representative_text": rep_text, "total_count": total_count, "answer_text": answer_text},
+            payload,
         )
 
     def delete_answer(self, session: str, rep_id: str) -> bool:

@@ -18,7 +18,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from conftest import TEST_SECRET_KEY, bearer, sid, ws_protocols
+from conftest import TEST_SECRET_KEY, bearer, make_token, sid
 from core import auth
 from core.flask_sync import FlaskSync
 from core.session_scope import SessionScoped
@@ -92,6 +92,23 @@ def test_question_forwarded_with_author_identity(env):
     assert 0 < claims["exp"] - claims["iat"] <= 300
 
 
+def test_question_is_not_reported_as_sent_when_persistence_queue_rejects_it(make_sync, monkeypatch):
+    sync = make_sync()
+    monkeypatch.setattr(sync, "save_question", lambda *_args: False)
+
+    with TestClient(make_app(sync)) as client:
+        response = client.post(
+            f"/api/v1/questions?session={ROOM}",
+            json=question(),
+            headers=authed("sinh_vien"),
+        )
+        assert response.status_code == 503
+        assert client.get(
+            f"/api/v1/questions?session={ROOM}",
+            headers=authed("sinh_vien"),
+        ).json()["questions"] == []
+
+
 def test_lecturer_question_is_forwarded_with_lecturer_role(env):
     client, sync, flask = env
     client.post(f"/api/v1/questions?session={ROOM}", json=question(), headers=authed("giang_vien"))
@@ -111,6 +128,22 @@ def test_delete_question_and_answer_ops(env):
     assert ops == [("POST", "questions"), ("PUT", "answers/q-1"), ("DELETE", "answers/q-1"), ("DELETE", "questions/q-1")]
     put = flask.writes()[1]["json"]
     assert put == {"representative_text": "What is a pointer?", "total_count": 3, "answer_text": "It holds an address."}
+
+
+def test_answer_question_ids_are_forwarded_to_flask(env):
+    client, sync, flask = env
+    payload = {
+        **answer(),
+        "question_ids": ["q-1", "q-2"],
+    }
+    response = client.post(
+        f"/api/v1/answers?session={ROOM}", json=payload, headers=authed("giang_vien")
+    )
+    assert response.status_code == 200
+    flush(client, sync)
+    [write] = flask.writes()
+    assert write["method"] == "PUT"
+    assert write["json"]["question_ids"] == ["q-1", "q-2"]
 
 
 def test_failed_requests_and_404s_are_not_forwarded(env):
@@ -234,7 +267,10 @@ def test_room_is_hydrated_once_on_first_access(env):
 def test_hydrate_does_not_overwrite_ram_and_ws_snapshot_includes_answers(env):
     client, sync, flask = env
     flask.responses[("GET", "/qa")] = (200, SNAPSHOT)
-    with client.websocket_connect(f"/api/v1/ws/qa?session={ROOM}", subprotocols=ws_protocols("sinh_vien")) as ws:
+    with client.websocket_connect(
+        f"/api/v1/ws/qa?session={ROOM}",
+        subprotocols=["classbridge.qa.v1", f"classbridge.bearer.{make_token('giang_vien')}"],
+    ) as ws:
         msg = ws.receive_json()
     assert msg["type"] == "snapshot" and [a["representative_id"] for a in msg["answers"]] == ["old-1"]
     # ghi đè trong RAM rồi gọi lại: không bị snapshot cũ đè và không nạp lần hai
