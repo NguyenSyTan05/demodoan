@@ -1,32 +1,35 @@
-/* Đảm bảo toàn bộ ứng dụng bị khóa cứng trong 1 khung nhìn duy nhất */
 .container {
-  height: 100vh;
-  max-height: 100vh;
-  background-color: #040542;
-  color: #ffffff;
+  min-height: 100vh;
+  min-height: 100svh;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgb(37 99 235 / 14%), transparent 48%),
+    #040542;
+  color: #fff;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  font-family:
-    "Inter",
-    system-ui,
-    -apple-system,
-    sans-serif;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
   position: relative;
-  overflow: hidden; /* Cấm tuyệt đối cuộn trang */
+  overflow: clip;
+  scroll-behavior: smooth;
 }
 
-/* Header thu gọn vừa phải */
 .header {
+  position: sticky;
+  top: 0;
+  box-sizing: border-box;
   width: 100%;
   max-width: 80rem;
   margin: 0 auto;
   padding: 1rem 2rem;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
+  gap: 1rem;
   z-index: 10;
   flex-shrink: 0;
+  background: rgb(4 5 66 / 92%);
+  backdrop-filter: blur(12px);
 }
 
 .logoWrapper {
@@ -35,6 +38,7 @@
   gap: 0.6rem;
   cursor: pointer;
   text-decoration: none;
+  flex-shrink: 0;
 }
 
 .logoIcon {
@@ -55,24 +59,43 @@
   font-size: 1.2rem;
   font-weight: bold;
   letter-spacing: -0.025em;
-  color: #ffffff;
+  color: #fff;
+  transition: color 0.2s ease;
+}
+
+.logoWrapper:hover .logoText {
+  color: #bfdbfe;
 }
 
 .nav {
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   align-items: center;
-  gap: 2rem;
+  justify-content: center;
+  gap: clamp(0.75rem, 2vw, 2rem);
   font-size: 0.9rem;
   font-weight: 500;
 }
 
 .navLink {
-  color: #ffffff !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff !important;
   text-decoration: none !important;
-  transition:
-    color 0.2s ease,
-    opacity 0.2s ease;
+  transition: color 0.2s ease, opacity 0.2s ease;
   opacity: 0.85;
+  white-space: nowrap;
+}
+
+.compactIcon {
+  display: none;
+  flex: 0 0 auto;
+}
+
+.homeIcon {
+  flex: 0 0 auto;
 }
 
 .navLink:hover {
@@ -80,95 +103,150 @@
   color: #60a5fa !important;
 }
 
-/* Nhóm nút Đăng nhập / Đăng ký */
-.authGroup {
+.headerActions {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.75rem;
 }
 
-.loginBtn {
+.languageToggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 9999px;
+  background: rgb(15 23 42 / 65%);
+}
+
+.languageButton,
+.languageActive {
+  min-width: 2.25rem;
+  padding: 0.38rem 0.5rem;
+  border: 0;
+  border-radius: 9999px;
   background: transparent;
-  color: #ffffff;
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.languageButton:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 9%);
+}
+
+.languageActive {
+  color: #fff;
+  background: #2563eb;
+  box-shadow: 0 3px 10px rgb(37 99 235 / 35%);
+}
+
+.languageActive:hover {
+  background: #1d4ed8;
+}
+
+.authGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.loginBtn,
+.signupBtn {
   font-weight: 500;
   font-size: 0.85rem;
-  padding: 0.5rem 1rem;
+  padding: 0.55rem 1rem;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
+}
+
+.loginBtn {
+  background: transparent;
+  color: #fff;
+  border: 1px solid rgb(255 255 255 / 15%);
 }
 
 .loginBtn:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(255 255 255 / 8%);
+  border-color: rgb(255 255 255 / 35%);
 }
 
 .signupBtn {
   background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
   color: white;
   font-weight: 600;
-  font-size: 0.85rem;
-  padding: 0.5rem 1.25rem;
-  border-radius: 9999px;
-  box-shadow: 0 6px 16px -3px rgba(37, 99, 235, 0.5);
-  border: none;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  border: 1px solid transparent;
+  box-shadow: 0 6px 16px -3px rgb(37 99 235 / 45%);
 }
 
-.signupBtn:hover {
-  transform: translateY(-1px);
+.accountLink {
+  min-width: 0;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Phần Main được co giãn linh hoạt bằng flex, giới hạn padding để không tràn */
+.accountLink .actionLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.signupBtn:hover,
+.primaryBtn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 24px -5px rgb(37 99 235 / 55%);
+}
+
 .main {
+  min-height: min(42rem, calc(100svh - 5rem));
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 0.5rem 1rem;
-  z-index: 10;
-  max-width: 65rem;
+  padding: 4rem 1.5rem;
+  z-index: 1;
+  max-width: 68rem;
+  width: 100%;
   margin: 0 auto;
+  scroll-margin-top: 2rem;
 }
 
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.35rem 1rem;
+  gap: 0.45rem;
+  padding: 0.4rem 1rem;
   border-radius: 9999px;
-  border: 1px solid rgba(59, 130, 246, 0.35);
-  background-color: rgba(30, 58, 138, 0.3);
+  border: 1px solid rgb(59 130 246 / 35%);
+  background-color: rgb(30 58 138 / 30%);
   color: #93c5fd;
   font-size: 0.8rem;
   font-weight: 500;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.4rem;
 }
 
-/* Thu nhỏ cỡ chữ tiêu đề để hoàn toàn vừa vặn trong 1 trang */
 .title {
-  font-size: 2.25rem;
+  max-width: 60rem;
+  font-size: clamp(2.15rem, 5vw, 4rem);
   font-weight: 800;
-  letter-spacing: -0.03em;
-  margin-bottom: 1rem;
-  line-height: 1.15;
-}
-
-@media (min-width: 768px) {
-  .title {
-    font-size: 3.25rem;
-  }
+  letter-spacing: -0.04em;
+  margin: 0 0 1.15rem;
+  line-height: 1.12;
 }
 
 .highlightText {
@@ -178,18 +256,18 @@
 }
 
 .subtitle {
-  color: #94a3b8;
-  font-size: 0.875rem;
-  max-width: 40rem;
-  margin-bottom: 1.75rem;
-  line-height: 1.5;
+  color: #b1bed1;
+  font-size: 1rem;
+  max-width: 42rem;
+  margin: 0 0 1.8rem;
+  line-height: 1.7;
   font-weight: 400;
 }
 
 .actionButtons {
   display: flex;
-  flex-direction: row;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.85rem;
   justify-content: center;
 }
 
@@ -197,89 +275,192 @@
   text-decoration: none;
 }
 
+.primaryBtn,
+.secondaryBtn {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0.8rem 1.4rem;
+  border-radius: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
 .primaryBtn {
   background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
   color: white;
-  font-weight: 600;
-  padding: 0.75rem 1.75rem;
-  border-radius: 0.75rem;
-  box-shadow: 0 12px 20px -4px rgba(37, 99, 235, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  border: none;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  font-size: 0.9rem;
-}
-
-.primaryBtn:hover {
-  transform: translateY(-2px);
+  box-shadow: 0 12px 20px -4px rgb(37 99 235 / 40%);
+  border: 1px solid transparent;
 }
 
 .secondaryBtn {
-  background-color: rgba(15, 23, 42, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: rgb(15 23 42 / 80%);
+  border: 1px solid rgb(255 255 255 / 12%);
   color: #e2e8f0;
-  font-weight: 500;
-  padding: 0.75rem 1.75rem;
-  border-radius: 0.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  font-size: 0.9rem;
+  text-decoration: none;
 }
 
 .secondaryBtn:hover {
-  background-color: rgba(30, 41, 59, 0.9);
+  background-color: rgb(30 41 59 / 95%);
+  border-color: rgb(255 255 255 / 28%);
+  transform: translateY(-2px);
 }
 
 .playIconWrapper {
   width: 1.25rem;
   height: 1.25rem;
   border-radius: 9999px;
-  background-color: rgba(59, 130, 246, 0.2);
+  background-color: rgb(59 130 246 / 20%);
   display: flex;
   align-items: center;
   justify-content: center;
   color: #60a5fa;
 }
 
-/* Sidebar nổi thu gọn */
+.contentSection {
+  width: 100%;
+  padding: clamp(3.5rem, 8vw, 6.5rem) max(1.5rem, calc((100% - 70rem) / 2));
+  text-align: center;
+  scroll-margin-top: 1.5rem;
+}
+
+.alternateSection {
+  background: rgb(12 22 75 / 62%);
+  border-top: 1px solid rgb(148 163 184 / 10%);
+  border-bottom: 1px solid rgb(148 163 184 / 10%);
+}
+
+.sectionEyebrow {
+  margin: 0 0 0.65rem;
+  color: #93c5fd;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sectionTitle {
+  margin: 0 auto 0.8rem;
+  max-width: 48rem;
+  color: #f8fafc;
+  font-size: clamp(1.7rem, 3.2vw, 2.5rem);
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+
+.sectionIntro {
+  max-width: 42rem;
+  margin: 0 auto 2rem;
+  color: #aab8cf;
+  font-size: 0.98rem;
+  line-height: 1.7;
+}
+
+.featureGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  max-width: 68rem;
+  margin: 2.2rem auto 0;
+  text-align: left;
+}
+
+.featureCard {
+  min-height: 12rem;
+  padding: 1.4rem;
+  color: inherit;
+  background: linear-gradient(145deg, rgb(15 23 67 / 92%), rgb(9 17 52 / 92%));
+  border: 1px solid rgb(148 163 184 / 16%);
+  border-radius: 1rem;
+  text-decoration: none;
+  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.featureCard:hover {
+  transform: translateY(-4px);
+  border-color: rgb(96 165 250 / 50%);
+  background: linear-gradient(145deg, rgb(22 37 91 / 98%), rgb(12 24 68 / 98%));
+  box-shadow: 0 14px 28px rgb(0 0 0 / 18%);
+}
+
+.featureIcon {
+  display: inline-grid;
+  width: 2.6rem;
+  height: 2.6rem;
+  place-items: center;
+  margin-bottom: 0.8rem;
+  color: #93c5fd;
+  background: rgb(37 99 235 / 18%);
+  border: 1px solid rgb(96 165 250 / 18%);
+  border-radius: 0.8rem;
+}
+
+.featureCard h3 {
+  margin: 0 0 0.45rem;
+  color: #f8fafc;
+  font-size: 1.05rem;
+}
+
+.featureCard p {
+  margin: 0;
+  color: #aab8cf;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #93c5fd;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.textLink:hover {
+  color: #dbeafe;
+}
+
 .sidebar {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   position: fixed;
-  right: 1.25rem;
+  right: max(1.25rem, calc((100vw - 86rem) / 2));
   top: 50%;
   transform: translateY(-50%);
   z-index: 20;
 }
 
-.sidebarIcon {
-  width: 2.35rem;
-  height: 2.35rem;
+.sidebarIcon,
+.sidebarIconActive {
+  width: 2.6rem;
+  height: 2.6rem;
   border-radius: 9999px;
-  background-color: rgba(15, 23, 42, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #cbd5e1;
-  box-shadow: 0 6px 12px -3px rgba(0, 0, 0, 0.3);
-  cursor: pointer;
-  transition: transform 0.2s;
+  text-decoration: none;
+  transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.sidebarIcon:hover {
+.sidebarIcon {
+  background-color: rgb(15 23 42 / 92%);
+  border: 1px solid rgb(255 255 255 / 12%);
+  color: #cbd5e1;
+  box-shadow: 0 6px 12px -3px rgb(0 0 0 / 30%);
+}
+
+.sidebarIcon:hover,
+.sidebarIconActive:hover {
   transform: scale(1.08);
-  background-color: rgba(30, 41, 59, 1);
-  color: #ffffff;
+  background-color: #1e293b;
+  color: #fff;
 }
 
 .sidebarIconBrain {
@@ -287,17 +468,10 @@
 }
 
 .sidebarIconActive {
-  width: 2.35rem;
-  height: 2.35rem;
-  border-radius: 9999px;
   background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
-  border: 1px solid rgba(96, 165, 250, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  box-shadow: 0 6px 12px -3px rgba(37, 99, 235, 0.5);
-  cursor: pointer;
+  border: 1px solid rgb(96 165 250 / 40%);
+  color: #fff;
+  box-shadow: 0 6px 12px -3px rgb(37 99 235 / 50%);
 }
 
 .sidebarIconActive span {
@@ -305,3 +479,361 @@
   font-weight: bold;
 }
 
+.container a,
+.container button {
+  transition-property: transform, background, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 280ms;
+  transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (hover: hover) {
+  .container a:hover,
+  .container button:hover {
+    transform: translateY(-3px) scale(1.025);
+  }
+}
+
+.container a:focus-visible,
+.container button:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+@media (max-width: 960px) {
+  .header {
+    gap: 0.55rem;
+    padding-inline: 1.25rem;
+  }
+
+  .logoIcon {
+    width: 2.25rem;
+    height: 2.25rem;
+    flex-basis: 2.25rem;
+  }
+
+  .logoText {
+    font-size: 1.05rem;
+  }
+
+  .nav {
+    gap: 0.65rem;
+    font-size: 0.8rem;
+  }
+
+  .headerActions {
+    gap: 0.45rem;
+  }
+
+  .authGroup {
+    gap: 0.35rem;
+  }
+
+  .loginBtn,
+  .signupBtn {
+    padding: 0.48rem 0.65rem;
+    font-size: 0.75rem;
+  }
+
+  .main {
+    min-height: 35rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .nav {
+    flex: 0 0 auto;
+    gap: 0.15rem;
+  }
+
+  .navLink {
+    width: 1.9rem;
+    height: 2rem;
+    border-radius: 0.5rem;
+  }
+
+  .navLabel {
+    display: none;
+  }
+
+  .nav .compactIcon {
+    display: block;
+  }
+
+  .navLink .compactIcon {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+@media (max-width: 640px) {
+  .header {
+    padding: 0.75rem 1rem;
+    gap: 0.4rem;
+  }
+
+  .logoIcon {
+    width: 2rem;
+    height: 2rem;
+    flex-basis: 2rem;
+  }
+
+  .logoText {
+    font-size: 0.98rem;
+  }
+
+  .headerActions {
+    gap: 0.35rem;
+  }
+
+  .authGroup {
+    gap: 0.3rem;
+  }
+
+  .loginBtn,
+  .signupBtn {
+    padding: 0.42rem 0.55rem;
+    font-size: 0.7rem;
+  }
+
+  .accountLink {
+    max-width: min(28vw, 10rem);
+  }
+
+  .nav {
+    flex: 0 0 auto;
+    gap: 0.15rem;
+  }
+
+  .navLink {
+    width: 1.9rem;
+    height: 2rem;
+    border-radius: 0.5rem;
+  }
+
+  .navLabel {
+    display: none;
+  }
+
+  .nav .compactIcon {
+    display: block;
+  }
+
+  .navLink .compactIcon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .main {
+    min-height: 34rem;
+    padding: 4rem 1rem;
+  }
+
+  .badge {
+    max-width: 100%;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.72rem;
+    text-align: left;
+  }
+
+  .title {
+    font-size: clamp(2rem, 9vw, 3rem);
+  }
+
+  .title br {
+    display: none;
+  }
+
+  .subtitle {
+    font-size: 0.92rem;
+  }
+
+  .actionButtons {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    max-width: 24rem;
+  }
+
+  .contentSection {
+    padding: 3.5rem 1rem;
+  }
+
+  .featureGrid {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 28rem;
+  }
+
+  .featureCard {
+    min-height: 0;
+  }
+
+  .sidebar {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .actionLabel {
+    display: none;
+  }
+
+  .authGroup .compactIcon {
+    display: block;
+  }
+
+  .loginBtn,
+  .signupBtn {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+  }
+
+  .accountLink {
+    max-width: 2rem;
+  }
+}
+
+@media (max-width: 440px) {
+  .logoWrapper {
+    gap: 0;
+  }
+
+  .logoText {
+    display: none;
+  }
+}
+
+@media (max-width: 390px) {
+  .header {
+    padding: 0.65rem 0.7rem;
+    gap: 0.3rem;
+  }
+
+  .logoIcon {
+    width: 1.9rem;
+    height: 1.9rem;
+    flex-basis: 1.9rem;
+  }
+
+  .languageButton,
+  .languageActive {
+    min-width: 1.7rem;
+    padding: 0.32rem 0.24rem;
+  }
+
+  .loginBtn,
+  .signupBtn {
+    width: 1.9rem;
+    height: 1.9rem;
+  }
+
+  .accountLink {
+    max-width: 1.9rem;
+  }
+
+  .nav {
+    gap: 0.05rem;
+  }
+
+  .navLink {
+    width: 1.75rem;
+  }
+}
+
+@media (max-width: 320px) {
+  .header {
+    padding-inline: 0.3rem;
+    gap: 0.15rem;
+  }
+
+  .logoIcon {
+    width: 1.5rem;
+    height: 1.5rem;
+    flex-basis: 1.5rem;
+  }
+
+  .nav {
+    flex: 1 1 auto;
+  }
+
+  .navLink {
+    box-sizing: border-box;
+    width: 1.5rem;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+  }
+
+  .headerActions {
+    gap: 0.2rem;
+  }
+
+  .authGroup {
+    gap: 0.15rem;
+  }
+
+  .languageToggle {
+    padding: 2px;
+    gap: 1px;
+  }
+
+  .languageButton,
+  .languageActive {
+    box-sizing: border-box;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    padding-inline: 0;
+  }
+
+  .loginBtn,
+  .signupBtn,
+  .accountLink {
+    box-sizing: border-box;
+    width: 1.5rem;
+    height: 1.5rem;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    max-width: 1.5rem;
+  }
+}
+
+@media (max-width: 240px) {
+  .header {
+    gap: 0;
+    padding-inline: 0.1rem;
+  }
+
+  .nav {
+    gap: 0;
+  }
+
+  .navLink {
+    width: 1.5rem;
+  }
+
+  .headerActions,
+  .authGroup {
+    gap: 0;
+  }
+
+  .languageToggle {
+    gap: 0;
+    padding: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .container {
+    scroll-behavior: auto;
+  }
+
+  .container a:hover,
+  .container button:hover {
+    transform: none;
+  }
+
+  .container *,
+  .container *::before,
+  .container *::after {
+    transition-duration: 0.01ms !important;
+  }
+}

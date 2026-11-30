@@ -886,7 +886,7 @@ export default function AdminAccountsPage() {
     const pages: number[] = [];
     const maxShow = 5;
     let start = Math.max(1, page - Math.floor(maxShow / 2));
-    let end = Math.min(totalPages, start + maxShow - 1);
+    const end = Math.min(totalPages, start + maxShow - 1);
     start = Math.max(1, end - maxShow + 1);
     for (let i = start; i <= end; i++) pages.push(i);
     return pages;

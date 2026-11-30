@@ -39,6 +39,28 @@ const registerAccount = async (registrationData) => {
   return res.data;
 };
 
+const requestPasswordReset = async (email) => {
+  const res = await api.post("/auth/password/forgot", { email });
+  return res.data;
+};
+
+const verifyPasswordReset = async (challengeId, code) => {
+  const res = await api.post("/auth/password/verify", {
+    challengeId,
+    code,
+  });
+  return res.data;
+};
+
+const resetPassword = async (challengeId, password, confirmPassword) => {
+  const res = await api.post("/auth/password/reset", {
+    challengeId,
+    password,
+    confirmPassword,
+  });
+  return res.data;
+};
+
 export default {
   login,
   logout,
@@ -47,4 +69,7 @@ export default {
   sendRegistrationVerification,
   verifyRegistrationCode,
   registerAccount,
+  requestPasswordReset,
+  verifyPasswordReset,
+  resetPassword,
 };

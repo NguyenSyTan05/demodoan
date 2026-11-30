@@ -1,67 +1,60 @@
-html,
-body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  overflow-x: hidden;
-  background-color: #070b1c;
-}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap');
 
-/* 2. Container chính ôm trọn màn hình và CĂN GIỮA TUYỆT ĐỐI */
 .container {
-  background-color: #070b1c;
-  color: #cac3d8;
-  font-family: sans-serif;
-  display: flex;
-  align-items: center; /* Căn giữa theo chiều ngang (trái - phải) */
-  justify-content: center; /* Căn giữa theo chiều dọc (trên - dưới) */
   min-height: 100vh;
   width: 100%;
   box-sizing: border-box;
-  padding: 1rem;
-}
-
-/* 3. Thẻ main bọc ngoài card, giữ chiều rộng tối đa linh hoạt */
-.main {
-  width: 100%;
-  max-width: 410px;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
+  color: #eef5ff;
+  background:
+    radial-gradient(ellipse at 50% 25%, rgba(37, 99, 235, 0.18), transparent 50%),
+    linear-gradient(145deg, #0d1653 0%, #080e49 55%, #070842 100%);
+  font-family: 'Inter', sans-serif;
 }
 
-/* 4. TIÊU ĐỀ TRANG KHỞI ĐẦU */
+.main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  padding: clamp(1.75rem, 6vh, 4rem) 1rem;
+}
+
 .title {
   text-align: center;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.5rem;
 }
 
 .title h1 {
-  font-size: clamp(1.75rem, 5vw, 2.25rem);
+  font-family: 'Sora', sans-serif;
+  font-size: clamp(1.65rem, 5vw, 2.1rem);
   color: #ffffff;
-  margin: 0 0 0.35rem 0;
+  margin: 0 0 0.4rem;
   font-weight: 700;
 }
 
 .title p {
   font-size: 0.9rem;
-  color: #9ca3af;
+  color: #c1d3eb;
   margin: 0;
+  line-height: 1.55;
 }
 
-/* 5. Khung đăng nhập (Glassmorphism) */
 .card {
-  background-color: rgba(19, 19, 20, 0.4);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(73, 68, 85, 0.1);
-  border-radius: 1rem;
+  position: relative;
   width: 100%;
-  padding: 1.5rem;
+  max-width: 29rem;
   box-sizing: border-box;
-  box-shadow:
-    0 20px 40px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: 2rem 2.1rem 1.8rem;
+  border: 1px solid rgba(174, 207, 245, 0.24);
+  border-radius: 1.25rem;
+  background: rgba(12, 20, 75, 0.94);
+  box-shadow: 0 24px 60px rgba(4, 20, 45, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px);
 }
 
 /* Nút Mạng Xã Hội */
@@ -131,7 +124,7 @@ body {
 .form-label {
   display: block;
   font-size: 0.85rem;
-  color: #9ca3af;
+  color: #c1d3eb;
   margin-bottom: 0.35rem;
   text-align: left;
 }
@@ -145,31 +138,38 @@ body {
 .input-wrapper img:first-child {
   position: absolute;
   left: 1rem;
-  opacity: 0.6;
+  opacity: 0.75;
 }
 
 .input-wrapper img:last-child {
   position: absolute;
   right: 1rem;
   cursor: pointer;
-  opacity: 0.6;
+  opacity: 0.75;
 }
 
 .form-input {
   width: 100%;
-  background-color: #111214;
-  border: 1px solid rgba(73, 68, 85, 0.2);
+  background: rgba(4, 9, 49, 0.55);
+  border: 1px solid rgba(174, 207, 245, 0.28);
   color: #ffffff;
-  padding: 0.75rem 1rem 0.75rem 2.75rem;
-  border-radius: 0.5rem;
+  padding: 0.72rem 1rem 0.72rem 2.75rem;
+  border-radius: 0.75rem;
   font-size: 0.9rem;
   outline: none;
   box-sizing: border-box;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.form-input::placeholder {
+  color: #a4bad5;
+  opacity: 0.9;
 }
 
 .form-input:focus {
-  border-color: #7c4dff;
+  border-color: #84caf1;
+  background: rgba(17, 26, 89, 0.75);
+  box-shadow: 0 0 0 3px rgba(132, 202, 241, 0.14);
 }
 
 .form-options {
@@ -189,14 +189,19 @@ body {
 }
 
 .forgot-pass {
-  color: #4cd6fb;
+  color: #8edbff;
   text-decoration: none;
   font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.forgot-pass:hover {
+  color: #bfdbfe;
 }
 
 .btn-submit {
   width: 100%;
-  background-color: #7c4dff;
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
   color: #ffffff;
   padding: 0.7rem 1rem;
   border: none;
@@ -204,29 +209,32 @@ body {
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  box-shadow: 0 8px 20px -5px rgba(37, 99, 235, 0.45);
 }
 
 .btn-submit:hover {
-  background-color: #6a3add;
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+  box-shadow: 0 12px 24px -5px rgba(37, 99, 235, 0.55);
 }
 
 
 
 /* ---- Bổ sung khi ghép vào frontend Vite ---- */
 .error-box {
-  background-color: rgba(248, 113, 113, 0.1);
-  border: 1px solid rgba(248, 113, 113, 0.3);
-  color: #fca5a5;
+  background: rgba(155, 41, 54, 0.24);
+  border: 1px solid rgba(255, 150, 150, 0.42);
+  color: #ef4444;
   padding: 0.65rem 0.85rem;
-  border-radius: 0.5rem;
+  border-radius: 0.65rem;
   margin-bottom: 1rem;
   font-size: 0.85rem;
   text-align: center;
 }
 
 .field-error {
-  color: #fca5a5;
+  color: #ef4444;
   font-size: 0.78rem;
   margin: 0.3rem 0 0;
   text-align: left;
@@ -251,15 +259,21 @@ body {
 .register-prompt {
   text-align: center;
   font-size: 0.82rem;
-  color: #9ca3af;
+  color: #c1d3eb;
   margin: 1rem 0 0;
 }
 
 .register-prompt a,
 .back-home {
-  color: #4cd6fb;
+  color: #8edbff;
   text-decoration: none;
   font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.register-prompt a:hover,
+.back-home:hover {
+  color: #bfdbfe;
 }
 
 .back-home {
@@ -267,4 +281,42 @@ body {
   text-align: center;
   margin-top: 1rem;
   font-size: 0.8rem;
+}
+
+.container a,
+.container button {
+  transition-property: transform, background, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 280ms;
+  transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (hover: hover) {
+  .container a:hover,
+  .container button:hover {
+    transform: translateY(-2px) scale(1.02);
+  }
+}
+
+@media (max-width: 520px) {
+  .main {
+    padding: 1.5rem 0.8rem;
+  }
+
+  .card {
+    padding: 1.65rem 1.25rem 1.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .container a,
+  .container button,
+  .form-input {
+    transition: none;
+  }
+
+  .container a:hover,
+  .container button:hover,
+  .btn-submit:hover {
+    transform: none;
+  }
 }

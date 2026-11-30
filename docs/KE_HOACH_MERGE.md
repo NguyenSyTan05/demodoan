@@ -35,10 +35,10 @@ Cập nhật lần cuối: 2026-11-30
 - [x] Cổng: baseline xanh, nhánh sẵn sàng (2026-11-30)
 
 ## Đợt 1 — Bảo mật nền (làm trước mọi tính năng)
-- [ ] Viết lại `password_reset.py`: không trả đáp án đúng cho người chưa xác thực, giới hạn thử ≤ số đáp án sai, lưu challenge vào DB hoặc có TTL, rate-limit không dựa vào IP chung; thêm test brute-force (myduyen chưa có)
-- [ ] Lấy cơ chế xác thực WebSocket của `diem` (`core/auth.py`, `test_websocket_auth.py`, subprotocol `classbridge.*`) cho `qa`, `room_media`
-- [ ] `live-translate` và `slides` WS: xác thực bằng token và quyền phòng, vai trò không lấy từ `?role=` (KE_HOACH mục 1.1)
-- [ ] Chốt `CACHE_TTL_S` (đề xuất 10 s)
+- [x] Viết lại `password_reset.py`: mã 6 chữ số chỉ gửi qua email (API không trả mã hay đáp án), tối đa 5 lần thử, dùng một lần, TTL 10 phút, giới hạn theo email chứ không chỉ IP, trả lời giống nhau dù email có tồn tại hay không; 30 test gồm brute-force. Challenge nằm trong RAM của một tiến trình (restart phải xin mã lại) (2026-11-30, 6c0e558; `routes/__init__.py` đăng ký ở cùng commit)
+- [x] Xác thực WebSocket `qa` bằng subprotocol `classbridge.bearer.<jwt>` (`authenticate_ws` trong `core/auth.py`); `room_media`, `reply_events`, `room_audio` của `diem` có xác thực riêng cùng giao thức, đã được bộ quét `test_route_auth_coverage.py` xác nhận từ chối khi không token (2026-11-30, 5aa722f, 484f49d)
+- [x] `live-translate` và `slides` WS: xác thực token + quyền phòng trước khi accept; vai trò giảng viên lấy từ quyền phòng, sinh viên/admin khai `?role=lecturer` bị đóng 1008; frontend gửi token qua `aiWebSocket()` (2026-11-30, 5aa722f)
+- [x] Chốt `CACHE_TTL_S` = 10 s (2026-11-30, 5aa722f)
 - [ ] Cổng: test WS (không token bị đóng 1008; sinh viên gửi `role=lecturer` chỉ là người xem), pytest ai-service pass ở `enforce` và `off`; test brute-force reset mật khẩu pass
 
 ## Đợt 2 — Schema và migration
@@ -87,15 +87,19 @@ Cập nhật lần cuối: 2026-11-30
 - Cần cài lại phụ thuộc ai-service nếu thiếu (`pypdf`... xem `requirements.txt`).
 
 ## Đợt 5 — Frontend nền
-- [ ] `package.json` (gộp phụ thuộc: QR scanner, OCR…), `eslint.config.mjs`, `globals.css`, `app/layout.tsx`
-- [ ] `lib/ai.ts` (gửi JWT khi mở WebSocket, khớp Đợt 1), `services/*` (gồm `api.js`)
-- [ ] Component dùng chung: `HeaderSearch`, `NotificationBell`, `RoomDrawer`, `components/chatbot/*`, `components/learning/*`
-- [ ] Cổng: `npm run lint` và `npm run build` pass
+- [x] `package.json` (thêm `jsqr`, `tesseract.js`), `eslint.config.mjs` (bản `tanDepZai`, tắt một số rule ồn), `globals.css`, `app/layout.tsx` — bỏ `maximumScale/userScalable` của nhóm vì chặn người dùng phóng to (2026-11-30)
+- [x] `lib/ai.ts` (bản `diem` có tham số `session`, thêm `aiWsProtocols`; giữ `aiWebSocket` của Đợt 1), `lib/*` mới (class-join, language, ocr-image, search-pages, timetable-parser, guards, session), `services/*` (9 file mới + `auth.service.js`, `student.service.js`). Không lấy `ai.ts` của `tanDepZai` vì cứng địa chỉ một Cloudflare Tunnel cụ thể (2026-11-30)
+- [x] Component dùng chung: `components/shell/*` (header, footer, layout, HeaderSearch, NotificationBell, site-shell), `components/chatbot/*`, `components/learning/*`, `components/room/RoomDrawer.tsx` (+ `page/chat.tsx` mà RoomDrawer cần) (2026-11-30)
+- [ ] Cổng: `tsc --noEmit` sạch, `npm run build` thành công (2026-11-30). **Lint còn 4 lỗi** (28 trước đó) nằm trong `page/giangvien/dashboard/dashboard.tsx` (dấu `"` chưa escape; lỗi `prefer-const` ở `account.tsx` đã sửa ở Đợt 6) — file này được thay ở Đợt 7 nên sẽ xét lại ở đó; chưa thử trên trình duyệt
+
+**Ghi chú Đợt 5**
+- `RoomDrawer` import `@/app/room/page.module.css` của trang phòng học: các class `drawer`, `tabs`, `qa` chỉ có sau khi lấy `room/page.module.css` ở Đợt 8, nên `RoomDrawer` chưa dùng được trước đó.
+- Header/footer mới thay giao diện của `thai_branch` đã gộp trước đó (theo yêu cầu lấy giao diện của team); cần xem bằng mắt ở Đợt 6.
 
 ## Đợt 6 — Frontend: đăng nhập, đăng ký, admin
-- [ ] `login`, `register`, `forgot-password`
-- [ ] `app/admin/*` và `page/admin/*`; giữ chỗ cho `docs/KE_HOACH_ADMIN.md` (nút đổi vai trò) và so với bản `account.tsx` của tanDepZai
-- [ ] Cổng: build pass; thử tay đăng nhập từng vai trò và vào đúng trang
+- [x] `login`, `register`, `landing`, `forgot-password` (trang `diem` = `tanDepZai`). **Sửa trang quên mật khẩu** cho khớp API mới: thay 4 nút số bằng ô nhập mã 6 chữ số, `auth.service.js` gửi `code` thay vì `selectedNumber` (2026-11-30)
+- [x] `app/admin/*` và `page/admin/*`: ba nguồn giống finalDemo (khác nhau chỉ ở CRLF); chỉ lấy một dòng `prefer-const` của `tanDepZai` trong `account.tsx`. Nút đổi vai trò vẫn thuộc `docs/KE_HOACH_ADMIN.md` (2026-11-30)
+- [ ] Cổng: `tsc` sạch, `npm run build` thành công, có `/forgot-password` (2026-11-30). **Chưa thử tay** đăng nhập từng vai trò, quên mật khẩu với email thật, và xem header/footer mới trên trình duyệt
 
 ## Đợt 7 — Frontend giảng viên
 - [ ] `app/giangvien/*`: dashboard, classes, lichhoc, qna, question, clusters, summary, lesson-summaries, sessions, profile, settings, answers
