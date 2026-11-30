@@ -1,6 +1,6 @@
 "use client";
 
-import CaptionScroll from "@/components/room/CaptionScroll";
+import CaptionScroll, { CaptionScrollBoth } from "@/components/room/CaptionScroll";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -333,11 +333,13 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
               <BookmarkCheck size={13} />{t("Phụ đề trong phiên", "Captions this session")} ({Math.max(enTrans.length, vnTrans.length)})
             </span>}
           </div>
-          <div className="space-y-1 text-sm break-words">
+          {showEn && showVi && (lastEn || lastVi) ? <div className="text-sm break-words">
+            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={t("Giảng viên (EN)", "Lecturer (EN)")} viLabel={t("Phụ đề (VI)", "Caption (VI)")} empty="" />
+          </div> : <div className="space-y-1 text-sm break-words">
             {showEn && lastEn && <div><strong className="text-blue-300">{t("Giảng viên", "Lecturer")} (EN):</strong><CaptionScroll items={enTrans} empty="" /></div>}
             {showVi && lastVi && <div className="text-emerald-300"><strong>{t("Phụ đề", "Caption")} (VI):</strong><CaptionScroll items={vnTrans} empty="" /></div>}
             {!(showEn && lastEn) && !(showVi && lastVi) && <p className="text-slate-400">{t("Đang chờ phụ đề…", "Waiting for captions…")}</p>}
-          </div>
+          </div>}
         </section>
       </main>
 
