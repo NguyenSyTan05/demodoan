@@ -27,12 +27,12 @@ Cập nhật lần cuối: 2026-11-30
 
 ---
 
-## Đợt 0 — Chuẩn bị
-- [ ] Commit `docs/KE_HOACH.md`, `docs/KE_HOACH_ADMIN.md`, `docs/KE_HOACH_MERGE.md`, `CLAUDE.md` (không gồm `room/page.tsx`) — cần người dùng đồng ý
-- [ ] Tạo nhánh `merge-team` từ `master`
-- [ ] Ghi lại baseline: `cd backend; python -m pytest tests`, `cd ai-service; pytest`, `cd frontend; npm run build` đều pass trước khi gộp
-- [ ] Làm bảng so sánh ba nguồn theo từng nhóm file (ai mới hơn, ai đầy đủ hơn) lưu ở `docs/merge_notes.md`
-- [ ] Cổng: baseline xanh, nhánh sẵn sàng
+## Đợt 0 — Chuẩn bị ✅
+- [x] Commit `docs/KE_HOACH.md`, `docs/KE_HOACH_ADMIN.md`, `docs/KE_HOACH_MERGE.md`, `CLAUDE.md` (không gồm `room/page.tsx`) (2026-11-30, 700a959)
+- [x] Tạo nhánh `merge-team` từ `master` (2026-11-30, 700a959)
+- [x] Ghi lại baseline (2026-11-30): backend 348 passed; ai-service 323 passed + 2 xfailed (`AI_AUTH_MODE=off`, Python hệ thống 3.11 vì `.venv` của ai-service đang trống, mất ~10 phút); frontend `npm run build` thành công
+- [x] Làm bảng so sánh ba nguồn, lưu ở `docs/merge_notes.md` (2026-11-30)
+- [x] Cổng: baseline xanh, nhánh sẵn sàng (2026-11-30)
 
 ## Đợt 1 — Bảo mật nền (làm trước mọi tính năng)
 - [ ] Viết lại `password_reset.py`: không trả đáp án đúng cho người chưa xác thực, giới hạn thử ≤ số đáp án sai, lưu challenge vào DB hoặc có TTL, rate-limit không dựa vào IP chung; thêm test brute-force (myduyen chưa có)
