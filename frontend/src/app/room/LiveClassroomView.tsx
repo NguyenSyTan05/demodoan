@@ -18,8 +18,8 @@ import { useRoomMedia } from "./useRoomMedia";
 
 const SlideFollower = dynamic(() => import("@/components/room/SlideFollower/SlideFollower"), { ssr: false });
 
-export const control = "inline-flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-slate-800 px-3 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:text-slate-400";
-export const primary = "inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#1d63ed] px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50";
+export const control = "inline-flex min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-slate-800 px-3 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:text-slate-400";
+export const primary = "inline-flex min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#1d63ed] px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50";
 const input = "w-full resize-y rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500";
 const modes: CaptionLangFilter[] = ["EN", "VI", "ALL"];
 const maxQuestion = 5000;
@@ -318,11 +318,11 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
       <div className="ml-auto flex shrink-0 items-center gap-2.5">
         <div className="inline-flex overflow-hidden rounded-xl border border-slate-200 text-sm font-semibold">
           {(["en", "vi"] as const).map(value => <button type="button" key={value} aria-pressed={language === value}
-            onClick={() => setAppLanguage(value)} className="cursor-pointer px-2.5 py-1 aria-pressed:bg-[#1d63ed] aria-pressed:text-white">{value === "en" ? "En" : "Vi"}</button>)}
+            onClick={() => setAppLanguage(value)} className="min-h-9 min-w-10 cursor-pointer px-2.5 py-1 aria-pressed:bg-[#1d63ed] aria-pressed:text-white">{value === "en" ? "En" : "Vi"}</button>)}
         </div>
-        <span className="grid size-8 place-items-center rounded-full bg-[#061a4d] text-xs font-bold text-white" aria-hidden>{initials || "CB"}</span>
+        <span className="grid size-9 place-items-center rounded-full bg-[#061a4d] text-xs font-bold text-white" aria-hidden>{initials || "CB"}</span>
         <span className="hidden max-w-56 truncate text-sm font-semibold sm:block">{userName}</span>
-        <div className="[&_.nb-button]:size-8! [&_.nb-button]:text-slate-600! [&_.nb-button:hover]:bg-slate-100! [&_.nb-button:focus-visible]:outline-blue-600! [&_.nb-badge]:border-white! [&_.nb-panel]:right-0!">
+        <div className="[&_.nb-button]:size-10! [&_.nb-button]:text-slate-600! [&_.nb-button:hover]:bg-slate-100! [&_.nb-button:focus-visible]:outline-blue-600! [&_.nb-badge]:border-white! [&_.nb-panel]:right-0!">
           <NotificationBell />
         </div>
       </div>
@@ -330,9 +330,9 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
 
     {isLive && <QAToast />}
     <div className={"min-h-0 flex-1 lg:grid " + (chatOpen ? "lg:grid-cols-[minmax(0,3fr)_minmax(310px,1fr)]" : "lg:grid-cols-1")}>
-      <main className="flex min-h-0 min-w-0 flex-col gap-3 p-3.5">
+      <main className="flex min-h-0 min-w-0 flex-col gap-3 p-3.5 max-lg:landscape:flex-row">
         <div className={"grid flex-1 items-center gap-4 rounded-[20px] bg-white p-3.5 shadow-xl lg:min-h-0 " + (inRoomPoll ? "lg:grid-cols-[minmax(0,2fr)_minmax(240px,1fr)]" : "")}>
-          <div className="relative h-full min-h-[260px] min-w-0 overflow-hidden rounded-xl lg:min-h-0">
+          <div className="relative h-full min-h-[200px] min-w-0 overflow-hidden rounded-xl max-lg:h-[34dvh] max-lg:max-h-[420px] max-lg:landscape:h-full max-lg:landscape:max-h-none lg:min-h-0">
             {isLive ? <>
               <SlideFollower onPageChange={onPageChange} emptyTitle={t("Giảng viên chưa chia sẻ slide", "No slides shared yet")}
                 emptyDescription={t("Slide sẽ tự hiện và chuyển trang theo giảng viên.", "Slides will appear and follow the lecturer automatically.")} />
@@ -344,12 +344,12 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
           {isLive && inRoomPoll && <QuickPoll key={inRoomPoll.id} poll={inRoomPoll} t={t} path={quickPath} />}
         </div>
 
-        <section className="shrink-0 rounded-[20px] border border-slate-700/70 bg-[#121c35] px-3.5 py-3">
+        <section className="shrink-0 rounded-[20px] border border-slate-700/70 bg-[#121c35] px-3.5 py-3 max-lg:sticky max-lg:bottom-0 max-lg:z-20 max-lg:landscape:static max-lg:landscape:w-[46%] max-lg:landscape:shrink-0 max-lg:landscape:self-stretch max-lg:landscape:overflow-y-auto max-lg:landscape:shadow-none max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-lg:shadow-[0_-8px_20px_rgba(0,0,0,0.35)]">
           <div className="mb-2 flex flex-wrap items-center gap-2.5">
             <h2 className="text-sm font-semibold text-blue-200/80">{t("DỊCH THUẬT TRỰC TIẾP (LIVE CAPTIONS)", "LIVE CAPTIONS")}</h2>
             <div className="inline-flex overflow-hidden rounded-xl border border-slate-700 text-xs font-bold" aria-label={t("Ngôn ngữ phụ đề", "Caption language")}>
               {modes.map(mode => <button key={mode} type="button" aria-pressed={captionLangMode === mode} onClick={() => setCaptionLangMode(mode)}
-                className="cursor-pointer px-2.5 py-1.5 aria-pressed:bg-[#1d63ed]">{mode}</button>)}
+                className="min-h-9 min-w-10 cursor-pointer px-2.5 py-1.5 aria-pressed:bg-[#1d63ed]">{mode}</button>)}
             </div>
             {(lastEn || lastVi) && <span className="inline-flex items-center gap-1 rounded-full border border-emerald-800 px-2 py-1 text-xs text-emerald-300">
               <BookmarkCheck size={13} />{t("Phụ đề trong phiên", "Captions this session")} ({Math.max(enTrans.length, vnTrans.length)})

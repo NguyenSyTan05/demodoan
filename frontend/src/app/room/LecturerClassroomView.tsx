@@ -358,11 +358,11 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     : material?.previewUrl || "";
 
   return <div data-testid="lecturer-online-classroom" className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0b132b] text-white">
-    <div className={"min-h-0 flex-1 lg:grid " + (chat ? "lg:grid-cols-[minmax(0,7fr)_minmax(285px,3fr)] xl:grid-cols-[minmax(0,3fr)_minmax(310px,1fr)]" : "lg:grid-cols-1")}>
-      <main className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-hidden p-3">
+    <div className={"flex min-h-0 flex-1 flex-col lg:grid " + (chat ? "lg:grid-cols-[minmax(0,7fr)_minmax(285px,3fr)] xl:grid-cols-[minmax(0,3fr)_minmax(310px,1fr)]" : "lg:grid-cols-1")}>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden p-3 max-lg:overflow-y-auto max-lg:landscape:flex-row max-lg:landscape:overflow-hidden">
         <div className={"grid flex-1 items-center gap-4 rounded-[20px] bg-white p-4 shadow-xl lg:min-h-0 " +
           (poll ? "lg:grid-cols-[minmax(0,3fr)_minmax(215px,2fr)]" : "")}>
-          <div className="relative h-full min-h-[265px] min-w-0 overflow-hidden rounded-xl lg:min-h-0">
+          <div className="relative h-full min-h-[200px] min-w-0 overflow-hidden rounded-xl max-lg:h-[34dvh] max-lg:max-h-[420px] max-lg:landscape:h-full max-lg:landscape:max-h-none lg:min-h-0">
             <SlideFollower onPageChange={onPageChange}
               emptyTitle={isOnline ? "Giảng viên chưa chia sẻ slide" : "Buổi học trực tiếp chưa có slide"}
               emptyDescription="Slide sẽ tự hiện và chuyển trang theo giảng viên." />
@@ -380,17 +380,17 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
           </div>
           {poll && <LecturerPollStage key={poll.id} poll={poll} endpoint={quickPath} onClose={() => void closePoll()} closing={closing} />}
         </div>
-        <section className="shrink-0 rounded-[20px] border border-slate-700/70 bg-[#121c35] px-3.5 py-3">
+        <section className="shrink-0 rounded-[20px] border border-slate-700/70 bg-[#121c35] px-3.5 py-3 max-lg:landscape:w-[46%] max-lg:landscape:self-stretch max-lg:landscape:overflow-y-auto">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold text-blue-200/80">DỊCH THUẬT TRỰC TIẾP (LIVE CAPTIONS)</h2>
             <div className="inline-flex overflow-hidden rounded-xl border border-slate-700 text-xs font-bold" aria-label="Ngôn ngữ phụ đề">
               {captionModes.map(mode => <button key={mode} type="button" aria-pressed={captionMode === mode} onClick={() => setCaptionMode(mode)}
-                className="cursor-pointer px-2.5 py-1.5 aria-pressed:bg-[#1d63ed]">{mode}</button>)}
+                className="min-h-9 min-w-10 cursor-pointer px-2.5 py-1.5 aria-pressed:bg-[#1d63ed]">{mode}</button>)}
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full border border-blue-800 px-2 py-0.5 text-xs text-blue-200" aria-label={`English captions: ${englishCaptionStatus}`}>
+            <span className="max-lg:landscape:hidden inline-flex items-center gap-1 rounded-full border border-blue-800 px-2 py-0.5 text-xs text-blue-200" aria-label={`English captions: ${englishCaptionStatus}`}>
               <strong>EN</strong> {englishCaptionStatus}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-800 px-2 py-0.5 text-xs text-emerald-300" aria-label={`Vietnamese captions: ${vietnameseCaptionStatus}`}>
+            <span className="max-lg:landscape:hidden inline-flex items-center gap-1 rounded-full border border-emerald-800 px-2 py-0.5 text-xs text-emerald-300" aria-label={`Vietnamese captions: ${vietnameseCaptionStatus}`}>
               <strong>VI</strong> {vietnameseCaptionStatus}
             </span>
             {!!(lastEn || lastVi) && <span className="rounded-full border border-emerald-800 px-2 py-0.5 text-xs text-emerald-300">
@@ -448,15 +448,15 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     </div>
     {(notice || media.problem) && <div role="status" className="flex items-center justify-between gap-2 bg-slate-800 px-4 py-1 text-sm text-amber-100">
       <span>{notice || "Không thể mở hoặc nhận chia sẻ. Kiểm tra quyền trình duyệt và kết nối phòng."}</span>
-      {notice && <button type="button" aria-label="Đóng thông báo" onClick={() => setNotice("")}><X size={15} /></button>}
+      {notice && <button type="button" aria-label="Đóng thông báo" className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-slate-700" onClick={() => setNotice("")}><X size={16} /></button>}
     </div>}
-    <footer className="flex min-h-16 shrink-0 items-center gap-1.5 overflow-hidden border-t border-slate-800 bg-[#101b39] px-3 py-2.5">
+    <footer className="relative flex min-h-16 shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain border-t border-slate-800 bg-[#101b39] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] [scrollbar-width:thin]">
       <div className="flex shrink-0 gap-1.5">
         <button type="button" className={control + " px-2"} aria-label="Slide trước" disabled={slides.page <= 1} onClick={() => void changeSlide(slides.page - 1)}><ChevronLeft size={15} /></button>
         <span className="my-auto text-sm"><span className={compactLabel}>Slide </span>{slides.total ? slides.page + "/" + slides.total : "—"}</span>
         <button type="button" className={control + " px-2"} aria-label="Slide tiếp theo" disabled={slides.page >= slides.total} onClick={() => void changeSlide(slides.page + 1)}><ChevronRight size={15} /></button>
       </div>
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+      <div className="flex min-w-max flex-1 items-center justify-end gap-1.5">
         <button type="button" title="Mic STT" className={control + " " + compactControl + " aria-pressed:bg-emerald-700"} aria-pressed={mic} disabled={micBusy} onClick={() => void toggleMic()}><Mic size={15} /><span className={compactLabel}>Mic STT {mic ? "Bật" : "Tắt"}</span></button>
         <button type="button" title="Sinh viên tham gia" className={control + " " + compactControl} onClick={() => participants.current?.showModal()}><Users size={16} /><span className={compactLabel}>Tham gia ({participantCount})</span></button>
         {isOnline && <>

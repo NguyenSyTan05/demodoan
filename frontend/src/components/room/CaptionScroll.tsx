@@ -68,7 +68,7 @@ export function CaptionScrollBoth({ enTrans, vnTrans, enLabel, viLabel, enBadge,
         const el = box.current;
         if (el) follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 24;
       }}
-      className={`max-h-32 overflow-y-auto overscroll-contain pr-1 break-words focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 ${className}`}
+      className={`max-h-[min(8rem,26dvh)] max-lg:landscape:max-h-[46dvh] overflow-y-auto overscroll-contain pr-1 break-words focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 ${className}`}
     >
       <div className="sticky top-0 z-10 grid grid-cols-2 gap-2 bg-[#121c35] pb-1">
         <div className={`${cell} flex items-center justify-between gap-2`}>

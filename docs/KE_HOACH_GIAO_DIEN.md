@@ -33,8 +33,8 @@ Mỗi màn hình trong mục 4 phải qua các kiểm tra: **không có cuộn n
 
 ## 4. Màn hình ưu tiên và việc cần làm
 **Nhóm A — phòng học (ảnh hưởng demo, làm đầu tiên)**
-- [ ] A1. Phòng sinh viên (`LiveClassroomView`): điện thoại dọc xếp chồng slide → phụ đề → hỏi đáp, có thanh chuyển phần; **phụ đề luôn thấy được khi đang mở slide** (cố định dưới slide hoặc nổi); quay ngang dùng hai cột; bỏ `overflow-hidden` ở chỗ làm cắt nội dung.
-- [ ] A2. Phòng giảng viên (`LecturerClassroomView`): thanh điều khiển dưới (mic, chat, bút…) gói gọn trên điện thoại (nút chính + menu "thêm"); khung phụ đề/chat không che slide.
+- [x] A1. Phòng sinh viên (`LiveClassroomView`): điện thoại dọc xếp chồng slide → phụ đề → hỏi đáp, có thanh chuyển phần; **phụ đề luôn thấy được khi đang mở slide** (cố định dưới slide hoặc nổi); quay ngang dùng hai cột; bỏ `overflow-hidden` ở chỗ làm cắt nội dung. **Đã làm (2026-11-30, đo bằng Chrome giả lập 11 cỡ màn hình, chưa thử máy thật):** slide thấp hơn trên điện thoại, khung phụ đề dính đáy nên luôn thấy cùng slide; quay ngang dùng hai cột (slide trái, phụ đề phải); nút ≥36 px.
+- [x] A2. Phòng giảng viên (`LecturerClassroomView`): thanh điều khiển dưới (mic, chat, bút…) gói gọn trên điện thoại (nút chính + menu "thêm"); khung phụ đề/chat không che slide. **Đã làm (2026-11-30, chưa thử máy thật):** thanh nút dưới không còn bị nén còn ~15 px mà cuộn ngang được với nút giữ 36 px; phần giữa cuộn trong khung (không bị cắt); quay ngang hai cột; sửa lỗi các phần tử ẩn (`sr-only`) làm trang cuộn ngang 561 px.
 - [ ] A3. Vào lớp trên máy nhỏ: tái hiện lỗi "máy nhỏ hơn iPhone 14 Plus không vào được lớp" ở 320/360/375 (kiểm form nhập mã lớp, `ClassQrScanner`, nút Tham gia), tìm nguyên nhân gốc rồi sửa.
 - [ ] A4. Khung Question/Hỏi đáp đủ lớn để đọc và trả lời (chiều cao tối thiểu, cuộn trong khung).
 - [ ] A5. Kéo chỉnh độ rộng giữa slide / phụ đề / chat (chỉ ≥1024, lưu `localStorage`, có nút đặt lại).
@@ -56,6 +56,12 @@ Mỗi màn hình trong mục 4 phải qua các kiểm tra: **không có cuộn n
 3. **Sửa theo nhóm A → B → C → D**, mỗi nhóm một commit, mỗi commit đính kèm bảng "trước/sau" số trang tràn.
 4. **Nguyên tắc sửa:** ưu tiên `flex-wrap`, `min-w-0`, `grid-template-columns: repeat(auto-fit, minmax(…))`, `clamp()`, `dvh`; tránh chiều rộng/chiều cao cố định bằng px; không dùng `overflow: hidden` để che lỗi; không đổi tên class hay cấu trúc ngoài phạm vi cần thiết (quy ước tên tiếng Việt trong `CLAUDE.md`).
 5. **Thử trên thiết bị thật** ít nhất: một iPhone, một Android, một iPad hoặc máy tính bảng Android, một laptop 1366×768. Trình giả lập không bắt được hết lỗi thanh địa chỉ, bàn phím ảo, tai thỏ.
+
+## 5b. Công cụ đo và kết quả nhóm A (2026-11-30)
+- `npm run audit:responsive` (cần `npm run dev` đang chạy): mở trang xem trước `/dev-preview?view=student|lecturer` (dữ liệu giả, 404 khi build production) ở 11 viewport bằng Chrome/Edge có sẵn; giả lập API nên không chạm backend/DB. Thêm `--shots` để lưu ảnh vào `frontend/.responsive-shots/` (đã ignore), `--only student|lecturer` để chọn trang.
+- Báo: cuộn ngang, phần tử tràn khung, vùng bị `overflow:hidden` cắt, nút/ô nhỏ hơn 32 px (không tính chân trang dùng chung thuộc nhóm B và công cụ dev của Next).
+- Số liệu gốc (trước khi sửa): **0/22** cấu hình đạt (phòng sinh viên 11–12 nút nhỏ; phòng giảng viên 17–21 nút nhỏ và vùng bị cắt). Sau nhóm A: **22/22** đạt.
+- Giới hạn: đo trên dữ liệu giả và Chrome giả lập, chưa phát hiện được lỗi thanh địa chỉ/bàn phím ảo/tai thỏ của máy thật; chỉ đo hai màn phòng học (A3, A4, A5 và nhóm B–D chưa đo).
 
 ## 6. Cổng nghiệm thu
 - [ ] Script đo: 0 trang ở nhóm A–C bị cuộn ngang hoặc tràn khung ở mọi viewport trong mục 3 (nhóm D chấp nhận bảng cuộn ngang có chủ đích).
