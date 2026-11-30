@@ -45,13 +45,15 @@ Các biến `NEXT_PUBLIC_*` được **nhúng lúc build**, nên đổi chúng t
 
 ### 1.5. Cài thư viện
 ```powershell
-cd backend;    python -m pip install -r requirements.txt     # có thêm waitress
+cd backend;    python -m pip install -r requirements.txt     # có waitress, pypdf
 cd ..\ai-service; python -m pip install -r requirements.txt
 cd ..\frontend; npm install
 ```
 
-### 1.6. Áp migration 005 lên DB (cần cho tính năng lưu câu hỏi/trả lời/phụ đề)
-Mở file `backend\migrations\005_persist_realtime_qa.sql`, chạy trong Neon SQL Editor. Chưa áp thì demo vẫn chạy, chỉ không lưu được dữ liệu vào DB.
+### 1.6. Migration trên DB (Neon)
+Cần cho thời khóa biểu, danh sách lớp, lưu câu hỏi/trả lời/phụ đề và câu hỏi kiểm tra: `backend\migrations` đến `009`. Chạy từng file theo thứ tự trong Neon SQL Editor
+(đều viết kiểu chạy lại không sao). DB `ClassBridge` hiện tại (2026-11-30) đã có đủ 005–009; chỉ cần làm khi dùng một DB mới.
+Chưa áp thì ứng dụng vẫn chạy: phần liên quan tự tắt và ghi cảnh báo "Thiếu ... áp dụng backend/migrations/..." trong log Flask.
 
 ### 1.7. Cài PC để chạy ổn định
 - Power Options: Sleep = **Never**, tắt hibernate; màn hình tắt thì được.
@@ -112,35 +114,13 @@ Trước giờ bảo vệ ít nhất 30 phút: chạy script, đăng nhập th�
 `docker compose -f deploy/qdrant/docker-compose.yml up -d`, rồi đặt `QDRANT_URL=http://127.0.0.1:6333` trong `ai-service/.env`.
 Cổng chỉ mở trên `127.0.0.1` vì Qdrant mặc định không có xác thực.
 
-## 4. Cách B: frontend trên Vercel, Flask và ai-service trên PC (khuyến nghị cho tên miền thật)
+## 7. Frontend chạy ở đâu (đã chọn: ngay trên PC, qua Cloudflare Tunnel)
+Cả ba dịch vụ chạy trên PC (mục 1–3). Lý do: Flask và ai-service buộc phải ở PC (ai-service cần GPU và WebSocket lâu; Flask giữ mã xác minh email,
+mã đặt lại mật khẩu và giới hạn tần suất trong RAM nên không chạy được kiểu serverless). PC tắt thì backend cũng tắt, nên đặt frontend ở nơi khác
+không làm hệ thống bền hơn. Đổi lại, trang tải qua đường upload mạng nhà (mục 1.7).
 
-Vercel chỉ phục vụ giao diện (`app.classbridgedtu.id.vn`). **Flask và ai-service vẫn ở PC** qua Cloudflare Tunnel (`api.` và `ai.`):
-ai-service cần GPU và WebSocket lâu; Flask giữ trạng thái trong RAM (mã xác minh email, mã đặt lại mật khẩu, giới hạn tần suất) nên không chạy được kiểu serverless.
-
-### 4.1. Tạo project trên Vercel
-1. Đẩy code lên GitHub (nhánh `master`). Vercel → **Add New → Project** → chọn repo.
-2. **Root Directory = `frontend`**. Framework tự nhận Next.js. Không đổi lệnh build mặc định (`npm run build`).
-3. **Environment Variables** (môi trường Production): 
-   ```
-   NEXT_PUBLIC_API_BASE_URL=https://api.classbridgedtu.id.vn
-   NEXT_PUBLIC_AI_URL=https://ai.classbridgedtu.id.vn
-   ```
-   Các biến `NEXT_PUBLIC_*` nhúng lúc build: đổi chúng thì phải **Redeploy**.
-4. Deploy. Mỗi lần đẩy lên `master` Vercel tự deploy lại.
-
-### 4.2. Gắn tên miền `app.classbridgedtu.id.vn`
-1. Vercel → Project → **Settings → Domains** → thêm `app.classbridgedtu.id.vn`; Vercel hiện bản ghi DNS cần tạo.
-2. Cloudflare → **DNS**: nếu đã có bản ghi `app` trỏ về tunnel (do lệnh `cloudflared tunnel route dns ... app...`) thì **xóa** nó. Tạo `CNAME  app  →  cname.vercel-dns.com` với trạng thái **DNS only (mây xám)**, không bật proxy cam.
-3. Trong `%USERPROFILE%\.cloudflared\config.yml` bỏ rule `app.classbridgedtu.id.vn` (chỉ còn `api` và `ai`).
-
-### 4.3. Cấu hình PC
-- `backend\.env`: `FRONTEND_ORIGIN=https://app.classbridgedtu.id.vn` (đúng từng ký tự, không dấu `/` cuối).
-- Không cần `frontend\.env.production.local` trên PC.
-- Chạy: `powershell -ExecutionPolicy Bypass -File deploy\start-all.ps1 -NoFrontend`, rồi `deploy\check-health.ps1 -NoFrontend`.
-- Bản xem trước của Vercel (`*.vercel.app`) bị CORS chặn theo mặc định. Chỉ khi cần thử: đặt `ALLOW_CLOUD_PREVIEW_ORIGINS=1` trong `backend\.env` và `AI_ALLOW_CLOUD_PREVIEW_ORIGINS=1` cho ai-service.
-
-### 4.4. Kiểm tra
-1. Mở `https://app.classbridgedtu.id.vn` từ điện thoại 4G; DevTools → Network: các lệnh gọi tới `api.` và `ai.` không báo lỗi CORS.
-2. `curl.exe -i https://api.classbridgedtu.id.vn/internal/sessions/x/qa` phải trả **404** (đường nội bộ bị chặn).
-3. Đăng nhập, mở một phiên, bấm Mic; phụ đề phải về qua `wss://ai.classbridgedtu.id.vn`.
-4. PC tắt hoặc mất mạng thì trang vẫn mở được nhưng không đăng nhập và không có phụ đề: chuẩn bị PC chạy ổn định (mục 1.7).
+Nếu sau này muốn đưa frontend ra dịch vụ ngoài (Netlify, Render, Vercel…):
+- Đặt thư mục gốc là `frontend`, lệnh build `npm run build`, biến `NEXT_PUBLIC_API_BASE_URL` và `NEXT_PUBLIC_AI_URL` như mục 1.4 (nhúng lúc build).
+- Gắn `app.classbridgedtu.id.vn` bằng CNAME ở Cloudflare (**DNS only**), xóa bản ghi `app` trỏ về tunnel và bỏ rule `app` trong `config.yml`.
+- Chạy PC bằng `deploy\start-all.ps1 -NoFrontend` và `deploy\check-health.ps1 -NoFrontend`.
+- `backend\.env` giữ `FRONTEND_ORIGIN=https://app.classbridgedtu.id.vn`.

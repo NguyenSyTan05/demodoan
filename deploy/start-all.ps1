@@ -3,7 +3,7 @@
   Chạy từ thư mục gốc dự án:   powershell -ExecutionPolicy Bypass -File deploy\start-all.ps1
   Tuỳ chọn:  -SkipBuild   (bỏ qua `npm run build` khi frontend chưa đổi)
              -NoTunnel    (chỉ chạy dịch vụ, ví dụ để thử trên localhost)
-             -NoFrontend  (không build/chạy frontend trên PC: dùng khi frontend nằm trên Vercel, xem README mục 4)
+             -NoFrontend  (không build/chạy frontend trên PC: dùng khi frontend nằm trên Vercel, xem README mục 7)
 
   Điều kiện: đã làm xong deploy\README.md (cài cloudflared, tạo tunnel, backend\.env, frontend\.env.production.local).
   Script KHÔNG in giá trị bí mật. SECRET_KEY của ai-service được lấy từ backend\.env để hai bên luôn trùng nhau.
