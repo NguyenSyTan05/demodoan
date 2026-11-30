@@ -1,16 +1,19 @@
 import base64
 import binascii
 import json
+from io import BytesIO
 from pathlib import PurePath
 from uuid import UUID
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_file
 from flask_jwt_extended import get_jwt_identity
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_required
+from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, STUDENT_ROLES, role_required
 from extensions import db
+from routes.internal_sync import _student_session_id
+from user_lookup import current_student_id
 
 
 lecturer_quick_questions_bp = Blueprint(
@@ -18,6 +21,7 @@ lecturer_quick_questions_bp = Blueprint(
     __name__,
     url_prefix="/auth/lecturer/sessions",
 )
+student_room_questions_bp = Blueprint("student_room_questions", __name__, url_prefix="/auth/student/sessions")
 
 QUESTION_TYPES = {
     "POLL",
@@ -275,6 +279,9 @@ def list_quick_questions(session_id):
                         question_type,
                         question_payload,
                         is_published,
+                        closed_at,
+                        opened_at,
+                        time_limit_seconds,
                         created_at
                     FROM quick_questions
                     WHERE session_id = CAST(:session_id AS uuid)
@@ -288,13 +295,18 @@ def list_quick_questions(session_id):
                     q.question_type AS "questionType",
                     q.question_payload AS payload,
                     q.is_published AS "isPublished",
+                    (q.is_published AND q.closed_at IS NULL AND q.opened_at <= now()
+                      AND (q.time_limit_seconds IS NULL
+                        OR q.opened_at + q.time_limit_seconds * interval '1 second' > now())) AS "isOpen",
                     q.created_at AS "createdAt",
                     o.option_id::text AS option_id,
                     o.option_text AS option_text,
                     o.is_correct AS is_correct,
                     (o.image_data IS NOT NULL) AS has_image,
+                    (SELECT COUNT(*) FROM quick_question_responses r
+                      WHERE r.quick_question_id=q.quick_question_id AND r.selected_option_id=o.option_id)::int AS votes,
                     o.image_name AS image_name
-                FROM quick_questions q
+                FROM recent_questions q
                 LEFT JOIN quick_question_options o
                     ON o.quick_question_id = q.quick_question_id
                 ORDER BY q.created_at DESC, o.option_order
@@ -313,12 +325,13 @@ def list_quick_questions(session_id):
                     "questionType": row["questionType"],
                     "payload": row["payload"] or {},
                     "isPublished": row["isPublished"],
+                    "isOpen": row["isOpen"],
                     "createdAt": row["createdAt"].isoformat(),
                     "options": [],
                 },
             )
             if row["option_id"]:
-                question["options"].append(_serialize_question(row))
+                question["options"].append({**_serialize_question(row), "votes": row["votes"]})
         return jsonify({"questions": list(questions_by_id.values())})
     except SQLAlchemyError:
         db.session.rollback()
@@ -340,9 +353,8 @@ def create_quick_question(session_id):
         return jsonify({"message": "Mã phiên học không hợp lệ."}), 400
 
     try:
-        question_text, question_type, question_payload, options = _normalize_question(
-            request.get_json(silent=True)
-        )
+        payload = request.get_json(silent=True)
+        question_text, question_type, question_payload, options = _normalize_question(payload)
     except ValueError as error:
         return jsonify({"message": str(error)}), 400
 
@@ -352,6 +364,12 @@ def create_quick_question(session_id):
             return jsonify(
                 {"message": "Chỉ giảng viên phụ trách mới được tạo câu hỏi trong phiên đang diễn ra."}
             ), 404
+
+        if payload.get("replaceCurrent") is True:
+            db.session.execute(text("""
+                UPDATE quick_questions SET closed_at=now()
+                WHERE session_id=:sid AND is_published AND closed_at IS NULL
+            """), {"sid": normalized_id})
 
         question_id = db.session.execute(
             text(
@@ -437,3 +455,122 @@ def create_quick_question(session_id):
         db.session.rollback()
         current_app.logger.exception("Failed to create lecturer quick question")
         return jsonify({"message": "Không thể tạo câu hỏi nhanh."}), 500
+
+
+@lecturer_quick_questions_bp.patch("/<uuid:session_id>/quick-questions/<uuid:question_id>/close")
+@role_required(LECTURER_ROLE)
+def close_quick_question(session_id, question_id):
+    lecturer_id = _lecturer_id()
+    if not lecturer_id or not _owned_live_session(str(session_id), lecturer_id):
+        return jsonify(message="Không tìm thấy phiên học đang diễn ra."), 404
+    updated = db.session.execute(text("""
+        UPDATE quick_questions SET closed_at=COALESCE(closed_at,now())
+        WHERE session_id=:sid AND quick_question_id=:qid AND lecturer_id=:uid AND is_published
+        RETURNING quick_question_id
+    """), {"sid": str(session_id), "qid": str(question_id), "uid": lecturer_id}).scalar()
+    if not updated:
+        return jsonify(message="Không tìm thấy câu hỏi."), 404
+    db.session.commit()
+    return jsonify(closed=True)
+
+
+@lecturer_quick_questions_bp.get("/<uuid:session_id>/quick-questions/<uuid:question_id>/images/<uuid:option_id>")
+@role_required(LECTURER_ROLE)
+def get_quick_question_image(session_id, question_id, option_id):
+    lecturer_id = _lecturer_id()
+    if not lecturer_id or not _owned_live_session(str(session_id), lecturer_id):
+        return jsonify(message="Không tìm thấy phiên học đang diễn ra."), 404
+    asset = db.session.execute(text("""
+        SELECT o.image_data, o.image_mime_type FROM quick_question_options o
+        JOIN quick_questions q USING (quick_question_id)
+        WHERE q.session_id=:sid AND q.quick_question_id=:qid AND q.lecturer_id=:uid
+          AND o.option_id=:oid AND o.image_data IS NOT NULL
+    """), {"sid": str(session_id), "qid": str(question_id), "uid": lecturer_id, "oid": str(option_id)}).first()
+    if not asset:
+        return jsonify(message="Không tìm thấy ảnh."), 404
+    return send_file(BytesIO(bytes(asset.image_data)), mimetype=asset.image_mime_type, max_age=0)
+
+
+def _student_room(session_id, *, lock=False):
+    query = """SELECT s.session_id FROM sessions s
+        JOIN classes c ON c.class_id=s.class_id AND c.status='ACTIVE'
+        JOIN class_members m ON m.class_id=c.class_id AND m.student_id=:uid AND m.status='ACTIVE'
+        WHERE s.session_id=:sid AND s.status='LIVE'"""
+    if lock:
+        query += " FOR SHARE OF s"
+    return db.session.execute(text(query), {"sid": str(session_id), "uid": current_student_id()}).scalar()
+
+
+OPEN_ROOM_QUESTIONS = """FROM quick_questions q
+    WHERE q.session_id=:sid AND q.question_type IN ('POLL', 'MULTIPLE_CHOICE', 'TRUE_FALSE')
+      AND q.is_published AND q.opened_at <= now() AND q.closed_at IS NULL
+      AND (q.time_limit_seconds IS NULL
+        OR q.opened_at + q.time_limit_seconds * interval '1 second' > now())"""
+
+
+@student_room_questions_bp.get("/<uuid:session_id>/quick-questions")
+@role_required(*STUDENT_ROLES)
+def get_room_question(session_id):
+    if not _student_room(session_id):
+        return jsonify(message="Không tìm thấy phiên học đang diễn ra."), 404
+    row = db.session.execute(text("""
+        SELECT q.quick_question_id::text AS id, q.question_text AS text,
+            EXISTS (SELECT 1 FROM quick_question_responses r JOIN student_sessions ss USING(student_session_id)
+                WHERE r.quick_question_id=q.quick_question_id AND ss.student_id=:uid) AS answered
+    """ + OPEN_ROOM_QUESTIONS + " ORDER BY q.opened_at DESC, q.quick_question_id DESC LIMIT 1"),
+        {"sid": str(session_id), "uid": current_student_id()}).mappings().first()
+    if not row:
+        return jsonify(question=None)
+    options = db.session.execute(text("""
+        SELECT option_id::text AS id, option_text AS label, image_data IS NOT NULL AS image
+        FROM quick_question_options WHERE quick_question_id=:qid ORDER BY option_order
+    """), {"qid": row["id"]}).mappings().all()
+    return jsonify(question={**dict(row), "options": [dict(option) for option in options]})
+
+
+@student_room_questions_bp.get("/<uuid:session_id>/quick-questions/<uuid:question_id>/images/<uuid:option_id>")
+@role_required(*STUDENT_ROLES)
+def get_room_question_image(session_id, question_id, option_id):
+    if not _student_room(session_id):
+        return jsonify(message="Không tìm thấy phiên học đang diễn ra."), 404
+    asset = db.session.execute(text("""
+        SELECT o.image_data, o.image_mime_type FROM quick_question_options o
+        WHERE o.option_id=:oid AND o.image_data IS NOT NULL AND o.quick_question_id=(
+            SELECT q.quick_question_id """ + OPEN_ROOM_QUESTIONS + " AND q.quick_question_id=:qid)"),
+        {"sid": str(session_id), "qid": str(question_id), "oid": str(option_id)}).first()
+    if not asset:
+        return jsonify(message="Không tìm thấy ảnh."), 404
+    return send_file(BytesIO(bytes(asset.image_data)), mimetype=asset.image_mime_type, max_age=0)
+
+
+@student_room_questions_bp.post("/<uuid:session_id>/quick-questions/<uuid:question_id>/answer")
+@role_required(*STUDENT_ROLES)
+def submit_room_question_answer(session_id, question_id):
+    payload = request.get_json(silent=True)
+    answer = _normalize_session_id(payload.get("answer")) if isinstance(payload, dict) else None
+    if not answer:
+        return jsonify(message="Đáp án chưa hợp lệ."), 400
+    if not _student_room(session_id, lock=True):
+        return jsonify(message="Không tìm thấy phiên học đang diễn ra."), 404
+    params = {"sid": str(session_id), "qid": str(question_id), "oid": answer}
+    kind = db.session.execute(text("SELECT q.question_type " + OPEN_ROOM_QUESTIONS +
+        " AND q.quick_question_id=:qid FOR UPDATE OF q"), params).scalar()
+    if not kind:
+        return jsonify(message="Câu hỏi đã đóng hoặc không thuộc buổi học này."), 404
+    option = db.session.execute(text("""
+        SELECT is_correct FROM quick_question_options WHERE option_id=:oid AND quick_question_id=:qid
+    """), params).first()
+    if not option:
+        return jsonify(message="Đáp án chưa hợp lệ."), 400
+    ssid = _student_session_id(str(session_id), get_jwt_identity())
+    if not ssid:
+        return jsonify(message="Bạn không có quyền trả lời câu hỏi này."), 403
+    inserted = db.session.execute(text("""
+        INSERT INTO quick_question_responses (quick_question_id, student_session_id, selected_option_id, is_correct)
+        VALUES (:qid,:ssid,:oid,:correct)
+        ON CONFLICT (quick_question_id, student_session_id) DO NOTHING RETURNING quick_question_id
+    """), {**params, "ssid": ssid, "correct": None if kind == "POLL" else option.is_correct}).scalar()
+    db.session.commit()
+    if not inserted:
+        return jsonify(message="Bạn đã gửi đáp án."), 409
+    return jsonify(saved=True), 201

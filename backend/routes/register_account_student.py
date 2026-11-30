@@ -26,12 +26,11 @@ def register_account():
     full_name_value = payload.get("fullName", "")
     email_value = payload.get("email", "")
     password = payload.get("password", "")
-    # Đăng ký công khai luôn tạo tài khoản SINH VIÊN, bỏ qua "role" client gửi lên.
-    # Giảng viên/admin do quản trị viên tạo.
-    role = "student"
+    # Keep the existing student default for older clients, but never accept admin
+    # or any role outside the two public registration choices.
+    role = payload.get("role", "student")
     challenge_id = payload.get("challengeId")
     student_code = payload.get("studentCode", "")
-    lecturer_code = payload.get("lecturerCode", "")
 
     if not isinstance(full_name_value, str):
         return jsonify({"message": "Enter a valid full name."}), 400
@@ -70,15 +69,6 @@ def register_account():
         or not re.fullmatch(r"\d{11}", student_code)
     ):
         return jsonify({"message": "Student ID must contain exactly 11 digits."}), 400
-    if role == "lecturer" and (
-        not isinstance(lecturer_code, str)
-        or not re.fullmatch(r"[A-Za-z0-9]{1,30}", lecturer_code)
-    ):
-        return jsonify({
-            "message": "Lecturer ID must contain 1 to 30 letters or digits."
-        }), 400
-    if role == "lecturer":
-        lecturer_code = lecturer_code.upper()
     if not isinstance(challenge_id, str) or len(challenge_id) > 128:
         return jsonify({"message": "Verify your email before registering."}), 400
 
@@ -97,13 +87,6 @@ def register_account():
             text("SELECT pg_advisory_xact_lock(hashtextextended(:email, 0))"),
             {"email": email},
         )
-        if role == "lecturer":
-            db.session.execute(
-                text(
-                    "SELECT pg_advisory_xact_lock(hashtextextended(:lecturer_code, 0))"
-                ),
-                {"lecturer_code": f"lecturer-code:{lecturer_code.lower()}"},
-            )
         if account_email_exists(email):
             db.session.rollback()
             return jsonify({"message": "This email is already registered."}), 409
@@ -132,30 +115,14 @@ def register_account():
                 },
             )
         else:
-            code_exists = db.session.execute(
-                text(
-                    """
-                    SELECT EXISTS (
-                        SELECT 1 FROM lecturers
-                        WHERE lower(lecturer_code) = lower(:code)
-                    )
-                    """
-                ),
-                {"code": lecturer_code},
-            ).scalar_one()
-            if code_exists:
-                db.session.rollback()
-                return jsonify({"message": "This lecturer ID is already registered."}), 409
-
             db.session.execute(
                 text(
                     """
-                    INSERT INTO lecturers (lecturer_code, full_name, email, password_hash)
-                    VALUES (:lecturer_code, :full_name, :email, :password_hash)
+                    INSERT INTO lecturers (full_name, email, password_hash)
+                    VALUES (:full_name, :email, :password_hash)
                     """
                 ),
                 {
-                    "lecturer_code": lecturer_code,
                     "full_name": full_name,
                     "email": email,
                     "password_hash": generate_password_hash(password),
@@ -166,9 +133,12 @@ def register_account():
     except IntegrityError:
         db.session.rollback()
         current_app.logger.info("Registration rejected by a unique account constraint")
-        return jsonify({
-            "message": "This email, student ID, or lecturer ID is already registered."
-        }), 409
+        message = (
+            "This email or student ID is already registered."
+            if role == "student"
+            else "This email is already registered."
+        )
+        return jsonify({"message": message}), 409
     except Exception:
         db.session.rollback()
         current_app.logger.exception("Account registration failed")

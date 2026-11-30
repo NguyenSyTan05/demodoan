@@ -12,7 +12,7 @@ from flask import current_app
 
 verification_challenges = {}
 verification_send_times = {}
-challenge_ttl_seconds = 600
+challenge_ttl_seconds = 300
 send_cooldown_seconds = 60
 email_validation_cache = {}
 email_validation_cache_ttl_seconds = 300
@@ -92,30 +92,19 @@ def validate_email_deliverability(email):
 
 
 def send_verification_email(email, code):
-    smtp_host = current_app.config["SMTP_HOST"]
-    smtp_username = current_app.config["SMTP_USERNAME"]
-    # Google displays App Passwords in groups separated by spaces. Those spaces
-    # are formatting only and must not be sent as part of the SMTP credential.
-    smtp_password = "".join((current_app.config["SMTP_PASSWORD"] or "").split())
-    smtp_from = current_app.config["SMTP_FROM"] or smtp_username
-    smtp_port = current_app.config["SMTP_PORT"]
-
-    if not all((smtp_host, smtp_username, smtp_password, smtp_from)):
-        raise RuntimeError("SMTP configuration is incomplete")
-
     message = EmailMessage()
-    message["Subject"] = "Xác thực đăng ký ClassBridge"
-    message["From"] = smtp_from
+    message["Subject"] = "ClassBridge registration verification"
+    message["From"] = current_app.config["SMTP_FROM"] or current_app.config["SMTP_USERNAME"]
     message["To"] = email
-    message.set_content(f"Số chọn đăng ký xác thực của bạn là:\n\n{code}")
+    message.set_content(f"Your registration verification number is:\n\n{code}")
     message.add_alternative(
         f"""\
         <!doctype html>
-        <html lang="vi">
+        <html lang="en">
           <body style="margin:0;padding:32px;background:#f4f6fa;font-family:Arial,sans-serif;text-align:center">
             <div style="max-width:480px;margin:0 auto;padding:32px 24px;background:#ffffff;border-radius:12px">
               <p style="margin:0 0 16px;color:#344054;font-size:18px">
-                Số chọn đăng ký xác thực của bạn là
+                Your registration verification number is
               </p>
               <div style="color:#1e1b4b;font-size:48px;font-weight:700;line-height:1.2">
                 {code}
@@ -126,6 +115,50 @@ def send_verification_email(email, code):
         """,
         subtype="html",
     )
+    _send_smtp_message(message)
+
+
+def send_password_reset_email(email, code):
+    message = EmailMessage()
+    message["Subject"] = "Reset your ClassBridge password"
+    message["From"] = current_app.config["SMTP_FROM"] or current_app.config["SMTP_USERNAME"]
+    message["To"] = email
+    message.set_content(f"Your password reset verification number is:\n\n{code}")
+    message.add_alternative(
+        f"""\
+        <!doctype html>
+        <html lang="en">
+          <body style="margin:0;padding:32px;background:#f4f6fa;font-family:Arial,sans-serif;text-align:center">
+            <div style="max-width:480px;margin:0 auto;padding:32px 24px;background:#ffffff;border-radius:12px">
+              <p style="margin:0 0 16px;color:#344054;font-size:18px">
+                Your password reset verification number is
+              </p>
+              <div style="color:#1e1b4b;font-size:48px;font-weight:700;line-height:1.2">
+                {code}
+              </div>
+              <p style="margin:16px 0 0;color:#667085;font-size:14px">
+                If you did not request a password reset, you can ignore this email.
+              </p>
+            </div>
+          </body>
+        </html>
+        """,
+        subtype="html",
+    )
+    _send_smtp_message(message)
+
+
+def _send_smtp_message(message):
+    smtp_host = current_app.config["SMTP_HOST"]
+    smtp_username = current_app.config["SMTP_USERNAME"]
+    # Google displays App Passwords in groups separated by spaces. Those spaces
+    # are formatting only and must not be sent as part of the SMTP credential.
+    smtp_password = "".join((current_app.config["SMTP_PASSWORD"] or "").split())
+    smtp_from = current_app.config["SMTP_FROM"] or smtp_username
+    smtp_port = current_app.config["SMTP_PORT"]
+
+    if not all((smtp_host, smtp_username, smtp_password, smtp_from)):
+        raise RuntimeError("SMTP configuration is incomplete")
 
     if smtp_port == 465:
         with smtplib.SMTP_SSL(

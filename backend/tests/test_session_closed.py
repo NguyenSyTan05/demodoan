@@ -39,7 +39,10 @@ def seeded(app):
     h = generate_password_hash(PASSWORD)
     with app.app_context():
         db.session.execute(text("INSERT INTO lecturers VALUES (2,'GV Other','gv2@example.com',:h,1)"), {"h": h})
-        db.session.execute(text("INSERT INTO students VALUES (3,'SV Outsider','sv3@example.com',:h,1)"), {"h": h})
+        db.session.execute(text(
+            "INSERT INTO students (student_id, full_name, email, password_hash, is_active) "
+            "VALUES (3,'SV Outsider','sv3@example.com',:h,1)"
+        ), {"h": h})
         stmts = [
             "INSERT INTO classes VALUES ('c1', 1, 'C1', 'Lop 1', 'ACTIVE')",
             "INSERT INTO classes VALUES ('c2', 2, 'C2', 'Lop 2', 'ACTIVE')",
@@ -117,6 +120,29 @@ def test_access_open_session_still_200(client, make_token, seeded, sid, role, em
     assert r.get_json()["access"] == access
 
 
+@pytest.mark.parametrize("status", ["LIVE", "SCHEDULED"])
+def test_expired_schedule_closes_session_and_denies_access(client, make_token, seeded, status):
+    with seeded.app_context():
+        db.session.execute(text("INSERT INTO class_schedules (schedule_id, end_time) VALUES ('past', '2000-01-01 00:00:00')"))
+        db.session.execute(text("UPDATE sessions SET status = :status, schedule_id = 'past' WHERE session_id = :sid"),
+                           {"status": status, "sid": LIVE_SID})
+        db.session.commit()
+    response = get_access(client, LIVE_SID, make_token("giang_vien", "gv@example.com"))
+    assert response.status_code == 403
+    assert response.get_json() == {"code": "session_closed"}
+    with seeded.app_context():
+        row = db.session.execute(text("SELECT status, ended_at FROM sessions WHERE session_id = :sid"), {"sid": LIVE_SID}).one()
+        assert row[0] == "ENDED" and row[1] is not None
+
+
+def test_future_schedule_remains_live(client, make_token, seeded):
+    with seeded.app_context():
+        db.session.execute(text("INSERT INTO class_schedules (schedule_id, end_time) VALUES ('future', '2999-01-01 00:00:00')"))
+        db.session.execute(text("UPDATE sessions SET schedule_id = 'future' WHERE session_id = :sid"), {"sid": LIVE_SID})
+        db.session.commit()
+    assert get_access(client, LIVE_SID, make_token("giang_vien", "gv@example.com")).status_code == 200
+
+
 def test_access_closed_uppercase_id_still_closed(client, make_token, seeded):
     r = get_access(client, ENDED_SID.upper(), make_token("sinh_vien", "sv@example.com"))
     assert r.status_code == 403
@@ -161,6 +187,19 @@ def student_sessions_rows(app):
 
 
 SV = ("sinh_vien", "sv@example.com")
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_student_cannot_access_or_join_after_scheduled_end(client, make_token, pg_sql_on_sqlite, seeded, method):
+    with seeded.app_context():
+        db.session.execute(text("INSERT INTO class_schedules (schedule_id, end_time) VALUES ('past', '2000-01-01 00:00:00')"))
+        db.session.execute(text("UPDATE sessions SET schedule_id = 'past' WHERE session_id = :sid"), {"sid": LIVE_SID})
+        db.session.commit()
+    url = f"/auth/student/sessions/{LIVE_SID}" + ("/join" if method == "post" else "")
+    response = getattr(client, method)(url, headers=make_token(*SV))
+    assert response.status_code == 403
+    assert response.get_json()["code"] == "session_closed"
+    assert student_sessions_rows(seeded) == []
 
 
 # ---- GET session -------------------------------------------------------

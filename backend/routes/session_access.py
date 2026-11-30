@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import ADMIN_ROLE, LECTURER_ROLE, STUDENT_ROLES
 from extensions import db
+from session_expiry import expire_sessions
 
 
 session_access_bp = Blueprint(
@@ -106,6 +107,10 @@ def get_session_access(session_id):
         if not session_row:
             return _error("session_not_found", 404)
         allowed = db.session.execute(statement, params).first()
+        if allowed and access != "admin" and expire_sessions(session_id=normalized_id):
+            session_row = db.session.execute(
+                SESSION_STATUS_SQL, {"session_id": normalized_id}
+            ).first()
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception("Session access lookup failed")

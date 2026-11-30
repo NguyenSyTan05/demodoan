@@ -54,18 +54,7 @@ def send_email_verification():
         current_app.logger.warning(
             "Email validation provider request failed (%s)", error.code
         )
-        if error.code == "email_validation_configuration_error":
-            message = "Email validation API key is missing or invalid."
-        elif error.code == "email_validation_quota_exceeded":
-            message = "The email validation API quota has been reached."
-        elif error.code == "email_validation_rate_limited":
-            message = "The email validation API request limit was reached. Please retry shortly."
-        else:
-            message = "Could not verify this email right now. Please try again."
-        return jsonify({
-            "code": error.code,
-            "message": message,
-        }), 503
+        email_status = "unknown"
     if email_status == "invalid":
         return jsonify({
             "code": "email_not_found",

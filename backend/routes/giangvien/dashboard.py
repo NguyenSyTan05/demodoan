@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_required
 from extensions import db
+from schema_features import has_table
 
 
 giangvien_dashboard_bp = Blueprint(
@@ -12,8 +13,18 @@ giangvien_dashboard_bp = Blueprint(
 )
 
 
-OVERVIEW_SQL = text(
-    """
+def _overview_sql(include_roster):
+    # Count unique people across the lecturer's classes. A roster entry and a
+    # registered account with the same student code represent the same person.
+    roster_union = """
+        UNION
+        SELECT 'code:' || TRIM(roster.student_code) AS student_key
+        FROM class_roster_students roster
+        JOIN lecturer_classes lc ON lc.class_id = roster.class_id
+        WHERE NULLIF(TRIM(roster.student_code), '') IS NOT NULL
+    """ if include_roster else ""
+    return text(
+    f"""
     WITH lecturer_classes AS (
         SELECT c.class_id
         FROM classes c
@@ -21,10 +32,18 @@ OVERVIEW_SQL = text(
           AND c.status = 'ACTIVE'
     ),
     class_students AS (
-        SELECT DISTINCT cm.student_id
+        SELECT DISTINCT CASE
+            WHEN NULLIF(TRIM(st.student_code), '') IS NOT NULL
+                THEN 'code:' || TRIM(st.student_code)
+            ELSE 'id:' || CAST(cm.student_id AS text)
+        END AS student_key
         FROM class_members cm
         JOIN lecturer_classes lc ON lc.class_id = cm.class_id
-        WHERE cm.status = 'ACTIVE'
+        JOIN students st ON st.student_id = cm.student_id
+        WHERE cm.status IS NULL OR lower(cm.status) NOT IN (
+            'inactive', 'removed', 'dropped', 'cancelled', 'canceled'
+        )
+        {roster_union}
     ),
     class_sessions AS (
         SELECT s.session_id
@@ -138,13 +157,6 @@ ENGAGEMENT_SQL = text(
         FROM questions q
         JOIN lecturer_sessions ls ON ls.session_id = q.session_id
     ),
-    poll_participants AS (
-        SELECT DISTINCT qqr.student_session_id
-        FROM quick_question_responses qqr
-        JOIN quick_questions qq
-            ON qq.quick_question_id = qqr.quick_question_id
-        JOIN lecturer_sessions ls ON ls.session_id = qq.session_id
-    ),
     answer_readers AS (
         SELECT DISTINCT ar.student_session_id
         FROM answer_recipients ar
@@ -156,15 +168,12 @@ ENGAGEMENT_SQL = text(
     engaged AS (
         SELECT student_session_id FROM question_participants
         UNION
-        SELECT student_session_id FROM poll_participants
-        UNION
         SELECT student_session_id FROM answer_readers
     )
     SELECT
         (SELECT COUNT(*) FROM attendees) AS total_attendees,
         (SELECT COUNT(*) FROM engaged) AS engaged_attendees,
         (SELECT COUNT(*) FROM question_participants) AS question_participants,
-        (SELECT COUNT(*) FROM poll_participants) AS poll_participants,
         (SELECT COUNT(*) FROM answer_readers) AS answer_readers
     """
 )
@@ -234,7 +243,7 @@ def get_lecturer_dashboard():
 
     try:
         overview = db.session.execute(
-            OVERVIEW_SQL, {"lecturer_id": lecturer_id}
+            _overview_sql(has_table("class_roster_students")), {"lecturer_id": lecturer_id}
         ).mappings().one()
         groups = db.session.execute(
             QUESTION_GROUPS_SQL,
@@ -279,13 +288,6 @@ def get_lecturer_dashboard():
                 int(engagement["question_participants"] or 0), total_attendees
             ),
             "color": "#2563eb",
-        },
-        {
-            "category": "Trả lời câu hỏi nhanh",
-            "percentage": _percentage(
-                int(engagement["poll_participants"] or 0), total_attendees
-            ),
-            "color": "#16a34a",
         },
         {
             "category": "Đọc câu trả lời",

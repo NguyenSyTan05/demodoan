@@ -1,7 +1,9 @@
 import math
 
 from flask import Blueprint, current_app, jsonify, request
+from flask_jwt_extended.exceptions import JWTExtendedException
 from sqlalchemy import text
+from werkzeug.exceptions import HTTPException
 
 from auth_utils import ADMIN_REQUIRED_MESSAGE, ADMIN_ROLE, role_required
 from extensions import db
@@ -217,6 +219,11 @@ def get_admin_logs():
 
 @admin_logs_bp.errorhandler(Exception)
 def handle_logs_error(error):
+    # Lỗi xác thực/HTTP không phải sự cố DB: trả đúng mã (401/403...) thay vì 503.
+    if isinstance(error, JWTExtendedException):
+        return jsonify({"message": "Cần đăng nhập."}), 401
+    if isinstance(error, HTTPException):
+        return error
     current_app.logger.exception("Admin activity log query failed")
     db.session.rollback()
     return jsonify({"message": "Không thể tải nhật ký hoạt động."}), 503

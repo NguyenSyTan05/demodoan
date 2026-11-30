@@ -2,14 +2,17 @@ from io import BytesIO
 import mimetypes
 from pathlib import PurePath
 from uuid import UUID
+from zipfile import BadZipFile, ZipFile
 
 from flask import Blueprint, current_app, jsonify, request, send_file
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_denied, role_required
 from extensions import db
+from session_expiry import expire_sessions
 
 ALLOWED_LECTURE_EXTENSIONS = {
     ".pdf",
@@ -21,6 +24,12 @@ ALLOWED_LECTURE_EXTENSIONS = {
     ".odp",
 }
 MAX_LECTURE_FILE_SIZE = 20 * 1024 * 1024
+SUMMARY_MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".txt": "text/plain",
+}
 
 
 lecturer_session_detail_bp = Blueprint(
@@ -204,6 +213,7 @@ def get_lecturer_session(session_id):
         return jsonify({"message": "Mã phiên học không hợp lệ."}), 400
 
     try:
+        expire_sessions(session_id=normalized_id, lecturer_id=lecturer_id)
         session = _get_owned_session(normalized_id, lecturer_id)
         if not session:
             return jsonify({"message": "Không tìm thấy phiên học."}), 404
@@ -239,6 +249,186 @@ def get_lecturer_session_materials(session_id):
         db.session.rollback()
         current_app.logger.exception("Failed to load session lecture material")
         return jsonify({"message": "Không thể kiểm tra bài giảng của phiên học."}), 500
+
+
+@lecturer_session_detail_bp.route("/<session_id>/summaries", methods=["GET"])
+@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
+def get_lecturer_session_summaries(session_id):
+    normalized_id = _validated_session_id(session_id)
+    if not normalized_id:
+        return jsonify({"message": "Mã phiên học không hợp lệ."}), 400
+
+    try:
+        lecturer_id = _lecturer_id()
+        if not lecturer_id:
+            return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
+        params = {"session_id": normalized_id, "lecturer_id": lecturer_id}
+        owned = db.session.execute(text("""
+            SELECT 1 FROM sessions s
+            JOIN classes c ON c.class_id = s.class_id
+            WHERE s.session_id = CAST(:session_id AS uuid)
+              AND c.lecturer_id = CAST(:lecturer_id AS uuid)
+              AND c.status = 'ACTIVE'
+        """), params).scalar_one_or_none()
+        if not owned:
+            return jsonify({"message": "Không tìm thấy phiên học."}), 404
+
+        rows = db.session.execute(text("""
+            SELECT ls.summary_id::text AS id, ls.session_id::text AS "sessionId",
+                   ls.lesson_title AS "lessonTitle", ls.detected_subject AS "detectedSubject",
+                   ls.overview, ls.lecture_structure AS "lectureStructure",
+                   ls.key_concepts AS "keyConcepts", ls.vocabulary, ls.examples,
+                   ls.key_takeaways AS "keyTakeaways",
+                   ls.further_clarification AS "furtherClarification",
+                   ls.generation_status AS "generationStatus",
+                   ls.created_at AS "createdAt", ls.updated_at AS "updatedAt"
+            FROM lesson_summaries ls
+            JOIN sessions s ON s.session_id = ls.session_id
+            JOIN classes c ON c.class_id = s.class_id
+            WHERE ls.session_id = CAST(:session_id AS uuid)
+              AND c.lecturer_id = CAST(:lecturer_id AS uuid)
+              AND c.status = 'ACTIVE'
+            ORDER BY ls.created_at DESC, ls.summary_id DESC
+        """), params).mappings().all()
+        summaries = []
+        for row in rows:
+            summary = dict(row)
+            for key in ("createdAt", "updatedAt"):
+                summary[key] = summary[key].isoformat() if summary[key] else None
+            summaries.append(summary)
+        return jsonify({"summaries": summaries})
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Failed to load session lesson summaries")
+        return jsonify({"message": "Không thể tải tóm tắt bài giảng."}), 500
+
+
+def _get_summary_file(session_id, *, include_data=False):
+    data_column = ", lf.file_data" if include_data else ""
+    return db.session.execute(
+        text(f"""
+            SELECT lf.file_id::text AS "fileId",
+                   COALESCE(lf.original_file_name, lf.file_name) AS "fileName",
+                   lf.file_extension AS extension, lf.file_size_bytes AS "fileSize",
+                   lf.storage_type AS "storageType" {data_column}
+            FROM lecture_files lf
+            WHERE lf.session_id = CAST(:session_id AS uuid)
+              AND lf.file_category = 'SUMMARY_EXPORT'
+            ORDER BY lf.uploaded_at DESC, lf.file_id DESC
+            LIMIT 1
+        """),
+        {"session_id": session_id},
+    ).mappings().first()
+
+
+def _valid_summary_content(extension, data):
+    if extension == ".pdf":
+        return data.startswith(b"%PDF-")
+    if extension == ".doc":
+        return data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
+    if extension == ".docx":
+        try:
+            with ZipFile(BytesIO(data)) as archive:
+                names = set(archive.namelist())
+                return "[Content_Types].xml" in names and "word/document.xml" in names
+        except (BadZipFile, ValueError):
+            return False
+    return extension == ".txt"
+
+
+@lecturer_session_detail_bp.route("/<session_id>/summary-file", methods=["GET", "POST"])
+@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
+def lecturer_session_summary_file(session_id):
+    normalized_id = _validated_session_id(session_id)
+    if not normalized_id:
+        return jsonify({"message": "Mã phiên học không hợp lệ."}), 400
+    try:
+        lecturer_id = _lecturer_id()
+        if not lecturer_id:
+            return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
+        session = _get_owned_session(normalized_id, lecturer_id, lock=request.method == "POST")
+        if not session:
+            return jsonify({"message": "Không tìm thấy phiên học."}), 404
+        if request.method == "POST":
+            uploaded = request.files.get("file")
+            if not uploaded or not uploaded.filename:
+                return jsonify({"message": "Vui lòng chọn file tóm tắt."}), 400
+            filename = uploaded.filename.replace("\\", "/").split("/")[-1]
+            filename = "".join(char for char in filename if char.isprintable()).strip()
+            extension = PurePath(filename).suffix.lower()
+            if extension not in SUMMARY_MIME_TYPES:
+                return jsonify({"message": "Chỉ hỗ trợ file PDF, DOC, DOCX hoặc TXT."}), 400
+            if len(filename) > 255:
+                return jsonify({"message": "Tên file không được dài quá 255 ký tự."}), 400
+            data = uploaded.stream.read(MAX_LECTURE_FILE_SIZE + 1)
+            if not data:
+                return jsonify({"message": "File tải lên đang trống."}), 400
+            if len(data) > MAX_LECTURE_FILE_SIZE:
+                return jsonify({"message": "Dung lượng file tối đa là 20 MB."}), 413
+            if not _valid_summary_content(extension, data):
+                return jsonify({"message": "Nội dung file không phù hợp với định dạng đã chọn."}), 400
+            db.session.execute(text("""
+                INSERT INTO lecture_files (
+                    class_id, session_id, uploaded_by_lecturer_id, file_name,
+                    original_file_name, mime_type, file_extension, file_size_bytes,
+                    storage_type, file_data, file_category, visibility, uploaded_at
+                )
+                SELECT s.class_id, s.session_id, CAST(:lecturer_id AS uuid), :filename,
+                       :filename, :mime_type, :extension, :size,
+                       'BYTEA', :data, 'SUMMARY_EXPORT', 'PRIVATE', clock_timestamp()
+                FROM sessions s WHERE s.session_id = CAST(:session_id AS uuid)
+            """), {
+                "session_id": normalized_id, "lecturer_id": lecturer_id,
+                "filename": filename, "mime_type": SUMMARY_MIME_TYPES[extension],
+                "extension": extension.lstrip("."), "size": len(data), "data": data,
+            })
+            db.session.commit()
+        row = _get_summary_file(normalized_id)
+        material = dict(row) if row else None
+        response = jsonify({"file": material})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response, 201 if request.method == "POST" else 200
+    except RequestEntityTooLarge:
+        db.session.rollback()
+        return jsonify({"message": "Dung lượng file tối đa là 20 MB."}), 413
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Failed to access session summary file")
+        return jsonify({"message": "Không thể xử lý file tóm tắt."}), 500
+
+
+@lecturer_session_detail_bp.route("/<session_id>/summary-file/<file_id>/content", methods=["GET"])
+@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
+def download_lecturer_session_summary_file(session_id, file_id):
+    normalized_id = _validated_session_id(session_id)
+    normalized_file_id = _validated_session_id(file_id)
+    if not normalized_id or not normalized_file_id:
+        return jsonify({"message": "Mã phiên học hoặc file không hợp lệ."}), 400
+    try:
+        lecturer_id = _lecturer_id()
+        if not lecturer_id:
+            return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
+        if not _get_owned_session(normalized_id, lecturer_id):
+            return jsonify({"message": "Không tìm thấy phiên học."}), 404
+        row = _get_summary_file(normalized_id, include_data=True)
+        if not row or row["storageType"] != "BYTEA" or row["file_data"] is None:
+            return jsonify({"message": "Không tìm thấy file tóm tắt có thể tải xuống."}), 404
+        if row["fileId"] != normalized_file_id:
+            return jsonify({"message": "File tóm tắt đã thay đổi. Vui lòng tải lại trang."}), 409
+        extension = "." + (row["extension"] or "").lower().lstrip(".")
+        if extension not in SUMMARY_MIME_TYPES:
+            return jsonify({"message": "Định dạng file tóm tắt không được hỗ trợ."}), 400
+        response = send_file(
+            BytesIO(bytes(row["file_data"])), mimetype=SUMMARY_MIME_TYPES[extension],
+            as_attachment=True, download_name=row["fileName"],
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Failed to download session summary file")
+        return jsonify({"message": "Không thể tải file tóm tắt."}), 500
 
 
 @lecturer_session_detail_bp.route(
@@ -379,6 +569,7 @@ def _change_session_status(session_id, target_status, delivery_mode=None):
         return jsonify({"message": "Mã phiên học không hợp lệ."}), 400
 
     try:
+        expire_sessions(session_id=normalized_id, lecturer_id=lecturer_id)
         session = _get_owned_session(normalized_id, lecturer_id, lock=True)
         if not session:
             return jsonify({"message": "Không tìm thấy phiên học."}), 404
@@ -396,20 +587,26 @@ def _change_session_status(session_id, target_status, delivery_mode=None):
             if delivery_mode not in {"ONLINE", "OFFLINE"}:
                 db.session.rollback()
                 return jsonify({"message": "Vui lòng chọn học online hoặc học offline."}), 400
+            if session["deliveryMode"] not in {"ONLINE", "OFFLINE"}:
+                db.session.rollback()
+                return jsonify({
+                    "message": "Buổi học chưa có hình thức. Vui lòng chỉnh sửa lịch học trước khi vào lớp."
+                }), 409
+            if delivery_mode != session["deliveryMode"]:
+                db.session.rollback()
+                return jsonify({
+                    "message": "Hình thức buổi học đã thay đổi. Vui lòng tải lại trang và thử lại."
+                }), 409
             db.session.execute(
                 text(
                     """
                     UPDATE sessions
                     SET status = 'LIVE',
-                        started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
-                        delivery_mode = :delivery_mode
+                        started_at = COALESCE(started_at, CURRENT_TIMESTAMP)
                     WHERE session_id = CAST(:session_id AS uuid)
                     """
                 ),
-                {
-                    "session_id": normalized_id,
-                    "delivery_mode": delivery_mode,
-                },
+                {"session_id": normalized_id},
             )
         else:
             if current_status == "ENDED":

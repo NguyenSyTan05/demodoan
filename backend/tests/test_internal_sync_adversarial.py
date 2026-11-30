@@ -520,6 +520,8 @@ def test_on_conflict_targets_match_unique_constraints_in_db_sql():
         "student_sessions": "student_id, session_id",
         "transcripts": "session_id, chunk_index",
         "transcript_translations": "transcript_id, target_language",
+        "question_group_members": "group_id, question_id",
+        "answer_recipients": "answer_id, student_session_id",
     }
     targets = re.findall(r"INSERT INTO (\w+)(?:(?!INSERT INTO).)*?ON CONFLICT\s*\(([^)]*)\)", ROUTE_SRC, flags=re.S)
     assert targets, "không thấy ON CONFLICT (cột)"

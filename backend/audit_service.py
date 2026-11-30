@@ -74,7 +74,7 @@ def _event_labels(endpoint, method):
     if endpoint in labels:
         action = labels[endpoint]
     else:
-        action = f"{method} {endpoint or request.path}"
+        action = f"{method} {endpoint or request.path}"[:100]
 
     if "/accounts/" in request.path:
         entity_type = "account"
@@ -95,7 +95,7 @@ def _event_labels(endpoint, method):
 
 def record_request_activity(response):
     """Persist one sanitized audit row for each API request."""
-    if request.method == "OPTIONS" or request.path in ("/", "/test-db"):
+    if request.method == "OPTIONS" or request.path in ("/", "/test-db", "/health", "/ready"):
         return
     # Cuộc gọi nội bộ ai-service -> Flask (lưu phụ đề/câu hỏi) rất dày, không phải thao tác của người dùng.
     if request.path.startswith("/internal/"):

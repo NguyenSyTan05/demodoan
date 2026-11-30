@@ -42,23 +42,32 @@ Cập nhật lần cuối: 2026-11-30
 - [ ] Cổng: test WS (không token bị đóng 1008; sinh viên gửi `role=lecturer` chỉ là người xem), pytest ai-service pass ở `enforce` và `off`; test brute-force reset mật khẩu pass
 
 ## Đợt 2 — Schema và migration
-- [ ] Lấy migration `myduyen` 006, 007, 009
-- [ ] Viết **008** cho các bảng chỉ có trong `db.sql` (chatbot, `session_chats`, `lesson_summaries*`, `class_roster_*`); cập nhật `db.sql` cho khớp
-- [ ] Lấy `schema_features.py`, sửa để báo rõ khi thiếu migration thay vì che lỗi, cache cả kết quả False có hạn
-- [ ] Hỏi người dùng trước khi áp migration lên Neon
-- [ ] Cổng: tạo DB trống từ `db.sql` và từ chuỗi migration cho kết quả schema giống nhau; backend test pass
+- [x] Lấy migration `myduyen` 006, 007, 009 (2026-11-30)
+- [x] Viết **008** (`008_class_roster.sql`): `class_roster_fields`, `class_roster_students` — đây là migration bị thiếu. Chatbot, `session_chats`, `lesson_summaries*` đã có sẵn trong `db.sql` gốc nên không cần migration mới. `db.sql` lấy bản của `diem` (superset của ba nguồn) (2026-11-30)
+- [x] Phát sinh: `db.sql` của finalDemo thiếu cột của migration 001 (`lecturers.lecturer_code`) và 002 (`audit_logs.actor_email/entity_name/session_id/status`) → DB tạo mới từ `db.sql` sẽ hỏng ghi nhật ký. Đã bổ sung vào `db.sql` (2026-11-30)
+- [x] Lấy `schema_features.py` và viết lại: dùng inspector (chạy cả SQLite), nhớ kết quả "không có" 30 giây, cảnh báo một lần kèm tên migration cần áp dụng, `missing_migrations()` (2026-11-30)
+- [ ] Hỏi người dùng trước khi áp migration 006–009 lên Neon (DB `ep-patient-boat` mới có tới 005) — **chưa áp**
+- [x] Cổng (2026-11-30): máy này không có PostgreSQL nên kiểm tĩnh bằng `backend/tests/test_schema_migrations.py` (số migration liên tục, migration idempotent, mọi bảng/cột/index của migration đều có trong `db.sql`); backend 402 test pass. Chưa thử thật trên PostgreSQL trống — nên làm khi có DB thử
 
 ## Đợt 3 — Backend Flask: route và dịch vụ mới
-- [ ] Thời khóa biểu: `timetable_service.py`, `timetable_conflicts.py`, `routes/giangvien/classes/timetable.py`, `lichhoc.py`
-- [ ] Danh sách lớp: `classes/roster.py`; `session_expiry.py`
-- [ ] Thông báo, tìm kiếm: `notifications.py`, `search.py`, `user_lookup.py`
-- [ ] Tài liệu, ghi chú, học tập: `lesson_materials.py`, `lesson_notes.py`, `lecture_file_text.py`, `student_learning.py`
-- [ ] Chatbot và chat môn: `chatbot.py`, `chatbot_service.py`, `course_chat.py`, `chat_reply_events.py`
-- [ ] Quên mật khẩu (bản đã sửa ở Đợt 1)
-- [ ] Hợp nhất `internal_sync.py`, `config.py`, `verification_service.py`, `routes/__init__.py`, `app.py` (CORS động, `/health`, `/ready` của tanDepZai) mà vẫn giữ `question-authors`
-- [ ] Mỗi route mới có `jwt_required` và kiểm tra vai trò (xác nhận bằng test)
-- [ ] Lấy test backend của `myduyen` (class detail/edit, timetable, registration, jwt expiry, student QA, session summaries…), sửa cho khớp
-- [ ] Cổng: `cd backend; python -m pytest tests` pass toàn bộ; test `question-authors` của finalDemo vẫn pass
+- [x] Thời khóa biểu: `timetable_service.py`, `timetable_conflicts.py`, `routes/giangvien/classes/timetable.py`, `lichhoc.py`
+- [x] Danh sách lớp: `classes/roster.py`; `session_expiry.py`
+- [x] Thông báo, tìm kiếm: `notifications.py`, `search.py`, `user_lookup.py`
+- [x] Tài liệu, ghi chú, học tập: `lesson_materials.py`, `lesson_notes.py`, `lecture_file_text.py`, `student_learning.py`
+- [x] Chatbot và chat môn: `chatbot.py`, `chatbot_service.py`, `course_chat.py`, `chat_reply_events.py`
+- [x] Quên mật khẩu (bản đã sửa ở Đợt 1; `routes/__init__.py` đăng ký blueprint)
+- [x] Hợp nhất `internal_sync.py`, `config.py`, `verification_service.py`, `routes/__init__.py`, `app.py` (CORS động, `/health`, `/ready` của tanDepZai) mà vẫn giữ `question-authors`
+- [x] Mỗi route mới có `jwt_required` và kiểm tra vai trò — thêm `tests/test_route_auth_coverage.py` quét toàn bộ `url_map`, chỉ cho phép danh sách công khai có chủ đích; phát hiện và sửa `/auth/admin/logs` trả 503 thay vì 401 khi không có token
+- [x] Lấy test backend (bản của `diem`, mới nhất, là superset của `myduyen`; giữ `test_password_reset.py` của mình) (class detail/edit, timetable, registration, jwt expiry, student QA, session summaries…), sửa cho khớp
+- [x] Cổng: `cd backend; python -m pytest tests` → 633 passed; test `question-authors` vẫn pass
+
+**Ghi chú Đợt 3**
+- Nguồn: toàn bộ file backend lấy từ `diem` (superset của finalDemo ở backend); riêng `password_reset.py` và `schema_features.py` là bản của mình, `app.py` và `audit_service.py` thêm phần của `tanDepZai` (`/health`, `/ready`, CORS phụ, cắt `action` 100 ký tự).
+- CORS phụ (`ALLOW_LAN_ORIGINS`, `ALLOW_CLOUD_PREVIEW_ORIGINS`) **mặc định tắt**; bản của nhóm bật LAN mặc định. Bật bằng `.env` khi cần thử bằng điện thoại.
+- `internal_sync.py`: bản của `diem` có đổi hành vi vào phiên (`student_sessions` chèn `is_active=FALSE`, `DO NOTHING`, có `confirm`) — đi cùng frontend mới của họ; cần kiểm tra tay ở Đợt 8. Viết lại `_attach_group_members` thành bốn câu SQL tĩnh vì test dự án cấm f-string trong `text()`.
+- Test của nhóm đã cập nhật cho khớp code: `test_class_detail` (thêm `quickQuestions`, 10 truy vấn), `test_internal_sync_adversarial` (thêm `question_group_members`, `answer_recipients`).
+- `verification_service.py` dùng bản của nhóm (email tiếng Anh, có test `test_verification_delivery`); mã đặt lại mật khẩu 6 chữ số gửi qua `send_password_reset_email`.
+- Cần cài thêm `pypdf` (đã vào `requirements.txt`); cấu hình AI tạo câu hỏi `SUMMARY_LLM_*` và `AI_SERVICE_URL` ở `backend/.env.example`.
 
 ## Đợt 4 — ai-service
 - [ ] Hạ tầng: `core/batcher.py`, `governor.py`, `guardrails.py`, `pii_masker.py`, `pg_stores.py`, `stt_main.py`, `lifespan.py` (NLLB lỗi phải dừng hoặc báo rõ, không im lặng)

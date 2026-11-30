@@ -34,6 +34,11 @@ EXTRA_SCHEMA = [
        answer_en TEXT NOT NULL, answer_vi TEXT NOT NULL, total_count INTEGER NOT NULL DEFAULT 1,
        source_type TEXT NOT NULL DEFAULT 'LECTURER', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""",
+    """CREATE TABLE answer_recipients (
+       answer_recipient_id TEXT, answer_id TEXT NOT NULL,
+       student_session_id TEXT NOT NULL, delivered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       is_read BOOLEAN NOT NULL DEFAULT 0, read_at TEXT,
+       UNIQUE (answer_id, student_session_id))""",
     """CREATE TABLE transcripts (transcript_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, lecturer_id TEXT,
        chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0), start_seconds NUMERIC, end_seconds NUMERIC,
        original_text TEXT NOT NULL, language TEXT NOT NULL DEFAULT 'EN', source_type TEXT NOT NULL DEFAULT 'STT',
@@ -44,7 +49,7 @@ EXTRA_SCHEMA = [
        UNIQUE (transcript_id, target_language))""",
 ]
 EXTRA_TABLES = ("questions", "question_groups", "question_group_members", "answers", "transcripts",
-                "transcript_translations")
+                "transcript_translations", "answer_recipients")
 
 
 def service_token(**overrides):
@@ -139,7 +144,9 @@ def test_question_saved_once_and_idempotent(client, svc, seeded):
     assert count(seeded, "questions") == 1 and count(seeded, "student_sessions") == 1
     with seeded.app_context():
         row = db.session.execute(text("SELECT client_ref, is_anonymous, language, status FROM questions")).first()
+        attendance = db.session.execute(text("SELECT is_active, left_at FROM student_sessions")).first()
     assert tuple(row) == ("q-1", 1, "EN", "PENDING")
+    assert tuple(attendance) == (False, None)
 
 
 def test_question_uuid_client_id_is_used_as_primary_key(client, svc, seeded):
@@ -212,6 +219,47 @@ def test_answer_requires_known_question_and_text(client, svc, seeded):
     q(client, svc, "q-1")
     assert answer(client, svc, body={"answer_text": " "}).status_code == 422
     assert client.put(f"/internal/sessions/{GHOST}/answers/q-1", json={"answer_text": "x"}, headers=svc).status_code == 404
+
+
+def test_answer_group_persists_all_recipients_and_resets_read_state(client, svc, seeded):
+    """An answer to a grouped question is delivered to each represented student
+    session, and an edited answer becomes unread again without duplicate rows."""
+    with seeded.app_context():
+        db.session.execute(text(
+            "INSERT INTO students (student_id,full_name,email,password_hash,is_active) "
+            "VALUES (3,'SV Two','sv2@example.com','unused',1)"
+        ))
+        db.session.execute(text(
+            "INSERT INTO class_members (class_id,student_id,status) VALUES ('c1',3,'ACTIVE')"
+        ))
+        db.session.commit()
+
+    q(client, svc, "q-1", {"author_email": "sv@example.com"})
+    q(client, svc, "q-2", {"author_email": "sv2@example.com", "text": "Another pointer question"})
+    response = answer(client, svc, "q-1", {"question_ids": ["q-2"]})
+    assert response.status_code == 200
+    assert count(seeded, "question_group_members") == 2
+    assert count(seeded, "answer_recipients") == 2
+
+    with seeded.app_context():
+        db.session.execute(text("UPDATE answer_recipients SET is_read = TRUE, read_at = '2026-01-02'"))
+        db.session.commit()
+
+    assert answer(client, svc, "q-1", {"question_ids": ["q-2"], "answer_text": "Updated."}).status_code == 200
+    with seeded.app_context():
+        recipients = db.session.execute(text(
+            "SELECT student_session_id, is_read, read_at FROM answer_recipients ORDER BY student_session_id"
+        )).all()
+    assert len(recipients) == 2
+    assert all(not row.is_read and row.read_at is None for row in recipients)
+
+
+@pytest.mark.parametrize("question_ids", [None, "q-2", [""], ["x" * 101], ["q-" + str(i) for i in range(2001)]])
+def test_answer_rejects_invalid_question_ids(client, svc, seeded, question_ids):
+    q(client, svc, "q-1")
+    response = answer(client, svc, "q-1", {"question_ids": question_ids})
+    assert response.status_code == 422
+    assert count(seeded, "answers") == 0
 
 
 def test_delete_answer_reopens_group(client, svc, seeded):

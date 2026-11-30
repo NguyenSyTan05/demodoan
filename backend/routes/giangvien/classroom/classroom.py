@@ -1,13 +1,14 @@
 import secrets
 from datetime import date, datetime, time, timedelta, timezone
 
-from flask import Blueprint, current_app, jsonify
+from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_required
 from extensions import db
+from session_expiry import expire_sessions
 
 
 lecturer_classroom_bp = Blueprint(
@@ -26,21 +27,38 @@ CLASSROOM_SESSIONS_SQL = text(
                     ISODOW FROM CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh'
                 )::int + 1
             )::date AS week_start
+    ), date_bounds AS (
+        SELECT
+            COALESCE(CAST(:start_date AS date), week_start) AS start_date,
+            COALESCE(CAST(:end_date AS date), week_start + 7) AS end_date
+        FROM week_bounds
     )
     SELECT
         s.session_id::text AS id,
         c.class_code AS "classCode",
         c.class_name AS "className",
+        COALESCE(course.course_code, '') AS "courseCode",
+        COALESCE(course.course_name, c.class_name) AS "courseName",
         s.session_title AS title,
         cs.start_time AS "startsAt",
         cs.end_time AS "endsAt",
+        cs.room_name AS "roomName",
+        COALESCE(to_jsonb(cs)->>'location', '') AS location,
+        cs.meeting_url AS "meetingUrl",
+        to_jsonb(s)->>'delivery_mode' AS "deliveryMode",
+        EXISTS (
+            SELECT 1
+            FROM lecture_slides ls
+            WHERE ls.session_id = s.session_id
+        ) AS "hasSlides",
         CASE WHEN upper(s.status) = 'LIVE' THEN 'live' ELSE 'upcoming' END AS status,
         COALESCE(question_counts.question_count, 0)::int AS "questionCount",
         COALESCE(student_counts.student_count, 0)::int AS "studentCount"
     FROM sessions s
     JOIN classes c ON c.class_id = s.class_id
+    LEFT JOIN courses course ON course.course_id = c.course_id
     JOIN class_schedules cs ON cs.schedule_id = s.schedule_id
-    CROSS JOIN week_bounds b
+    CROSS JOIN date_bounds b
     LEFT JOIN LATERAL (
         SELECT COUNT(*) AS question_count
         FROM questions q
@@ -55,13 +73,10 @@ CLASSROOM_SESSIONS_SQL = text(
       AND c.status = 'ACTIVE'
       AND cs.schedule_type = 'CLASS'
       AND cs.status <> 'CANCELLED'
-      AND cs.start_time >= timezone('Asia/Ho_Chi_Minh', b.week_start::timestamp)
-      AND cs.start_time < timezone(
-          'Asia/Ho_Chi_Minh',
-          (b.week_start + 7)::timestamp
-      )
-      AND cs.end_time >= CURRENT_TIMESTAMP
-      AND upper(s.status) <> 'CANCELLED'
+      AND cs.start_time >= timezone('Asia/Ho_Chi_Minh', b.start_date::timestamp)
+      AND cs.start_time < timezone('Asia/Ho_Chi_Minh', b.end_date::timestamp)
+      AND (cs.end_time IS NULL OR cs.end_time > CURRENT_TIMESTAMP)
+      AND upper(s.status) IN ('LIVE', 'SCHEDULED')
     ORDER BY cs.start_time ASC
     """
 )
@@ -241,11 +256,33 @@ def list_classroom_sessions():
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 
+    start_value = request.args.get("startDate")
+    end_value = request.args.get("endDate")
+    if bool(start_value) != bool(end_value):
+        return jsonify({"message": "Cần truyền cả ngày bắt đầu và ngày kết thúc."}), 400
+
+    start_date = None
+    end_date = None
+    if start_value and end_value:
+        try:
+            start_date = date.fromisoformat(start_value)
+            end_date = date.fromisoformat(end_value)
+        except ValueError:
+            return jsonify({"message": "Khoảng ngày không hợp lệ."}), 400
+        if end_date <= start_date or (end_date - start_date).days > 62:
+            return jsonify({"message": "Khoảng ngày phải từ 1 đến 62 ngày."}), 400
+
     try:
+        expire_sessions(lecturer_id=lecturer_id)
         _materialize_existing_recurring_sessions(lecturer_id)
         db.session.commit()
         rows = db.session.execute(
-            CLASSROOM_SESSIONS_SQL, {"lecturer_id": lecturer_id}
+            CLASSROOM_SESSIONS_SQL,
+            {
+                "lecturer_id": lecturer_id,
+                "start_date": start_date,
+                "end_date": end_date,
+            },
         ).mappings().all()
     except SQLAlchemyError:
         db.session.rollback()
@@ -259,11 +296,18 @@ def list_classroom_sessions():
                     "id": row["id"],
                     "classCode": row["classCode"],
                     "className": row["className"],
+                    "courseCode": row["courseCode"],
+                    "courseName": row["courseName"],
                     "title": row["title"],
                     "startsAt": (
                         row["startsAt"].isoformat() if row["startsAt"] else None
                     ),
                     "endsAt": row["endsAt"].isoformat() if row["endsAt"] else None,
+                    "roomName": row["roomName"] or "",
+                    "location": row["location"] or "",
+                    "meetingUrl": row["meetingUrl"] or "",
+                    "deliveryMode": row["deliveryMode"],
+                    "hasSlides": bool(row["hasSlides"]),
                     "status": row["status"],
                     "questionCount": row["questionCount"],
                     "studentCount": row["studentCount"],

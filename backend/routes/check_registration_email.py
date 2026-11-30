@@ -13,7 +13,6 @@ check_registration_email_bp = Blueprint(
     "check_registration_email", __name__, url_prefix="/auth"
 )
 
-
 @check_registration_email_bp.route("/email/check", methods=["POST"])
 def check_registration_email():
     if request_limit_exceeded(("email-check", request.remote_addr), 20, 900):

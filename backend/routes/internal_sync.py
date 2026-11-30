@@ -8,7 +8,7 @@ gửi lại không tạo bản trùng. Mọi endpoint idempotent để ai-servic
 
 POST   /internal/sessions/<sid>/questions                    {client_id, text, timestamp, author_email, author_role}
 DELETE /internal/sessions/<sid>/questions/<client_id>        (đánh dấu CLOSED, không xoá hẳn)
-PUT    /internal/sessions/<sid>/answers/<rep_client_id>      {representative_text, total_count, answer_text}
+PUT    /internal/sessions/<sid>/answers/<rep_client_id>      {representative_text, total_count, answer_text, question_ids?}
 DELETE /internal/sessions/<sid>/answers/<rep_client_id>
 GET    /internal/sessions/<sid>/qa                           câu hỏi + trả lời để nạp lại RAM của ai-service
 POST   /internal/sessions/<sid>/transcripts                  {chunk_index, original_text, source_lang, ...}
@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from flask import Blueprint, current_app, jsonify, request
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import service_required
@@ -119,7 +119,8 @@ def _find_question(session_id, ref):
     """Tra câu hỏi theo id client (client_ref) hoặc, nếu id đó là UUID, theo question_id."""
     row = db.session.execute(
         text(
-            "SELECT CAST(question_id AS TEXT) AS question_id, status FROM questions "
+            "SELECT CAST(question_id AS TEXT) AS question_id, status, "
+            "CAST(student_session_id AS TEXT) AS student_session_id, original_text FROM questions "
             "WHERE session_id = :sid AND client_ref = :ref"
         ),
         {"sid": session_id, "ref": ref},
@@ -128,7 +129,8 @@ def _find_question(session_id, ref):
         return row
     return db.session.execute(
         text(
-            "SELECT CAST(question_id AS TEXT) AS question_id, status FROM questions "
+            "SELECT CAST(question_id AS TEXT) AS question_id, status, "
+            "CAST(student_session_id AS TEXT) AS student_session_id, original_text FROM questions "
             "WHERE session_id = :sid AND question_id = :qid"
         ),
         {"sid": session_id, "qid": _norm_session(ref)},
@@ -165,10 +167,10 @@ def _student_session_id(session_id, email):
     db.session.execute(
         text(
             """
-            INSERT INTO student_sessions (student_id, session_id, is_active, last_active_at, left_at)
-            VALUES (:student_id, :sid, TRUE, CURRENT_TIMESTAMP, NULL)
+            INSERT INTO student_sessions (student_id, session_id, is_active, left_at)
+            VALUES (:student_id, :sid, FALSE, NULL)
             ON CONFLICT (student_id, session_id)
-            DO UPDATE SET is_active = TRUE, last_active_at = CURRENT_TIMESTAMP, left_at = NULL
+            DO NOTHING
             """
         ),
         {"student_id": student["student_id"], "sid": session_id},
@@ -195,11 +197,15 @@ def save_question(session_id):
         return _err("invalid_question", 422)
     created = _parse_time(body.get("timestamp")) or datetime.now(timezone.utc)
     author_email = body.get("author_email")
+    confirm = body.get("confirm") is True
     try:
-        if not _session_row(sid):
+        session = _session_row(sid)
+        if not session:
             return _err("session_not_found", 404)
+        if confirm and session["status"] in {"ENDED", "CANCELLED"}:
+            return _err("session_closed", 403)
         existing = _find_question(sid, ref)
-        if existing:
+        if existing and not confirm:
             return jsonify({"persisted": True, "question_id": existing["question_id"], "duplicate": True})
         # Ẩn danh với giảng viên: chỉ ai-service/Flask biết sinh viên nào; API trả lời không lộ.
         if body.get("author_role") != "student" or not isinstance(author_email, str) or not author_email:
@@ -207,6 +213,15 @@ def save_question(session_id):
         student_session_id = _student_session_id(sid, author_email)
         if not student_session_id:
             return jsonify({"persisted": False, "reason": "author_not_member"})
+
+        def mismatched(row):
+            return row and (row["student_session_id"] != student_session_id
+                            or row["original_text"] != original or row["status"] == "CLOSED")
+
+        if existing:
+            if mismatched(existing):
+                return _err("question_conflict", 409)
+            return jsonify({"persisted": True, "question_id": existing["question_id"], "duplicate": True})
 
         qid = str(UUID(ref)) if _norm_session(ref) else str(uuid.uuid4())
         params = {
@@ -227,6 +242,9 @@ def save_question(session_id):
             params["qid"] = str(uuid.uuid4())
             db.session.execute(insert, params)
             row = _find_question(sid, ref)
+        if confirm and mismatched(row):
+            db.session.rollback()
+            return _err("question_conflict", 409)
         db.session.commit()
         if not row:
             return _err("question_not_saved", 409)
@@ -288,6 +306,49 @@ def _group_for(sid, question_id):
     return group_id
 
 
+# Bốn câu lệnh tĩnh theo (có removed_at, có assigned_at) — không ghép chuỗi SQL (có test chặn f-string trong text()).
+_ATTACH_MEMBER_SQL = {
+    (removed, assigned): (
+        "INSERT INTO question_group_members "
+        "(group_member_id, group_id, question_id, assigned_by, is_current) "
+        "VALUES (:mid, :gid, :qid, 'AI', TRUE) "
+        "ON CONFLICT (group_id, question_id) DO UPDATE SET assigned_by = 'AI', is_current = TRUE"
+        + (", removed_at = NULL" if removed else "")
+        + (", assigned_at = CURRENT_TIMESTAMP" if assigned else "")
+    )
+    for removed in (False, True)
+    for assigned in (False, True)
+}
+
+
+def _attach_group_members(sid, group_id, question_refs):
+    """Gắn những câu hỏi đã được xác thực trong cùng phiên vào cụm hiện tại."""
+    member_columns = {
+        column["name"]
+        for column in inspect(db.session.connection()).get_columns("question_group_members")
+    }
+    insert_sql = _ATTACH_MEMBER_SQL[("removed_at" in member_columns, "assigned_at" in member_columns)]
+    for ref in question_refs:
+        question = _find_question(sid, ref)
+        if not question:
+            continue
+        question_id = question["question_id"]
+        db.session.execute(
+            text(
+                """
+                UPDATE question_group_members
+                SET is_current = FALSE
+                WHERE question_id = :qid AND is_current = TRUE AND group_id <> :gid
+                """
+            ),
+            {"qid": question_id, "gid": group_id},
+        )
+        db.session.execute(
+            text(insert_sql),
+            {"mid": str(uuid.uuid4()), "gid": group_id, "qid": question_id},
+        )
+
+
 @internal_sync_bp.route("/sessions/<session_id>/answers/<rep_id>", methods=["PUT"])
 @service_required
 def save_answer(session_id, rep_id):
@@ -297,6 +358,13 @@ def save_answer(session_id, rep_id):
     body = _json()
     answer = _clean_text(body.get("answer_text"))
     total = body.get("total_count")
+    question_refs = body.get("question_ids", [])
+    if (
+        not isinstance(question_refs, list)
+        or len(question_refs) > 2000
+        or any(not _client_ref(ref) for ref in question_refs)
+    ):
+        return _err("invalid_question_ids", 422)
     if not answer:
         return _err("invalid_answer", 422)
     total = min(total, INT_MAX) if isinstance(total, int) and not isinstance(total, bool) and total >= 1 else 1
@@ -308,6 +376,18 @@ def save_answer(session_id, rep_id):
         if not question:
             return _err("question_not_found", 404)
         group_id = _group_for(sid, question["question_id"])
+        _attach_group_members(sid, group_id, [rep_id, *question_refs])
+        representative_text = _clean_text(body.get("representative_text"))
+        db.session.execute(
+            text(
+                """
+                UPDATE question_groups
+                SET group_title = :title, status = 'ANSWERED', updated_at = CURRENT_TIMESTAMP
+                WHERE group_id = :gid
+                """
+            ),
+            {"gid": group_id, "title": representative_text},
+        )
         # answers có answer_en/answer_vi NOT NULL: chỉ điền cột đúng ngôn ngữ, cột kia để rỗng (chưa dịch).
         vi = _detect_lang(answer) == "VI"
         params = {
@@ -336,13 +416,42 @@ def save_answer(session_id, rep_id):
                 {**params, "aid": str(uuid.uuid4())},
             )
         db.session.execute(
-            text("UPDATE question_groups SET status = 'ANSWERED', updated_at = CURRENT_TIMESTAMP WHERE group_id = :gid"),
+            text(
+                """
+                UPDATE questions SET status = 'ANSWERED'
+                WHERE question_id IN (
+                    SELECT gm.question_id FROM question_group_members gm
+                    WHERE gm.group_id = :gid AND gm.is_current = TRUE
+                ) AND status <> 'CLOSED'
+                """
+            ),
             {"gid": group_id},
         )
-        db.session.execute(
-            text("UPDATE questions SET status = 'ANSWERED' WHERE question_id = :qid AND status <> 'CLOSED'"),
-            {"qid": question["question_id"]},
-        )
+        answer_id = db.session.execute(
+            text(
+                "SELECT answer_id FROM answers "
+                "WHERE group_id = :gid AND source_type = 'LECTURER' "
+                "ORDER BY updated_at DESC LIMIT 1"
+            ),
+            {"gid": group_id},
+        ).scalar_one()
+        if inspect(db.session.connection()).has_table("answer_recipients"):
+            db.session.execute(
+                text(
+                    """
+                    INSERT INTO answer_recipients (answer_id, student_session_id)
+                    SELECT :answer_id, q.student_session_id
+                    FROM question_group_members gm
+                    JOIN questions q ON q.question_id = gm.question_id
+                    WHERE gm.group_id = :group_id AND gm.is_current = TRUE
+                      AND q.status <> 'CLOSED'
+                    GROUP BY q.student_session_id
+                    ON CONFLICT (answer_id, student_session_id) DO UPDATE
+                    SET delivered_at = CURRENT_TIMESTAMP, is_read = FALSE, read_at = NULL
+                    """
+                ),
+                {"answer_id": answer_id, "group_id": group_id},
+            )
         db.session.commit()
         return jsonify({"persisted": True, "group_id": group_id})
     except SQLAlchemyError:
@@ -376,8 +485,16 @@ def delete_answer(session_id, rep_id):
             {"gid": gid},
         )
         db.session.execute(
-            text("UPDATE questions SET status = 'PENDING' WHERE question_id = :qid AND status = 'ANSWERED'"),
-            {"qid": question["question_id"]},
+            text(
+                """
+                UPDATE questions SET status = 'PENDING'
+                WHERE question_id IN (
+                    SELECT gm.question_id FROM question_group_members gm
+                    WHERE gm.group_id = :gid AND gm.is_current = TRUE
+                ) AND status = 'ANSWERED'
+                """
+            ),
+            {"gid": gid},
         )
         db.session.commit()
         return jsonify({"status": "deleted"})

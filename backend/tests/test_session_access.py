@@ -22,8 +22,10 @@ def seeded(app):
         db.session.execute(text("INSERT INTO lecturers VALUES (2,'GV Other','gv2@example.com',:h,1)"), {"h": h})
         db.session.execute(text("INSERT INTO lecturers VALUES (3,'GV Off','gvoff@example.com',:h,0)"), {"h": h})
         db.session.execute(text("INSERT INTO admins VALUES (2,'Admin Off','adminoff@example.com',:h,0)"), {"h": h})
-        db.session.execute(text("INSERT INTO students VALUES (3,'SV Outsider','sv3@example.com',:h,1)"), {"h": h})
-        db.session.execute(text("INSERT INTO students VALUES (4,'SV Removed','sv4@example.com',:h,1)"), {"h": h})
+        db.session.execute(text(
+            "INSERT INTO students (student_id, full_name, email, password_hash, is_active) VALUES "
+            "(3,'SV Outsider','sv3@example.com',:h,1), (4,'SV Removed','sv4@example.com',:h,1)"
+        ), {"h": h})
         for stmt in (
             "INSERT INTO classes VALUES ('c1', 1, 'C1', 'Lop 1', 'ACTIVE')",
             "INSERT INTO classes VALUES ('c2', 2, 'C2', 'Lop 2', 'ACTIVE')",
