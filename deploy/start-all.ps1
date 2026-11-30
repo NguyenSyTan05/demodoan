@@ -4,11 +4,12 @@
   Tuỳ chọn:  -SkipBuild   (bỏ qua `npm run build` khi frontend chưa đổi)
              -NoTunnel    (chỉ chạy dịch vụ, ví dụ để thử trên localhost)
              -NoFrontend  (không build/chạy frontend trên PC: dùng khi frontend nằm trên Vercel, xem README mục 7)
+             -NoRestart   (tắt tự khởi động lại: mặc định mỗi dịch vụ tự chạy lại sau 5 giây nếu bất ngờ dừng)
 
   Điều kiện: đã làm xong deploy\README.md (cài cloudflared, tạo tunnel, backend\.env, frontend\.env.production.local).
   Script KHÔNG in giá trị bí mật. SECRET_KEY của ai-service được lấy từ backend\.env để hai bên luôn trùng nhau.
 #>
-param([switch]$SkipBuild, [switch]$NoTunnel, [switch]$NoFrontend)
+param([switch]$SkipBuild, [switch]$NoTunnel, [switch]$NoFrontend, [switch]$NoRestart)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -22,10 +23,15 @@ $secret = ($line -replace '^\s*SECRET_KEY\s*=\s*', '').Trim().Trim('"').Trim("'"
 if ($secret.Length -lt 32) { throw "SECRET_KEY trong backend\.env phải dài tối thiểu 32 ký tự" }
 
 function Start-Window($title, $workdir, $command) {
-    # Mỗi dịch vụ một cửa sổ PowerShell riêng, giữ mở để xem log
+    # Mỗi dịch vụ một cửa sổ PowerShell riêng, giữ mở để xem log.
+    # Mặc định bọc trong vòng lặp: dịch vụ dừng bất ngờ (lỗi, bị tắt) thì tự chạy lại sau 5 giây, lỗi vẫn hiện ngay phía trên.
+    # Đóng cửa sổ để dừng hẳn.
+    $body = if ($NoRestart) { $command } else {
+        "while (`$true) { $command; Write-Host ('[' + (Get-Date -Format 'HH:mm:ss') + '] Service stopped; restarting in 5 seconds. Close this window to stop it for good.') -ForegroundColor Yellow; Start-Sleep 5 }"
+    }
     Start-Process powershell -ArgumentList @(
         "-NoExit", "-ExecutionPolicy", "Bypass", "-Command",
-        "`$host.UI.RawUI.WindowTitle = '$title'; Set-Location '$workdir'; $command"
+        "`$host.UI.RawUI.WindowTitle = '$title'; Set-Location '$workdir'; $body"
     ) | Out-Null
 }
 

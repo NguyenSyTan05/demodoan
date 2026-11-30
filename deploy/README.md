@@ -76,6 +76,8 @@ powershell -ExecutionPolicy Bypass -File deploy\check-health.ps1   # khi ai-serv
 ```
 Script mở 4 cửa sổ: Flask, AI, Frontend, Tunnel. Muốn dừng thì đóng các cửa sổ đó.
 
+**Tự khởi động lại:** mỗi cửa sổ chạy trong vòng lặp; nếu dịch vụ dừng bất ngờ (lỗi, bị tắt) nó tự chạy lại sau 5 giây và dòng lỗi vẫn hiện ngay phía trên chữ vàng "Service stopped". Thêm `-NoRestart` để tắt hành vi này. Nếu một dịch vụ cứ dừng liên tục thì đọc lỗi phía trên, đừng chỉ chờ nó tự lên lại.
+
 Trước giờ bảo vệ ít nhất 30 phút: chạy script, đăng nhập thử, mở một phiên và nói vài câu để **làm nóng model** (lần đầu nạp model chậm).
 
 ## 3. Kiểm tra trước ngày bảo vệ
