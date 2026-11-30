@@ -36,11 +36,12 @@ export default function CaptionScroll({ items, empty, className = "" }: { items:
 }
 
 /**
- * Chế độ "Tất cả": MỘT khung cuộn chung, mỗi câu gồm dòng EN rồi dòng VI ngay bên dưới (không tách thành hai cột riêng),
- * để cuộn một lần là đọc được cả bản gốc lẫn bản dịch của cùng một câu.
+ * Chế độ "Tất cả": hai cột EN | VI cạnh nhau, mỗi hàng là MỘT câu (bản gốc bên trái, bản dịch bên phải, thẳng hàng),
+ * nhưng chỉ có MỘT thanh cuộn chung cho cả hai bên nên cuộn là cả hai cùng chạy. Tiêu đề cột dính ở đầu khung.
  */
-export function CaptionScrollBoth({ enTrans, vnTrans, enLabel, viLabel, empty, className = "" }: {
-  enTrans: TranScript[]; vnTrans: TranScript[]; enLabel: string; viLabel: string; empty: string; className?: string;
+export function CaptionScrollBoth({ enTrans, vnTrans, enLabel, viLabel, enBadge, viBadge, empty, className = "" }: {
+  enTrans: TranScript[]; vnTrans: TranScript[]; enLabel: string; viLabel: string;
+  enBadge?: string; viBadge?: string; empty: string; className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -56,6 +57,7 @@ export function CaptionScrollBoth({ enTrans, vnTrans, enLabel, viLabel, empty, c
     if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [enTrans, vnTrans]);
 
+  const cell = "min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-1.5";
   return (
     <div
       ref={box}
@@ -66,12 +68,20 @@ export function CaptionScrollBoth({ enTrans, vnTrans, enLabel, viLabel, empty, c
         const el = box.current;
         if (el) follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 24;
       }}
-      className={`max-h-24 overflow-y-auto overscroll-contain pr-1 break-words focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 ${className}`}
+      className={`max-h-32 overflow-y-auto overscroll-contain pr-1 break-words focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 ${className}`}
     >
-      {rows.length === 0 ? empty : rows.map((row, index) => (
-        <div key={row.id} className={`${index === rows.length - 1 ? "" : "opacity-70"} ${index ? "mt-1.5" : ""}`}>
-          {row.en && <p><strong className="text-blue-300">{enLabel}: </strong>{row.en}</p>}
-          {row.vi && <p className="text-emerald-300"><strong>{viLabel}: </strong>{row.vi}</p>}
+      <div className="sticky top-0 z-10 grid grid-cols-2 gap-2 bg-[#121c35] pb-1">
+        <div className={`${cell} flex items-center justify-between gap-2`}>
+          <strong className="text-blue-300">{enLabel}</strong>{enBadge && <span className="shrink-0 text-xs text-blue-200">{enBadge}</span>}
+        </div>
+        <div className={`${cell} flex items-center justify-between gap-2`}>
+          <strong className="text-emerald-300">{viLabel}</strong>{viBadge && <span className="shrink-0 text-xs text-emerald-300">{viBadge}</span>}
+        </div>
+      </div>
+      {rows.length === 0 ? <p className="px-1 text-slate-400">{empty}</p> : rows.map((row, index) => (
+        <div key={row.id} className={`grid grid-cols-2 gap-2 ${index ? "mt-1.5" : ""} ${index === rows.length - 1 ? "" : "opacity-70"}`}>
+          <p className={`${cell} text-slate-100`}>{row.en ?? ""}</p>
+          <p className={`${cell} text-slate-100`}>{row.vi ?? <span className="text-slate-500">…</span>}</p>
         </div>
       ))}
     </div>

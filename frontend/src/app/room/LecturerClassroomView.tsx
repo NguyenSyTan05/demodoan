@@ -398,10 +398,10 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
             </span>}
             <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " sm:ml-auto"}><Sparkles size={15} /> Tóm tắt AI Scription</Link>
           </div>
-          {showEn && showVi ? <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2 text-sm">
-            <div className="flex items-center justify-between gap-2"><strong className="text-slate-200">Phụ đề trực tiếp (EN · VI)</strong><span className="shrink-0 text-xs text-blue-200">{englishCaptionStatus} · {vietnameseCaptionStatus}</span></div>
-            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel="EN" viLabel="VI" empty="Chưa có phụ đề. Bật mic và bắt đầu nói." className="mt-1 text-slate-100" />
-          </article> : <div className="grid grid-cols-1 gap-2 text-sm" aria-live="polite">
+          {showEn && showVi ? <div className="text-sm">
+            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel="Giảng viên (EN)" viLabel="Phụ đề (VI)"
+              enBadge={englishCaptionStatus} viBadge={vietnameseCaptionStatus} empty="Chưa có phụ đề. Bật mic và bắt đầu nói." />
+          </div> : <div className="grid grid-cols-1 gap-2 text-sm" aria-live="polite">
             {showEn && <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2">
               <div className="flex items-center justify-between gap-2"><strong className="text-blue-300">Giảng viên (EN)</strong><span className="shrink-0 text-xs text-blue-200">{englishCaptionStatus}</span></div>
               <CaptionScroll items={enTrans} empty="Chưa có nội dung tiếng Anh." className="mt-1 text-slate-100" />
