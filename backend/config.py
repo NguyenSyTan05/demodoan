@@ -41,8 +41,19 @@ def _token_hours(name, default):
     return value
 
 
+def _database_uri():
+    """Luôn dùng driver psycopg2 (đã cài). SQLAlchemy 2.1 đổi mặc định của `postgresql://` sang psycopg v3,
+    nếu không ép thì Flask báo "No module named psycopg" khi khởi động."""
+    uri = (os.getenv("DATABASE_URL") or "").strip()
+    if uri.startswith("postgres://"):
+        uri = "postgresql+psycopg2://" + uri[len("postgres://"):]
+    elif uri.startswith("postgresql://"):
+        uri = "postgresql+psycopg2://" + uri[len("postgresql://"):]
+    return uri or None
+
+
 class Config:
-    SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
+    SQLALCHEMY_DATABASE_URI = _database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
     SECRET_KEY = _require_secret_key()
