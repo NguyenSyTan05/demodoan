@@ -34,6 +34,7 @@ CREATE TABLE lecturers (
     phone VARCHAR(30) UNIQUE,
     password_hash TEXT NOT NULL,
     department VARCHAR(150),
+    lecturer_code VARCHAR(30),  -- migration 001
     avatar_url TEXT,
     preferred_language VARCHAR(2) NOT NULL DEFAULT 'vi' CHECK (preferred_language IN ('en','vi')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -41,6 +42,10 @@ CREATE TABLE lecturers (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE UNIQUE INDEX uq_lecturers_lecturer_code
+    ON lecturers (lecturer_code)
+    WHERE lecturer_code IS NOT NULL;
 
 CREATE TABLE students (
     student_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -112,6 +117,8 @@ CREATE TABLE classes (
     semester VARCHAR(30),
     academic_year VARCHAR(20),
     qr_code_url TEXT,
+    course_type VARCHAR(10),  -- migration 006: LEC / PRJ / LAB ...
+    custom_course_type VARCHAR(30),  -- migration 007: mã tùy chỉnh khi course_type = OTHER
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','INACTIVE','ARCHIVED')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -126,6 +133,33 @@ CREATE TABLE class_members (
     joined_via VARCHAR(20) NOT NULL DEFAULT 'CODE' CHECK (joined_via IN ('CODE','QR','ADMIN','IMPORT')),
     UNIQUE (class_id, student_id)
 );
+
+CREATE TABLE class_roster_fields (
+    field_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    class_id UUID NOT NULL REFERENCES classes(class_id) ON DELETE CASCADE,
+    field_label VARCHAR(80) NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE UNIQUE INDEX uq_class_roster_fields_label_ci
+    ON class_roster_fields(class_id, lower(field_label));
+
+CREATE TABLE class_roster_students (
+    roster_student_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    class_id UUID NOT NULL REFERENCES classes(class_id) ON DELETE CASCADE,
+    full_name VARCHAR(100) NOT NULL,
+    student_code VARCHAR(30) NOT NULL,
+    extra_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (class_id, student_code),
+    CHECK (length(trim(full_name)) > 0),
+    CHECK (length(trim(student_code)) > 0)
+);
+
+CREATE INDEX idx_class_roster_students_class_name
+    ON class_roster_students(class_id, full_name, student_code);
 
 -- ---------------------------------------------------------------------
 -- 3. SCHEDULES AND EXCEL IMPORT
@@ -156,6 +190,7 @@ CREATE TABLE class_schedules (
     start_time TIMESTAMPTZ NOT NULL,
     end_time TIMESTAMPTZ NOT NULL,
     room_name VARCHAR(100),
+    location VARCHAR(200),  -- migration 006: địa điểm/cơ sở
     meeting_url TEXT,
     recurrence_rule TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','COMPLETED','CANCELLED')),
@@ -594,6 +629,10 @@ CREATE TABLE audit_logs (
     user_agent TEXT,
     details JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actor_email TEXT,  -- migration 002
+    entity_name TEXT,  -- migration 002
+    session_id TEXT,  -- migration 002
+    status TEXT NOT NULL DEFAULT 'success',  -- migration 002
     CHECK ((actor_role='ADMIN' AND admin_id IS NOT NULL AND lecturer_id IS NULL AND student_id IS NULL) OR
            (actor_role='LECTURER' AND lecturer_id IS NOT NULL AND admin_id IS NULL AND student_id IS NULL) OR
            (actor_role='STUDENT' AND student_id IS NOT NULL AND admin_id IS NULL AND lecturer_id IS NULL) OR
@@ -671,6 +710,36 @@ LEFT JOIN slide_interactions si ON si.slide_id = ls.slide_id
 LEFT JOIN questions q ON q.slide_id = ls.slide_id
 LEFT JOIN student_sessions ss ON ss.student_session_id = si.student_session_id
 GROUP BY ls.slide_id, ls.session_id, s.class_id, ls.slide_number, ls.title;
+
+-- Lecturer assessment uploads and AI-generated question sets.
+CREATE TABLE IF NOT EXISTS assessment_contents (
+    schedule_id UUID PRIMARY KEY
+        REFERENCES class_schedules(schedule_id) ON DELETE CASCADE,
+    content_mode VARCHAR(10) NOT NULL
+        CHECK (content_mode IN ('FILE', 'AI')),
+    question_type VARCHAR(20) NOT NULL
+        CHECK (question_type IN ('MULTIPLE_CHOICE', 'ESSAY', 'MIXED')),
+    file_name TEXT,
+    file_mime_type TEXT,
+    file_data BYTEA,
+    questions JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_assessment_contents_payload CHECK (
+        (content_mode = 'FILE'
+            AND question_type IN ('MULTIPLE_CHOICE', 'ESSAY')
+            AND file_name IS NOT NULL
+            AND file_mime_type IS NOT NULL
+            AND file_data IS NOT NULL
+            AND questions IS NULL)
+        OR
+        (content_mode = 'AI'
+            AND file_name IS NULL
+            AND file_mime_type IS NULL
+            AND file_data IS NULL
+            AND questions IS NOT NULL
+            AND jsonb_typeof(questions) = 'array')
+    )
+);
 
 COMMIT;
 
