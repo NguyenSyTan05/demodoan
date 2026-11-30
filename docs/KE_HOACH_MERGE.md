@@ -123,11 +123,11 @@ Cập nhật lần cuối: 2026-11-30
 - Còn mở: `room_questions` ở `localStorage` vẫn được đọc/ghi trong `app/dashboard/teacher/page.tsx` và `page/sinhvien/Classroom.tsx` (KE_HOACH mục 3.3).
 
 ## Đợt 9 — Hạ tầng và tài liệu
-- [ ] `.github/workflows/ci.yml` (sửa để chạy pytest backend và ai-service), `playwright.yml` (sửa thư mục `npm ci`), `.gitleaks.toml` (mở rộng ngoài chuỗi Postgres)
-- [ ] `deploy/vps/` (Caddy, Dockerfile, compose), `docker-compose.yml`, `.dockerignore`, `e2e/`, `playwright.config.ts`
-- [ ] `ai-service/README_STT.md`, các báo cáo `1_/2_/3_BAOCAO_*.md` (xem lại cho đúng sự thật), README (xóa mật khẩu test, KE_HOACH mục 1.3)
-- [ ] Không lấy `trained_models/` nặng nếu không cần (kiểm tra kích thước, dùng `WHISPER_HF_REPO`)
-- [ ] Cổng: CI chạy xanh trên nhánh `merge-team`
+- [x] `.github/workflows/ci.yml` viết mới (không dùng bản `tanDepZai` chỉ chạy `compileall`): gitleaks, pytest backend, pytest ai-service ở `enforce` và `off`, `tsc` + lint + build frontend. `.gitleaks.toml` giữ luật mặc định + luật riêng, bỏ qua test/tài liệu; thử luật trên toàn bộ file đang theo dõi: 0 kết quả. **Chưa chạy trên GitHub** (chưa push). **Không lấy `playwright.yml`, `e2e/`, `playwright.config.ts`, `package.json` gốc**: chỉ là mẫu sinh sẵn (`example.spec.ts`, `testDir` trỏ `./tests` không tồn tại, `npm ci` ở thư mục gốc không có lock) nên CI sẽ luôn đỏ; thêm lại khi có test thật (2026-11-30)
+- [x] `deploy/vps/` (Caddy, Dockerfile, compose) + `.dockerignore`; Caddy chặn thêm `/internal/*` ở tên miền `ai.`; `docker-compose.yml` của `tanDepZai` (Qdrant) chuyển thành `deploy/qdrant/docker-compose.yml` và chỉ mở cổng ở `127.0.0.1` (bản gốc mở `0.0.0.0` mà Qdrant không có xác thực). Không lấy `start-all.ps1`, `deploy-cloud.ps1` của `tanDepZai` (finalDemo đã có `deploy/start-all.ps1`; script kia gắn với địa chỉ tunnel cứng). **Chưa build thử Docker** (không có Docker trên máy) (2026-11-30)
+- [x] `README_STT.md` và ba báo cáo chuyển vào `docs/baocao/` kèm ghi chú "mô tả nhánh `tanDepZai`, có thể lỗi thời" (không có bí mật trong đó; chưa đối chiếu từng câu với code đã gộp). README: bỏ mật khẩu test; `git grep Teacher123` trên cây hiện tại không còn kết quả, nhưng vẫn nằm trong lịch sử git (2026-11-30)
+- [x] Không lấy `trained_models/` (bản `tanDepZai` chỉ có file cấu hình, không có `model.bin`; finalDemo dùng large-v3-turbo qua Hugging Face và `WHISPER_HF_REPO`) (2026-11-30)
+- [ ] Cổng: CI chạy xanh trên nhánh `merge-team` — **chưa đạt**: cần push nhánh và xem GitHub Actions; yêu cầu bạn cho phép push
 
 ## Đợt 10 — Kiểm thử tổng và review
 - [ ] Chạy toàn bộ: pytest backend, pytest ai-service (enforce + off), `npm run lint`, `npm run build`

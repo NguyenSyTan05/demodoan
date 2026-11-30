@@ -1,0 +1,14 @@
+.git
+ai-service.zip
+frontend_vite_backup
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/.next
+**/.pytest_cache
+**/*.log

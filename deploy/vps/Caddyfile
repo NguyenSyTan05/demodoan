@@ -1,0 +1,15 @@
+app.{$APP_DOMAIN} {
+	reverse_proxy frontend:4000
+}
+
+api.{$APP_DOMAIN} {
+	@internal path /internal /internal/*
+	respond @internal 404
+	reverse_proxy backend:5000
+}
+
+ai.{$APP_DOMAIN} {
+	@internal path /internal /internal/*
+	respond @internal 404
+	reverse_proxy ai:8000
+}

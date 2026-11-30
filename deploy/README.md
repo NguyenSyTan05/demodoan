@@ -101,3 +101,13 @@ Trước giờ bảo vệ ít nhất 30 phút: chạy script, đăng nhập th�
 | Trang trắng hoặc nút không phản hồi | Đang chạy `npm run dev` thay vì `npm start`. Dùng `start-all.ps1`. |
 | Cloudflare báo 502/1033 | Tunnel đang chạy nhưng dịch vụ phía sau chưa lên hoặc đã chết: xem cửa sổ tương ứng. |
 | Bấm Mic không có tiếng | Trình duyệt phải mở bằng `https://app...` và được cấp quyền micro. |
+
+## Triển khai bằng Docker trên VPS (`deploy/vps/`, chưa thử trên máy thật)
+- `compose.yaml` chạy Flask, ai-service, frontend và Caddy (HTTPS tự động); Caddy chặn `/internal/*` ở cả `api.` và `ai.`.
+- Cần `deploy/vps/.env` có `APP_DOMAIN`, và `backend/.env` có `SECRET_KEY`, `DATABASE_URL`...
+- Chạy: `docker compose -f deploy/vps/compose.yaml --env-file deploy/vps/.env up -d --build`.
+- Chưa build thử image (máy phát triển không có Docker): thử trên một VPS trống trước khi dùng thật.
+
+## Qdrant cho chatbot RAG (tuỳ chọn)
+`docker compose -f deploy/qdrant/docker-compose.yml up -d`, rồi đặt `QDRANT_URL=http://127.0.0.1:6333` trong `ai-service/.env`.
+Cổng chỉ mở trên `127.0.0.1` vì Qdrant mặc định không có xác thực.

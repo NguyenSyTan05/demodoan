@@ -170,13 +170,8 @@ Kiểm tra nhanh:
 
 ### 6.1. Giảng viên (dùng chung để test)
 
-| | |
-|---|---|
-| Email | `teacher@gmail.com` |
-| Mật khẩu | `Teacher123@` |
-| Vai trò | Giảng viên (mã `GV-TEACHER01`) |
-
-> Tài khoản này nằm trong **cơ sở dữ liệu dùng chung của nhóm**. Chỉ dùng để test; không dùng mật khẩu này ở nơi khác. Nếu repo công khai, hãy đổi mật khẩu sau khi demo xong.
+Tài khoản giảng viên test nằm trong **cơ sở dữ liệu dùng chung của nhóm**. Mật khẩu **không** ghi trong repo:
+hỏi trưởng nhóm, hoặc nhờ quản trị viên tạo/đặt lại tài khoản ở trang Quản lý tài khoản (hoặc dùng "Quên mật khẩu").
 
 ### 6.2. Sinh viên
 - Tự đăng ký tại `/register` (3 bước, cần cấu hình SMTP ở mục 4.2), **hoặc**
@@ -260,7 +255,7 @@ Frontend chưa có test tự động; kiểm tra bằng `npm run build` (có ki�
 
 - **Không commit** `backend/.env`, `frontend/.env.local` (đã nằm trong `.gitignore`). Kiểm tra bằng `git status` trước khi push.
 - `SECRET_KEY` là bí mật của từng máy (mục 4.5). Nếu lỡ lộ, tạo khóa mới và đăng nhập lại.
-- README này có mật khẩu tài khoản test ở mục 6.1: chỉ chấp nhận được vì DB là riêng tư. Nếu lỡ lộ `DATABASE_URL`, hãy **đổi mật khẩu DB** trên Neon ngay.
+- README không chứa mật khẩu tài khoản test. Nếu lỡ lộ `DATABASE_URL`, hãy **đổi mật khẩu DB** trên Neon ngay. Mật khẩu tài khoản test từng nằm trong lịch sử git: **đổi mật khẩu tài khoản `teacher@gmail.com`** và giữ repo private.
 - Thư mục `frontend_vite_backup/` (≈ 265 MB) đã bị loại khỏi git.
 
 ---

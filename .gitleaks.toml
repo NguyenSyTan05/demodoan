@@ -1,0 +1,33 @@
+title = "ClassBridge Secret Scanner Configuration"
+
+[extend]
+useDefault = true   # giữ bộ luật mặc định của gitleaks (khóa API, token...)
+
+[allowlist]
+description = "Bỏ qua file mẫu, test, tài liệu và thư mục build"
+paths = [
+  '''\.env\.example$''',
+  '''node_modules/''',
+  '''\.next/''',
+  '''\.venv/''',
+  '''(^|/)tests?/''',
+  '''(^|/)conftest\.py$''',
+  '''(^|/)test_[^/]+\.py$''',
+  '''^docs/''',
+  '''^README\.md$''',
+  '''^ai-service/README\.md$''',
+]
+
+[[rules]]
+id = "postgres-connection-uri"
+description = "Chuỗi kết nối PostgreSQL / Neon chứa mật khẩu thật"
+regex = '''postgres(?:ql)?(?:\+psycopg2)?://[^:\s/]+:[^@\s]{6,}@[^\s'"]+'''
+tags = ["database", "neon", "secret"]
+  [rules.allowlist]
+  regexes = ['''(?i)://[^:\s/]+:(?:password|your[-_]?password|changeme|change-me|xxxx+|\*+|<[^>]+>|\$\{?[A-Za-z_]+\}?)@''']
+
+[[rules]]
+id = "jwt-or-flask-secret-key"
+description = "Khóa ký JWT / SECRET_KEY gắn cứng trong mã (không phải biến môi trường)"
+regex = '''(?i)\b(?:SECRET_KEY|JWT_SECRET_KEY)\s*=\s*['"][A-Za-z0-9_\-]{32,}['"]'''
+tags = ["jwt", "auth"]
