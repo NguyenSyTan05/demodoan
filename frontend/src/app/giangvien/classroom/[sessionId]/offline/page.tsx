@@ -1,5 +1,6 @@
-import OfflineClassroomPage from "../../../../../page/giangvien/classroom/offline";
+import { redirect } from "next/navigation";
 
-export default function Page() {
-  return <OfflineClassroomPage />;
+export default async function Page({ params }: { params: Promise<{ sessionId: string }> }) {
+  const { sessionId } = await params;
+  redirect("/room?session=" + encodeURIComponent(sessionId));
 }

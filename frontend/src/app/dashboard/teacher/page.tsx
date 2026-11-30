@@ -1,8 +1,8 @@
 "use client";
 
 import { aiFetch } from "../../../lib/ai";
-import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useState, useEffect, useCallback, useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import styles from "./dashboard_teacher.module.css";
 
 // [CUSTOM] Bảng dịch giao diện Dashboard Giảng viên — VN/EN. Gộp thẳng vào
@@ -50,6 +50,10 @@ const translations = {
     topicsCount: (n: number) => `${n} topics`,
     searchPlaceholder: "Search questions or topics...",
     clearSearch: "Clear Search",
+    filterAll: "All topics",
+    filterGroups: "Question groups",
+    filterPending: "Awaiting answer",
+    filterAnswered: "Answered",
 
     emptyNoMatch: "No matching questions",
     emptyNoQuestions: "No questions yet",
@@ -159,6 +163,10 @@ const translations = {
     topicsCount: (n: number) => `${n} chủ đề`,
     searchPlaceholder: "Tìm câu hỏi hoặc chủ đề...",
     clearSearch: "Xoá tìm kiếm",
+    filterAll: "Tất cả chủ đề",
+    filterGroups: "Nhóm câu hỏi",
+    filterPending: "Chờ trả lời",
+    filterAnswered: "Đã trả lời",
 
     emptyNoMatch: "Không tìm thấy câu hỏi phù hợp",
     emptyNoQuestions: "Chưa có câu hỏi nào",
@@ -305,8 +313,14 @@ interface SlideEngagementItem {
 // [PHẦN 1] aiFetch() (lib/ai.ts) tự gắn ?session=<id> của phiên đang mở (mở dashboard từ /room hoặc
 // /dashboard/teacher?session=<id>) để câu hỏi/câu trả lời/slide tách theo phiên, kèm JWT.
 
-export default function TeacherDashboard() {
+function TeacherDashboard() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedView = searchParams.get("view");
+  const workspaceView =
+    requestedView === "groups" || requestedView === "answers"
+      ? requestedView
+      : "questions";
 
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [data, setData] = useState<AggregateResponse | null>(null);
@@ -438,6 +452,7 @@ export default function TeacherDashboard() {
           representative_text: cluster.representative_text,
           total_count: cluster.total_count,
           answer_text: text,
+          question_ids: cluster.questions.map((question) => question.id),
         }),
       });
       setDrafts((prev) => ({ ...prev, [cluster.representative_id]: "" }));
@@ -609,12 +624,10 @@ export default function TeacherDashboard() {
     if (!data?.clusters) return [];
 
     const keyword = searchTerm.toLowerCase().trim();
-
-    if (!keyword) {
-      return data.clusters;
-    }
-
     return data.clusters.filter((cluster) => {
+      if (workspaceView === "answers" && !answers[cluster.representative_id]) {
+        return false;
+      }
       const representativeMatch = cluster.representative_text
         .toLowerCase()
         .includes(keyword);
@@ -623,9 +636,15 @@ export default function TeacherDashboard() {
         question.text.toLowerCase().includes(keyword),
       );
 
-      return representativeMatch || questionMatch;
+      return !keyword || representativeMatch || questionMatch;
     });
-  }, [data, searchTerm]);
+  }, [answers, data, searchTerm, workspaceView]);
+
+  const openWorkspaceView = (view: "questions" | "groups" | "answers") => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("view", view);
+    router.replace(`/dashboard/teacher?${params.toString()}`);
+  };
 
   /* =========================================================
      DASHBOARD METRICS
@@ -691,7 +710,10 @@ export default function TeacherDashboard() {
             {t.navOverview}
           </button>
 
-          <button className={styles.navItem} onClick={() => setSearchTerm("")}>
+          <button
+            className={`${styles.navItem} ${workspaceView === "questions" ? styles.navItemActive : ""}`}
+            onClick={() => openWorkspaceView("questions")}
+          >
             <span className={styles.navIcon}>?</span>
             {t.navQuestions}
             <span className={styles.navCount}>
@@ -699,7 +721,10 @@ export default function TeacherDashboard() {
             </span>
           </button>
 
-          <button className={styles.navItem}>
+          <button
+            className={`${styles.navItem} ${workspaceView === "groups" ? styles.navItemActive : ""}`}
+            onClick={() => openWorkspaceView("groups")}
+          >
             <span className={styles.navIcon}>◈</span>
             {t.navAiTopics}
             <span className={styles.navCount}>
@@ -910,6 +935,36 @@ export default function TeacherDashboard() {
                   </button>
                 )}
               </div>
+            </div>
+
+            <div className={styles.qaFilters} role="group" aria-label="Question status filters">
+              <button
+                type="button"
+                className={workspaceView === "questions" ? styles.qaFilterActive : styles.qaFilter}
+                onClick={() => openWorkspaceView("questions")}
+              >
+                {t.filterAll}
+                <span>{data?.metrics.total_questions ?? totalStoredCount}</span>
+              </button>
+              <button
+                type="button"
+                className={workspaceView === "groups" ? styles.qaFilterActive : styles.qaFilter}
+                onClick={() => openWorkspaceView("groups")}
+              >
+                {t.filterGroups}
+                <span>{data?.metrics.total_clusters ?? 0}</span>
+              </button>
+              <button
+                type="button"
+                className={workspaceView === "answers" ? styles.qaFilterActive : styles.qaFilter}
+                onClick={() => openWorkspaceView("answers")}
+              >
+                {t.filterAnswered}
+                <span>{Math.max(0, (data?.metrics.total_clusters ?? 0) - unansweredClusters)}</span>
+              </button>
+              <span className={styles.pendingCount}>
+                {t.filterPending}: <strong>{unansweredClusters}</strong>
+              </span>
             </div>
 
             {/* EMPTY */}
@@ -1419,5 +1474,19 @@ export default function TeacherDashboard() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function TeacherDashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className={styles.loadingScreen}>
+          <div className={styles.loadingSpinner} />
+        </div>
+      }
+    >
+      <TeacherDashboard />
+    </Suspense>
   );
 }

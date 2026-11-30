@@ -412,6 +412,14 @@
   gap: 1rem;
 }
 
+.formError {
+  margin: 0;
+  color: #dc2626;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .formGroup {
   display: flex;
   flex-direction: column;
@@ -566,6 +574,15 @@
     background 0.18s;
 }
 
+.classTable tbody tr.classRow {
+  cursor: pointer;
+}
+
+.classTable tbody tr.classRow .checkboxCell,
+.classTable tbody tr.classRow .actionsCell {
+  cursor: default;
+}
+
 .classTable tbody tr:hover td,
 .classTable tbody tr.selectedRow td {
   background: #f8fbff;
@@ -600,8 +617,17 @@
   padding: 0;
   color: #1d4ed8;
   background: transparent;
+  border: 0;
+  font: inherit;
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.classCodeBadge:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+  border-radius: 2px;
 }
 
 .classCodeCell {
@@ -743,10 +769,33 @@
   vertical-align: middle;
 }
 
+.tableLoadError {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.tableLoadError button {
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #bfdbfe;
+  border-radius: 0.45rem;
+  background: #fff;
+  color: #1d4ed8;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tableLoadError button:hover {
+  background: #eff6ff;
+}
+
 .tableToolbar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: stretch;
+  flex-direction: column;
   gap: 12px;
   margin: 4px 0 12px;
 }
@@ -786,17 +835,29 @@
 
 .classFilter {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 0;
   color: #64748b;
   font-size: 13px;
-  white-space: nowrap;
+}
+
+.classFilters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(85px, 1fr));
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
 }
 
 .classFilter select {
-  min-width: 180px;
+  width: 100%;
+  min-width: 0;
   height: 42px;
   padding: 0 32px 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #334155;
   background: #fff;
   border: 1px solid #dbe2ea;
@@ -806,18 +867,50 @@
 }
 
 @media (max-width: 640px) {
-  .tableToolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
   .tableSearch {
     max-width: none;
   }
+}
 
-  .classFilter {
-    justify-content: space-between;
-  }
+.bulkActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  color: #475569;
+  background: #fff;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.bulkDeleteButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 12px;
+  color: #fff;
+  background: #dc2626;
+  border: 1px solid #dc2626;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bulkDeleteButton:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.bulkDeleteButton:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .pageHeaderActions {

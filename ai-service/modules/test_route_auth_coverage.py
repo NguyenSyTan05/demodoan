@@ -9,6 +9,15 @@ import pytest
 from fastapi.routing import APIWebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
+@pytest.fixture(autouse=True)
+def only_in_enforce_mode(request):
+    """Từ chối khi không token chỉ có nghĩa ở AI_AUTH_MODE=enforce; ở off server cố ý cho vào."""
+    from core import auth
+
+    if not auth.settings.enabled and "enumeration" not in request.node.name:
+        pytest.skip("cần AI_AUTH_MODE=enforce")
+
+
 PUBLIC = {"/healthz"}  # docs/openapi do FastAPI tự sinh, không thuộc app.routes có tag nghiệp vụ
 SESSION = "6f1b8a52-3c1e-4d7e-9a43-2b9f0c6d7e11"
 

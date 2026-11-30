@@ -1,0 +1,455 @@
+.page {
+  min-height: 100%;
+  padding: 24px;
+  color: #172033;
+  background: #f8fafc;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  box-sizing: border-box;
+}
+.page[data-student] { padding: 0; background: transparent; }
+
+.header h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.header p {
+  margin: 4px 0 16px;
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.pills {
+  display: inline-flex;
+  padding: 3px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+}
+
+.pill,
+.pillActive {
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pill {
+  color: #475569;
+  background: transparent;
+}
+
+.pillActive {
+  color: #fff;
+  background: #0f172a;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.iconBtn,
+.todayBtn {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  color: #1e293b;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.iconBtn {
+  width: 32px;
+}
+
+.todayBtn {
+  padding: 0 12px;
+}
+
+.rangeLabel {
+  margin-left: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.spinner {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.error {
+  padding: 10px 14px;
+  color: #b42318;
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.state {
+  margin: 10px 0 18px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.badgeOnline,
+.badgeOffline {
+  display: inline-block;
+  padding: 1px 8px;
+  color: #fff;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.badgeOnline {
+  background: #2563eb;
+}
+
+.badgeOffline {
+  background: #16a34a;
+}
+
+.detailsLink {
+  display: inline-block;
+  text-decoration: none;
+  padding: 5px 12px;
+  color: #fff;
+  background: #2563eb;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.detailsLink::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.past {
+  opacity: 0.6;
+}
+
+/* Lưới tuần */
+.weekGrid {
+  overflow-x: auto;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.gridHead,
+.gridRow {
+  display: grid;
+  min-width: 860px;
+  grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+}
+
+.timeHead,
+.dayHead,
+.timeCell,
+.gridCell {
+  border-right: 1px solid #eef2f7;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.timeHead,
+.dayHead {
+  padding: 10px 8px;
+  color: #475569;
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dayHead small {
+  display: block;
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.dayHeadToday {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.timeCell {
+  padding: 8px 4px;
+  color: #94a3b8;
+  font-size: 11px;
+  text-align: center;
+}
+
+.gridCell {
+  display: flex;
+  min-height: 64px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px;
+}
+
+.gridCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid #dbe3ef;
+  border-left: 3px solid #2563eb;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
+  font-size: 11.5px;
+}
+
+.gridCard strong {
+  font-size: 12px;
+}
+
+.cardTime {
+  color: #64748b;
+  font-size: 10.5px;
+}
+
+.cardMeta {
+  color: #64748b;
+  font-size: 10.5px;
+}
+
+/* Danh sách (ngày, và tuần trên điện thoại) */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dateBar {
+  margin: 14px 0 8px;
+  padding: 10px 14px;
+  color: #fff;
+  background: #1f2b96;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  text-transform: capitalize;
+}
+
+.dateBarToday {
+  background: #2563eb;
+}
+
+.listCard {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  margin-bottom: 8px;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.listTimes {
+  display: flex;
+  flex: 0 0 48px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.listTimes i {
+  flex: 1;
+  width: 2px;
+  margin: 6px 0;
+  background: #c7d2fe;
+}
+
+.listBody {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.listBody h3 {
+  margin: 0 0 2px;
+  color: #1f2b96;
+  font-size: 15px;
+}
+
+.listBody p {
+  margin: 0;
+  color: #334155;
+  font-size: 13px;
+}
+
+/* Tháng */
+.month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.monthHead {
+  padding: 8px 4px;
+  color: #475569;
+  background: #f8fafc;
+  border-bottom: 1px solid #eef2f7;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.monthCell {
+  position: relative;
+  display: flex;
+  min-height: 92px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 6px;
+  color: inherit;
+  text-align: left;
+  background: #fff;
+  border: 0;
+  border-right: 1px solid #eef2f7;
+  border-bottom: 1px solid #eef2f7;
+  cursor: pointer;
+  font: inherit;
+}
+
+.monthCell:hover {
+  background: #f1f6ff;
+}
+
+.monthOutside {
+  background: #f8fafc;
+  color: #94a3b8;
+}
+
+.monthToday .monthNumber {
+  color: #fff;
+  background: #2563eb;
+}
+
+.monthNumber {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  align-self: flex-start;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.monthChip {
+  overflow: hidden;
+  padding: 2px 5px;
+  color: #1e3a8a;
+  background: #dbeafe;
+  border-radius: 4px;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.monthMore {
+  color: #64748b;
+  font-size: 10.5px;
+}
+
+.monthDot {
+  display: none;
+}
+
+.onlyMobile {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .onlyDesktop {
+    display: none;
+  }
+
+  .onlyMobile {
+    display: block;
+  }
+}
+
+@media (max-width: 680px) {
+  .page {
+    padding: 16px 12px;
+  }
+
+  .monthCell {
+    min-height: 54px;
+    align-items: center;
+    padding: 4px 2px;
+  }
+
+  .monthChip,
+  .monthMore {
+    display: none;
+  }
+
+  .monthDot {
+    display: inline-grid;
+    min-width: 18px;
+    height: 18px;
+    place-items: center;
+    color: #fff;
+    background: #2563eb;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  .monthNumber {
+    align-self: center;
+  }
+}

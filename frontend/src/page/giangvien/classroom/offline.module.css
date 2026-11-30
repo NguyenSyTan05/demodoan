@@ -19,7 +19,6 @@
 .languageSelect,
 .controlButton,
 .exitButton,
-.quickQuestionButton,
 .iconButton {
   display: inline-flex;
   align-items: center;
@@ -565,24 +564,8 @@
   white-space: nowrap;
 }
 
-.quickQuestionButton {
-  min-height: 42px;
-  padding: 0 14px;
-  border-radius: 8px;
-  color: #fff;
-  background: #245cb9;
-  font-size: 12px;
-  font-weight: 700;
-}
 
-.quickQuestionButton:hover {
-  background: #1c4d9e;
-}
 
-.quickQuestionButton:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
 
 .exitContainer {
   position: relative;
@@ -776,9 +759,6 @@
     justify-content: space-between;
   }
 
-  .quickQuestionButton {
-    flex: 1;
-  }
 
   .statItem {
     min-width: 0;

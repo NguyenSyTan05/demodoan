@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "@/lib/router-compat";
+import { useEffect, useState } from "react";
+import axios from "axios";
+import { useRouter } from "next/navigation";
 import {
   BookOpen,
   Search,
@@ -11,31 +12,212 @@ import {
   Eye,
   FileSpreadsheet,
   Download,
+  ImageIcon,
   Upload,
   MoreVertical,
 } from "lucide-react";
 
+import { useAppLanguage } from "@/lib/language";
 import * as XLSX from "xlsx";
 import api from "../../../services/api";
+import authService from "@/services/auth.service";
+import { listLecturerClasses } from "@/services/class-timetable.service";
 import styles from "./class.module.css";
-import AddClass from "./AddClass";
+import AddClassModal, { downloadTemplate, type AddSource } from "./AddClassModal";
 import ClassSessionsModal from "./ClassSessionsModal";
+import ClassDetailModal from "./ClassDetailModal";
+import EditClassModal from "./EditClassModal";
 import type {
-  ClassFormData,
   ClassItem,
-  ClassScheduleDateRange,
   ClassSessionItem,
-  WeeklyScheduleDraft,
 } from "./classTypes";
 
+const COPY = {
+  vi: {
+    title: "Lớp học",
+    subtitle: "Quản lý các lớp học của bạn",
+    export: "Xuất danh sách",
+    addClass: "Thêm lớp",
+    addManual: "Thêm lớp thủ công",
+    addExcel: "Thêm lớp bằng file Excel / CSV",
+    addImage: "Thêm lớp từ ảnh thời khóa biểu",
+    template: "Tải file Excel mẫu",
+    search: "Tìm kiếm tên lớp, mã lớp, mã môn...",
+    searchLabel: "Tìm kiếm lớp",
+    class: "Lớp",
+    allClasses: "Tất cả lớp",
+    filterAll: "Tất cả",
+    selectAll: "Chọn tất cả lớp",
+    classCode: "Mã lớp",
+    className: "Tên môn học",
+    schedule: "Thời gian",
+    size: "Sĩ số",
+    hours: "Tiến độ buổi học",
+    actions: "Thao tác",
+    loading: "Đang tải danh sách lớp...",
+    loadError: "Máy chủ không trả về danh sách lớp.",
+    classConnectionError: "Không kết nối được với API danh sách lớp.",
+    classAccessError: "Tài khoản hiện tại không có quyền xem danh sách lớp.",
+    classSessionError: "Phiên đăng nhập không còn hợp lệ.",
+    retry: "Tải lại",
+    signInAgain: "Đăng nhập lại",
+    empty: "Chưa có lớp học nào.",
+    hoursUnit: "giờ",
+    selectClass: "Chọn lớp",
+    details: "Xem chi tiết",
+    edit: "Chỉnh sửa",
+    scheduleMaterials: "Lịch học & bài giảng",
+    delete: "Xóa lớp",
+    deleteSelected: (count: number) => `Xóa ${count} lớp đã chọn`,
+    deletingSelected: "Đang xóa...",
+    selectedCount: (count: number) => `${count} lớp đã chọn`,
+    deleteSelectedConfirm: (count: number) => `Bạn có chắc chắn muốn xóa ${count} lớp đã chọn không?`,
+    deleteSelectedSuccess: (count: number) => `Đã xóa ${count} lớp.`,
+    deleteSelectedError: (deleted: number, failedCodes: string) =>
+      deleted > 0
+        ? `Đã xóa ${deleted} lớp. Không thể xóa các lớp: ${failedCodes}.`
+        : `Không thể xóa các lớp: ${failedCodes}.`,
+    templateError: "Không thể tải file mẫu. Vui lòng thử lại.",
+    noExport: "Không có lớp nào để xuất.",
+    importError: "Không thể nhập file Excel. Hãy dùng file mẫu của hệ thống.",
+    deleteConfirm: "Bạn có chắc chắn muốn xóa lớp học này không?",
+    deleteError: "Không thể xóa lớp học. Vui lòng thử lại.",
+    required: "Vui lòng điền đầy đủ thông tin bắt buộc (Mã môn học, Tên môn học, Số giờ học)!",
+    updated: "Đã cập nhật lớp học.",
+    missingClassId: "Đã tạo lớp học nhưng máy chủ không trả mã lớp để tải bài giảng lên. Bạn có thể tải file trong mục Lịch học & bài giảng.",
+    uploadFailure: "Đã tạo lớp học, nhưng chưa tải được bài giảng cho: ",
+    uploadLater: ". Bạn có thể tải lại trong mục Lịch học & bài giảng.",
+    importSuccess: "Đã thêm lớp học và tải bài giảng lên.",
+    sessionsFailure: "Đã tạo lớp học nhưng không thể tải danh sách buổi học để gắn bài giảng. Hãy tải file trong mục Lịch học & bài giảng.",
+    created: "Đã thêm lớp học.",
+    sessionListError: "Không thể tải danh sách buổi học.",
+    slidesUploaded: "Đã tải bài giảng lên.",
+    slideUploadError: "Không thể tải bài giảng lên.",
+    sessionLabel: "Buổi",
+    weekday: "Chủ nhật",
+    noSchedule: "Chưa có lịch",
+  },
+  en: {
+    title: "My Classes",
+    subtitle: "Manage your classes",
+    export: "Export list",
+    addClass: "Add class",
+    addManual: "Add class manually",
+    addExcel: "Import classes from Excel / CSV",
+    addImage: "Add classes from a timetable image",
+    template: "Download Excel template",
+    search: "Search class, class code, or course code...",
+    searchLabel: "Search classes",
+    class: "Class",
+    allClasses: "All classes",
+    filterAll: "All",
+    selectAll: "Select all classes",
+    classCode: "Class code",
+    className: "Course name",
+    schedule: "Schedule",
+    size: "Students",
+    hours: "Session progress",
+    actions: "Actions",
+    loading: "Loading classes...",
+    loadError: "The server could not return the class list.",
+    classConnectionError: "Could not connect to the class list API.",
+    classAccessError: "This account does not have access to the class list.",
+    classSessionError: "Your sign-in session is no longer valid.",
+    retry: "Try again",
+    signInAgain: "Sign in again",
+    empty: "No classes yet.",
+    hoursUnit: "hours",
+    selectClass: "Select class",
+    details: "View details",
+    edit: "Edit",
+    scheduleMaterials: "Schedule & lecture materials",
+    delete: "Delete class",
+    deleteSelected: (count: number) => `Delete ${count} selected classes`,
+    deletingSelected: "Deleting...",
+    selectedCount: (count: number) => `${count} classes selected`,
+    deleteSelectedConfirm: (count: number) => `Are you sure you want to delete ${count} selected classes?`,
+    deleteSelectedSuccess: (count: number) => `Deleted ${count} classes.`,
+    deleteSelectedError: (deleted: number, failedCodes: string) =>
+      deleted > 0
+        ? `Deleted ${deleted} classes. Could not delete: ${failedCodes}.`
+        : `Could not delete: ${failedCodes}.`,
+    templateError: "Could not download the template. Please try again.",
+    noExport: "There are no classes to export.",
+    importError: "Could not import the Excel file. Please use the provided template.",
+    deleteConfirm: "Are you sure you want to delete this class?",
+    deleteError: "Could not delete the class. Please try again.",
+    required: "Fill in all required fields (course code, course name, and class hours).",
+    updated: "Class updated.",
+    missingClassId: "The class was created, but the server did not return its ID for uploading materials. You can upload files under Schedule & lecture materials.",
+    uploadFailure: "Class created, but materials could not be uploaded for: ",
+    uploadLater: ". You can retry under Schedule & lecture materials.",
+    importSuccess: "Class and lecture materials added.",
+    sessionsFailure: "Class created, but sessions could not be loaded for attaching materials. Upload them later under Schedule & lecture materials.",
+    created: "Class added.",
+    sessionListError: "Could not load class sessions.",
+    slidesUploaded: "Lecture materials uploaded.",
+    slideUploadError: "Could not upload lecture materials.",
+    sessionLabel: "Session",
+    weekday: "Sunday",
+    noSchedule: "No schedule",
+  },
+} as const;
+
+const WEEKDAYS_EN: Record<string, string> = {
+  "Thứ 2": "Monday",
+  "Thứ 3": "Tuesday",
+  "Thứ 4": "Wednesday",
+  "Thứ 5": "Thursday",
+  "Thứ 6": "Friday",
+  "Thứ 7": "Saturday",
+  "Chủ nhật": "Sunday",
+};
+
+const NO_SCHEDULE_FILTER = "__no_schedule__";
+
+const completionPercentage = (cls: ClassItem) =>
+  ((cls.totalOccurrences ?? 0) > 0
+    ? ((cls.elapsedOccurrences ?? 0) / (cls.totalOccurrences ?? 1)) * 100
+    : 0
+  ).toFixed(2);
+
+const displayClassCode = (cls: ClassItem) => cls.courseCode?.trim() || cls.name;
+
+type ClassListError = {
+  message: "loadError" | "classConnectionError" | "classAccessError" | "classSessionError";
+  status?: number;
+};
+
+function getClassListError(error: unknown): ClassListError {
+  if (!axios.isAxiosError(error)) return { message: "loadError" };
+
+  const status = error.response?.status;
+  if (status === 401 || status === 422) return { message: "classSessionError", status };
+  if (status === 403) return { message: "classAccessError", status };
+  if (!status) return { message: "classConnectionError" };
+  return { message: "loadError", status };
+}
+
 export default function ClassManagement() {
-  const navigate = useNavigate();
+  const router = useRouter();
+  const language = useAppLanguage();
+  const t = COPY[language];
+  const formatScheduleLabel = (value: string) =>
+    language === "en"
+      ? value.replace(/Thứ [2-7]|Chủ nhật/g, (day) => WEEKDAYS_EN[day] ?? day)
+      : value;
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<ClassListError | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
-  const [classFilter, setClassFilter] = useState("all");
+  const [classCodeFilter, setClassCodeFilter] = useState("all");
+  const [courseNameFilter, setCourseNameFilter] = useState("all");
+  const [scheduleFilter, setScheduleFilter] = useState("all");
+  const [studentCountFilter, setStudentCountFilter] = useState("all");
+  const [progressFilter, setProgressFilter] = useState("all");
   const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
+  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
   const [openActionsClassId, setOpenActionsClassId] = useState<string | null>(
     null,
   );
@@ -44,24 +226,20 @@ export default function ClassManagement() {
     right: number;
   } | null>(null);
 
-  // Tải danh sách lớp học từ backend (database)
   useEffect(() => {
-    let active = true;
-    api
-      .get("/auth/lecturer/classes")
-      .then(({ data }) => {
-        if (active) setClasses(data.classes ?? []);
+    const controller = new AbortController();
+    listLecturerClasses(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setClasses(data);
       })
-      .catch(() => {
-        if (active) setLoadError(true);
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setLoadError(getClassListError(error));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [loadAttempt]);
 
   useEffect(() => {
     if (!openActionsClassId) return undefined;
@@ -90,20 +268,44 @@ export default function ClassManagement() {
     const query = searchQuery.trim().toLowerCase();
     const matchesSearch =
       !query ||
-      [cls.name, cls.classCode, cls.courseCode, cls.description].some((value) =>
+      [cls.name, cls.courseName, displayClassCode(cls), cls.description].some((value) =>
         value?.toLowerCase().includes(query),
       );
+    const courseName = cls.courseName || cls.name;
+    const schedule = cls.classTime?.trim() || NO_SCHEDULE_FILTER;
+    const studentCount = cls.studentCount ?? 0;
+    const progress = completionPercentage(cls);
     return (
-      matchesSearch && (classFilter === "all" || cls.classCode === classFilter)
+      matchesSearch &&
+      (classCodeFilter === "all" || displayClassCode(cls) === classCodeFilter) &&
+      (courseNameFilter === "all" || courseName === courseNameFilter) &&
+      (scheduleFilter === "all" || schedule === scheduleFilter) &&
+      (studentCountFilter === "all" || String(studentCount) === studentCountFilter) &&
+      (progressFilter === "all" || progress === progressFilter)
     );
   });
+  const classCodeOptions = Array.from(new Set(classes.map(displayClassCode)))
+    .sort((left, right) => left.localeCompare(right));
+  const courseNameOptions = Array.from(
+    new Set(classes.map((cls) => cls.courseName || cls.name)),
+  ).sort((left, right) => left.localeCompare(right));
+  const scheduleOptions = Array.from(
+    new Set(classes.map((cls) => cls.classTime?.trim() || NO_SCHEDULE_FILTER)),
+  ).sort((left, right) => left.localeCompare(right));
+  const studentCountOptions = Array.from(
+    new Set(classes.map((cls) => cls.studentCount ?? 0)),
+  ).sort((left, right) => left - right);
+  const progressOptions = Array.from(
+    new Set(classes.map((cls) => completionPercentage(cls))),
+  ).sort((left, right) => Number(left) - Number(right));
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
-  const importInputRef = useRef<HTMLInputElement>(null);
+  const [createSource, setCreateSource] = useState<AddSource | null>(null);
 
   // State cho Modal CRUD (Thêm / Chỉnh sửa)
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<ClassItem | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [detailClassId, setDetailClassId] = useState<string | null>(null);
+  const detailClass = classes.find((cls) => cls.id === detailClassId);
 
   // State cho modal buổi học & upload bài giảng
   const [sessionsModal, setSessionsModal] = useState<{
@@ -126,18 +328,7 @@ export default function ClassManagement() {
   };
 
   const handleDownloadTemplate = () => {
-    // Tải file mẫu Excel do backend sinh ra (đúng định dạng import)
-    api
-      .get("/auth/lecturer/classes/template", { responseType: "blob" })
-      .then(({ data }) => {
-        const url = URL.createObjectURL(data as Blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "mau_import_lop.xlsx";
-        link.click();
-        URL.revokeObjectURL(url);
-      })
-      .catch(() => alert("Không thể tải file mẫu. Vui lòng thử lại."));
+    downloadTemplate();
     setIsAddMenuOpen(false);
   };
 
@@ -146,81 +337,37 @@ export default function ClassManagement() {
       ? classes.filter((cls) => selectedClassIds.includes(cls.id))
       : filteredClasses;
     if (!rowsToExport.length) {
-      alert("Khong co lop nao de xuat.");
+      alert(t.noExport);
       return;
     }
     const rows = rowsToExport.map((cls) => ({
-      "Ma lop": cls.classCode,
-      "Ten mon hoc": cls.name,
-      "Si so": cls.studentCount ?? 0,
-      "So gio da hoc": cls.hoursLearned ?? "",
-      "Tong so gio": cls.hours ?? "",
-      "Ma mon hoc": cls.courseCode,
-      "Thoi gian bat dau": cls.startTime ?? "",
-      "Thoi gian ket thuc": cls.endTime ?? "",
-      "Thu trong tuan": cls.weekday ?? "",
+      [t.classCode]: displayClassCode(cls),
+      [t.className]: cls.courseName,
+      [t.size]: cls.studentCount ?? 0,
+      [t.schedule]: cls.classTime ?? "",
+      [t.hours]: `${completionPercentage(cls)}%`,
+      [language === "vi" ? "Số giờ đã học" : "Hours completed"]: cls.hoursLearned ?? "",
+      [language === "vi" ? "Tổng số giờ" : "Total hours"]: cls.hours ?? "",
+      [language === "vi" ? "Thời gian bắt đầu" : "Start time"]: cls.startTime ?? "",
+      [language === "vi" ? "Thời gian kết thúc" : "End time"]: cls.endTime ?? "",
+      [language === "vi" ? "Thứ trong tuần" : "Weekday"]:
+        language === "en" ? WEEKDAYS_EN[cls.weekday ?? ""] ?? cls.weekday ?? "" : cls.weekday ?? "",
     }));
     const sheet = XLSX.utils.json_to_sheet(rows);
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, sheet, "Danh sach lop");
-    XLSX.writeFile(workbook, "danh_sach_lop.xlsx");
+    XLSX.utils.book_append_sheet(workbook, sheet, language === "vi" ? "Danh sach lop" : "Class list");
+    XLSX.writeFile(workbook, language === "vi" ? "danh_sach_lop.xlsx" : "class_list.xlsx");
   };
 
-  const handleImportExcel = async (
-    event: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const form = new FormData();
-    form.append("file", file);
-    try {
-      const { data } = await api.post(
-        "/auth/lecturer/classes/import-excel",
-        form,
-        {
-          headers: { "Content-Type": "multipart/form-data" },
-        },
-      );
-      const parts = [data.message ?? ""];
-      if (Array.isArray(data.errors) && data.errors.length > 0) {
-        parts.push(
-          "Dòng lỗi: " +
-            data.errors
-              .map(
-                (item: { row: number; errors: string[] }) =>
-                  `Dòng ${item.row}: ${item.errors.join(", ")}`,
-              )
-              .join("; "),
-        );
-      }
-      alert(parts.join("\n"));
-      // Tải lại danh sách lớp mới nhất từ DB
-      const refreshed = await api.get("/auth/lecturer/classes");
-      setClasses(refreshed.data.classes ?? []);
-      setLoadError(false);
-    } catch (error) {
-      const message =
-        error &&
-        typeof error === "object" &&
-        "response" in error &&
-        error.response &&
-        typeof error.response === "object" &&
-        "data" in error.response &&
-        error.response.data &&
-        typeof error.response.data === "object" &&
-        "message" in error.response.data
-          ? String((error.response.data as { message?: unknown }).message)
-          : "Không thể nhập file Excel. Hãy dùng file mẫu của hệ thống.";
-      alert(message);
-    } finally {
-      event.target.value = "";
-    }
+  const reloadClasses = () => {
+    setLoading(true);
+    setLoadError(null);
+    setLoadAttempt((attempt) => attempt + 1);
   };
 
-  // Xử lý mở Modal thêm mới
-  const handleOpenCreateModal = () => {
-    setEditingClass(null);
-    setIsModalOpen(true);
+  const signInAgain = () => {
+    authService.logout();
+    router.replace("/login");
   };
 
   // Xử lý mở Modal chỉnh sửa
@@ -231,191 +378,55 @@ export default function ClassManagement() {
 
   // Xử lý Xóa lớp học (gọi API)
   const handleDeleteClass = async (id: string) => {
-    if (!confirm("Bạn có chắc chắn muốn xóa lớp học này không?")) return;
+    if (isDeletingSelected) return;
+    if (!confirm(t.deleteConfirm)) return;
     try {
       await api.delete(`/auth/lecturer/classes/${id}`);
       setClasses((current) => current.filter((c) => c.id !== id));
-    } catch (error) {
-      const message =
-        error &&
-        typeof error === "object" &&
-        "response" in error &&
-        error.response &&
-        typeof error.response === "object" &&
-        "data" in error.response &&
-        error.response.data &&
-        typeof error.response.data === "object" &&
-        "message" in error.response.data
-          ? String((error.response.data as { message?: unknown }).message)
-          : "Không thể xóa lớp học. Vui lòng thử lại.";
-      alert(message);
+      setSelectedClassIds((selected) => selected.filter((selectedId) => selectedId !== id));
+    } catch {
+      alert(t.deleteError);
     }
   };
 
-  // Xử lý Lưu (Tạo mới hoặc Cập nhật) - gọi API
-  const handleSaveClass = async (
-    formData: ClassFormData,
-    dateRange: ClassScheduleDateRange,
-    weeklySchedules: WeeklyScheduleDraft[],
-  ) => {
-    if (!formData.name || !formData.courseCode || !formData.hours) {
+  const handleDeleteSelectedClasses = async () => {
+    const selectedClasses = classes.filter((cls) => selectedClassIds.includes(cls.id));
+    if (!selectedClasses.length || isDeletingSelected) return;
+    if (!confirm(t.deleteSelectedConfirm(selectedClasses.length))) return;
+
+    setIsDeletingSelected(true);
+    const results = await Promise.allSettled(
+      selectedClasses.map((cls) =>
+        Promise.resolve().then(() => api.delete(`/auth/lecturer/classes/${cls.id}`)),
+      ),
+    );
+    setIsDeletingSelected(false);
+
+    const deletedIds = results.flatMap((result, index) =>
+      result.status === "fulfilled" ? [selectedClasses[index].id] : [],
+    );
+    const failedClasses = results.flatMap((result, index) =>
+      result.status === "rejected" ? [selectedClasses[index]] : [],
+    );
+
+    setClasses((current) => current.filter((cls) => !deletedIds.includes(cls.id)));
+    setSelectedClassIds(failedClasses.map((cls) => cls.id));
+
+    if (failedClasses.length) {
       alert(
-        "Vui lòng điền đầy đủ thông tin bắt buộc (Mã môn học, Tên môn học, Số giờ học)!",
+        t.deleteSelectedError(
+          deletedIds.length,
+          failedClasses.map(displayClassCode).join(", "),
+        ),
       );
       return;
     }
-
-    const payload = {
-      name: formData.name,
-      courseCode: formData.courseCode,
-      hours: formData.hours,
-      description: formData.description,
-    };
-    setSaving(true);
-    try {
-      if (editingClass) {
-        await api.put(`/auth/lecturer/classes/${editingClass.id}`, {
-          name: payload.name,
-          description: payload.description,
-        });
-        setClasses((current) =>
-          current.map((c) =>
-            c.id === editingClass.id
-              ? { ...c, name: payload.name, description: payload.description }
-              : c,
-          ),
-        );
-        alert("Đã cập nhật lớp học.");
-      } else {
-        const { data } = await api.post("/auth/lecturer/classes", {
-          ...payload,
-          startDate: dateRange.startDate,
-          endDate: dateRange.endDate,
-          weeklySchedules: weeklySchedules.map(
-            ({ weekday, startTime, endTime }) => ({
-              weekday,
-              time: startTime,
-              startTime,
-              endTime,
-            }),
-          ),
-        });
-        // Tải lại danh sách lớp mới nhất từ DB (có lịch học mới)
-        const refreshed = await api.get("/auth/lecturer/classes");
-        setClasses(refreshed.data.classes ?? []);
-        setLoadError(false);
-        setIsModalOpen(false);
-
-        const selectedFiles = weeklySchedules
-          .map((schedule, index) => ({ schedule, index }))
-          .filter(({ schedule }) => schedule.lectureFile);
-        if (selectedFiles.length) {
-          if (!data.id) {
-            alert(
-              "Đã tạo lớp học nhưng máy chủ không trả mã lớp để tải bài giảng lên. Bạn có thể tải file trong mục Lịch học & bài giảng.",
-            );
-            return;
-          }
-          try {
-            const { data: sessionData } = await api.get(
-              `/auth/lecturer/classes/${data.id}/sessions`,
-            );
-            const sessions: ClassSessionItem[] = sessionData.sessions ?? [];
-            const uploadFailures: string[] = [];
-
-            for (const { schedule, index } of selectedFiles) {
-              const session = sessions.find(
-                (candidate) =>
-                  candidate.weekdayCode === schedule.weekday &&
-                  candidate.startTimeLabel === schedule.startTime,
-              );
-              if (!session) {
-                uploadFailures.push(`Buổi ${index + 1}`);
-                continue;
-              }
-              if (!schedule.lectureFile) {
-                continue;
-              }
-
-              const form = new FormData();
-              form.append("file", schedule.lectureFile);
-              try {
-                await api.post(
-                  `/auth/lecturer/classes/${data.id}/sessions/${session.id}/upload-slides`,
-                  form,
-                  { headers: { "Content-Type": "multipart/form-data" } },
-                );
-              } catch {
-                uploadFailures.push(`Buổi ${index + 1}`);
-              }
-            }
-
-            if (uploadFailures.length) {
-              alert(
-                `Đã tạo lớp học, nhưng chưa tải được bài giảng cho: ${uploadFailures.join(", ")}. Bạn có thể tải lại trong mục Lịch học & bài giảng.`,
-              );
-            } else {
-              alert(data.message || "Đã thêm lớp học và tải bài giảng lên.");
-            }
-          } catch {
-            alert(
-              "Đã tạo lớp học nhưng không thể tải danh sách buổi học để gắn bài giảng. Hãy tải file trong mục Lịch học & bài giảng.",
-            );
-          }
-          return;
-        }
-        alert(data.message || "Đã thêm lớp học.");
-      }
-      setIsModalOpen(false);
-    } catch (error) {
-      const responseData =
-        error &&
-        typeof error === "object" &&
-        "response" in error &&
-        error.response &&
-        typeof error.response === "object" &&
-        "data" in error.response &&
-        error.response.data &&
-        typeof error.response.data === "object"
-          ? (error.response.data as {
-              message?: unknown;
-              msg?: unknown;
-            })
-          : null;
-      const responseMessage = responseData?.message ?? responseData?.msg;
-      const status =
-        error &&
-        typeof error === "object" &&
-        "response" in error &&
-        error.response &&
-        typeof error.response === "object" &&
-        "status" in error.response
-          ? Number(error.response.status)
-          : null;
-      const message =
-        typeof responseMessage === "string"
-          ? responseMessage
-          : status === 401
-            ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại rồi tạo lớp."
-            : status === 403
-              ? "Tài khoản hiện tại không có quyền tạo lớp giảng viên. Vui lòng đăng nhập bằng tài khoản giảng viên."
-              : status === null
-                ? "Không kết nối được backend. Hãy kiểm tra server tại http://127.0.0.1:5000."
-                : "Không thể lưu lớp học. Vui lòng thử lại.";
-      alert(message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Xử lý xem chi tiết lớp học
-  const handleViewDetail = (classCode: string) => {
-    navigate(`/giangvien/classes/${classCode}`);
+    alert(t.deleteSelectedSuccess(deletedIds.length));
   };
 
   // ===== Lịch học & bài giảng theo buổi =====
   const openSessionsModal = async (cls: ClassItem) => {
-    setSessionsModal({ open: true, classId: cls.id, className: cls.name });
+    setSessionsModal({ open: true, classId: cls.id, className: `${displayClassCode(cls)} - ${cls.name}` });
     setClassSessions([]);
     setSessionsLoading(true);
     try {
@@ -424,7 +435,7 @@ export default function ClassManagement() {
       );
       setClassSessions(data.sessions ?? []);
     } catch {
-      alert("Không thể tải danh sách buổi học.");
+      alert(t.sessionListError);
     } finally {
       setSessionsLoading(false);
     }
@@ -452,28 +463,16 @@ export default function ClassManagement() {
       );
       const uploadMessage =
         data.slides > 0
-          ? `${data.message || "Đã tải bài giảng lên."} (${data.slides} trang)`
-          : data.message || "Đã tải bài giảng lên.";
+          ? `${t.slidesUploaded} (${data.slides} ${language === "vi" ? "trang" : "pages"})`
+          : t.slidesUploaded;
       alert(uploadMessage);
       setClassSessions((current) =>
         current.map((session) =>
           session.id === scheduleId ? { ...session, hasSlides: true } : session,
         ),
       );
-    } catch (error) {
-      const message =
-        error &&
-        typeof error === "object" &&
-        "response" in error &&
-        error.response &&
-        typeof error.response === "object" &&
-        "data" in error.response &&
-        error.response.data &&
-        typeof error.response.data === "object" &&
-        "message" in error.response.data
-          ? String((error.response.data as { message?: unknown }).message)
-          : "Không thể tải bài giảng lên.";
-      alert(message);
+    } catch {
+      alert(t.slideUploadError);
     } finally {
       setUploadingScheduleId(null);
       event.target.value = "";
@@ -485,8 +484,8 @@ export default function ClassManagement() {
       {/* Tiêu đề trang & Nút thêm lớp học (+) */}
       <div className={styles.pageHeader}>
         <div>
-          <h1 className={styles.pageTitle}>Lớp học</h1>
-          <p className={styles.subTitle}>Quản lý các lớp học của bạn</p>
+          <h1 className={styles.pageTitle}>{t.title}</h1>
+          <p className={styles.subTitle}>{t.subtitle}</p>
         </div>
         <div className={styles.pageHeaderActions}>
           <button
@@ -494,13 +493,13 @@ export default function ClassManagement() {
             className={styles.exportButton}
             onClick={handleExportClasses}
           >
-            <Download size={17} /> Xuất danh sách
+            <Download size={17} /> {t.export}
           </button>
           <div className={styles.addMenuWrap}>
             <button
               type="button"
               className={styles.addIconButton}
-              aria-label="Th?m l?p"
+              aria-label={t.addClass}
               aria-haspopup="menu"
               aria-expanded={isAddMenuOpen}
               onClick={() => setIsAddMenuOpen((open) => !open)}
@@ -514,38 +513,40 @@ export default function ClassManagement() {
                   role="menuitem"
                   onClick={() => {
                     setIsAddMenuOpen(false);
-                    handleOpenCreateModal();
+                    setCreateSource("manual");
                   }}
                 >
-                  <Plus size={16} /> Th&#234;m l&#7899;p th&#7911; c&#244;ng
+                  <Plus size={16} /> {t.addManual}
                 </button>
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
                     setIsAddMenuOpen(false);
-                    importInputRef.current?.click();
+                    setCreateSource("file");
                   }}
                 >
-                  <FileSpreadsheet size={16} /> Th&#234;m l&#7899;p b&#7857;ng
-                  Excel
+                  <FileSpreadsheet size={16} /> {t.addExcel}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAddMenuOpen(false);
+                    setCreateSource("image");
+                  }}
+                >
+                  <ImageIcon size={16} /> {t.addImage}
                 </button>
                 <button
                   type="button"
                   role="menuitem"
                   onClick={handleDownloadTemplate}
                 >
-                  <Download size={16} /> T&#7843;i file Excel m&#7851;u
+                  <Download size={16} /> {t.template}
                 </button>
               </div>
             )}
-            <input
-              ref={importInputRef}
-              type="file"
-              accept=".xlsx,.xls"
-              className={styles.hiddenFileInput}
-              onChange={handleImportExcel}
-            />
           </div>
         </div>
       </div>
@@ -557,25 +558,67 @@ export default function ClassManagement() {
             type="search"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="T&#236;m ki&#7871;m t&#234;n l&#7899;p, m&#227; l&#7899;p, m&#227; m&#244;n..."
-            aria-label="T&#236;m ki&#7871;m l&#7899;p"
+            placeholder={t.search}
+            aria-label={t.searchLabel}
           />
         </label>
-        <label className={styles.classFilter}>
-          <span>L&#7899;p</span>
-          <select
-            value={classFilter}
-            onChange={(event) => setClassFilter(event.target.value)}
-          >
-            <option value="all">T&#7845;t c&#7843; l&#7899;p</option>
-            {classes.map((cls) => (
-              <option key={cls.id} value={cls.classCode}>
-                {cls.name} ({cls.classCode})
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className={styles.classFilters}>
+          <label className={styles.classFilter}>
+            <span>{t.classCode}</span>
+            <select value={classCodeFilter} onChange={(event) => setClassCodeFilter(event.target.value)}>
+              <option value="all">{t.filterAll}</option>
+              {classCodeOptions.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          <label className={styles.classFilter}>
+            <span>{t.className}</span>
+            <select value={courseNameFilter} onChange={(event) => setCourseNameFilter(event.target.value)}>
+              <option value="all">{t.filterAll}</option>
+              {courseNameOptions.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          <label className={styles.classFilter}>
+            <span>{t.schedule}</span>
+            <select value={scheduleFilter} onChange={(event) => setScheduleFilter(event.target.value)}>
+              <option value="all">{t.filterAll}</option>
+              {scheduleOptions.map((value) => (
+                <option key={value} value={value}>
+                  {value === NO_SCHEDULE_FILTER ? t.noSchedule : formatScheduleLabel(value)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={styles.classFilter}>
+            <span>{t.size}</span>
+            <select value={studentCountFilter} onChange={(event) => setStudentCountFilter(event.target.value)}>
+              <option value="all">{t.filterAll}</option>
+              {studentCountOptions.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          <label className={styles.classFilter}>
+            <span>{t.hours}</span>
+            <select value={progressFilter} onChange={(event) => setProgressFilter(event.target.value)}>
+              <option value="all">{t.filterAll}</option>
+              {progressOptions.map((value) => <option key={value} value={value}>{value}%</option>)}
+            </select>
+          </label>
+        </div>
       </div>
+
+      {selectedClassIds.length > 0 && (
+        <div className={styles.bulkActions}>
+          <span>{t.selectedCount(selectedClassIds.length)}</span>
+          <button
+            type="button"
+            className={styles.bulkDeleteButton}
+            disabled={isDeletingSelected}
+            onClick={() => void handleDeleteSelectedClasses()}
+          >
+            <Trash2 size={16} />
+            {isDeletingSelected ? t.deletingSelected : t.deleteSelected(selectedClassIds.length)}
+          </button>
+        </div>
+      )}
 
       <div className={styles.tableWrap}>
         <table className={styles.classTable}>
@@ -584,13 +627,14 @@ export default function ClassManagement() {
               <th className={styles.checkboxCell}>
                 <input
                   type="checkbox"
-                  aria-label="Chọn tất cả lớp"
+                  aria-label={t.selectAll}
                   checked={
                     filteredClasses.length > 0 &&
                     filteredClasses.every((cls) =>
                       selectedClassIds.includes(cls.id),
                     )
                   }
+                  disabled={isDeletingSelected}
                   onChange={() => {
                     const visibleIds = filteredClasses.map((cls) => cls.id);
                     const allVisibleSelected =
@@ -604,55 +648,82 @@ export default function ClassManagement() {
                   }}
                 />
               </th>
-              <th>Mã lớp</th>
-              <th>Tên lớp</th>
-              <th>Thời gian</th>
-              <th>Sĩ số</th>
-              <th>Số giờ học (đã học / tổng số)</th>
-              <th className={styles.actionsCell}>Thao tác</th>
+              <th>{t.classCode}</th>
+              <th>{t.className}</th>
+              <th>{t.schedule}</th>
+              <th>{t.size}</th>
+              <th>{t.hours}</th>
+              <th className={styles.actionsCell}>{t.actions}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
                 <td className={styles.tableEmpty} colSpan={7}>
-                  <span>Đang tải danh sách lớp...</span>
+                  <span>{t.loading}</span>
                 </td>
               </tr>
             ) : loadError ? (
               <tr>
                 <td className={styles.tableEmpty} colSpan={7}>
-                  <span>Không thể tải danh sách lớp. Vui lòng thử lại.</span>
+                  <div className={styles.tableLoadError} role="alert">
+                    <span>{t[loadError.message]}{loadError.status && ` (HTTP ${loadError.status})`}</span>
+                    {loadError.message === "classSessionError" ? (
+                      <button type="button" onClick={signInAgain}>{t.signInAgain}</button>
+                    ) : (
+                      <button type="button" onClick={reloadClasses}>{t.retry}</button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ) : filteredClasses.length === 0 ? (
               <tr>
                 <td className={styles.tableEmpty} colSpan={7}>
                   <BookOpen size={24} aria-hidden="true" />
-                  <span>Chưa có lớp học nào.</span>
+                  <span>{t.empty}</span>
                 </td>
               </tr>
             ) : (
               filteredClasses.map((cls) => (
                 <tr
                   key={cls.id}
-                  className={
-                    selectedClassIds.includes(cls.id) ? styles.selectedRow : ""
-                  }
+                  className={`${styles.classRow} ${selectedClassIds.includes(cls.id) ? styles.selectedRow : ""}`}
+                  onClick={(event) => {
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest("button, input, [data-class-actions-cell], [data-class-selection]")
+                    ) return;
+                    setOpenActionsClassId(null);
+                    setDetailClassId(cls.id);
+                  }}
                 >
-                  <td className={styles.checkboxCell}>
+                  <td className={styles.checkboxCell} data-class-selection>
                     <input
                       type="checkbox"
-                      aria-label={`Chọn lớp ${cls.classCode}`}
+                      aria-label={`Chọn lớp ${displayClassCode(cls)}`}
                       checked={selectedClassIds.includes(cls.id)}
+                      disabled={isDeletingSelected}
                       onChange={() => toggleClassSelection(cls.id)}
                     />
                   </td>
                   <td className={styles.classCodeCell}>
-                    <span className={styles.classCodeBadge}>{cls.classCode}</span>
+                    <button
+                      type="button"
+                      className={styles.classCodeBadge}
+                      aria-label={`${t.details}: ${displayClassCode(cls)}`}
+                      onClick={() => {
+                        setOpenActionsClassId(null);
+                        setDetailClassId(cls.id);
+                      }}
+                    >
+                      {displayClassCode(cls)}
+                    </button>
                   </td>
                   <td className={styles.classNameColumn}>
-                    <div className={styles.classNameCell}>{cls.name}</div>
+                    <div className={styles.classNameCell}>{cls.courseName || cls.name}</div>
+                    {cls.courseName && cls.name !== cls.courseName && (
+                      <div className={styles.classDescriptionCell}>{cls.name}</div>
+                    )}
                     {cls.description && (
                       <div className={styles.classDescriptionCell}>
                         {cls.description}
@@ -661,12 +732,11 @@ export default function ClassManagement() {
                   </td>
                   <td className={styles.scheduleCardCell}>
                     <div className={styles.scheduleCell}>
-                      <span>{cls.weekday || "?"}</span>
-                      <span>
-                        {cls.startTime && cls.endTime
-                          ? `${cls.startTime} - ${cls.endTime}`
-                          : cls.classTime || "?"}
-                      </span>
+                      {(cls.classTime?.split(" | ") ?? ["?"]).map((slot) => (
+                        <span key={slot}>
+                          {formatScheduleLabel(slot)}
+                        </span>
+                      ))}
                     </div>
                   </td>
                   <td className={styles.studentCountCell}>
@@ -675,17 +745,14 @@ export default function ClassManagement() {
                   <td className={styles.hoursCardCell}>
                     <div className={styles.hoursProgressText}>
                       <span>
-                        {cls.hoursLearned ?? "?"} / {cls.hours ?? "?"} giờ
+                        {cls.elapsedOccurrences ?? 0} / {cls.totalOccurrences ?? 0}
                       </span>
                       <span className={styles.hoursPercent}>
-                        {cls.hours && cls.hours > 0
-                          ? Math.round(((cls.hoursLearned ?? 0) / cls.hours) * 100)
-                          : 0}
-                        %
+                        {completionPercentage(cls)}%
                       </span>
                     </div>
                   </td>
-                  <td className={styles.actionsCell}>
+                  <td className={styles.actionsCell} data-class-actions-cell>
                     <div
                       className={styles.tableActionMenu}
                       data-class-actions={cls.id}
@@ -710,8 +777,8 @@ export default function ClassManagement() {
                           });
                           setOpenActionsClassId(cls.id);
                         }}
-                        title="Thao tác"
-                        aria-label={`Thao tác lớp ${cls.classCode}`}
+                        title={t.actions}
+                        aria-label={`${t.actions} ${t.class.toLowerCase()} ${displayClassCode(cls)}`}
                         aria-haspopup="menu"
                         aria-expanded={openActionsClassId === cls.id}
                       >
@@ -735,10 +802,10 @@ export default function ClassManagement() {
                             role="menuitem"
                             onClick={() => {
                               setOpenActionsClassId(null);
-                              handleViewDetail(cls.classCode);
+                              setDetailClassId(cls.id);
                             }}
                           >
-                            <Eye size={16} /> Xem chi tiết
+                            <Eye size={16} /> {t.details}
                           </button>
                           <button
                             type="button"
@@ -748,7 +815,7 @@ export default function ClassManagement() {
                               handleOpenEditModal(cls);
                             }}
                           >
-                            <Edit size={16} /> Chỉnh sửa
+                            <Edit size={16} /> {t.edit}
                           </button>
                           <button
                             type="button"
@@ -758,7 +825,7 @@ export default function ClassManagement() {
                               void openSessionsModal(cls);
                             }}
                           >
-                            <Upload size={16} /> Lịch học &amp; bài giảng
+                            <Upload size={16} /> {t.scheduleMaterials}
                           </button>
                           <button
                             type="button"
@@ -769,7 +836,7 @@ export default function ClassManagement() {
                               void handleDeleteClass(cls.id);
                             }}
                           >
-                            <Trash2 size={16} /> Xóa lớp
+                            <Trash2 size={16} /> {t.delete}
                           </button>
                         </div>
                       )}
@@ -782,12 +849,24 @@ export default function ClassManagement() {
         </table>
       </div>
 
-      {isModalOpen && (
-        <AddClass
-          editingClass={editingClass}
-          saving={saving}
+      {detailClass && (
+        <ClassDetailModal key={detailClass.id} classId={detailClass.id} studentCount={detailClass.studentCount}
+          onClose={() => setDetailClassId(null)} onSaved={reloadClasses} />
+      )}
+
+      {isModalOpen && editingClass && (
+        <EditClassModal
+          classItem={editingClass}
           onClose={() => setIsModalOpen(false)}
-          onSubmit={handleSaveClass}
+          onSaved={reloadClasses}
+        />
+      )}
+
+      {createSource && (
+        <AddClassModal
+          initialSource={createSource}
+          onClose={() => setCreateSource(null)}
+          onCreated={reloadClasses}
         />
       )}
 

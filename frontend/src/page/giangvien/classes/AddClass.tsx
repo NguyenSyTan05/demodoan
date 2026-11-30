@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Clock3, Plus, Trash2, Upload, X } from "lucide-react";
+import { useAppLanguage } from "@/lib/language";
 import type {
   ClassFormData,
   ClassItem,
@@ -36,7 +37,93 @@ const EMPTY_SCHEDULE: WeeklyScheduleDraft = {
   lectureFile: null,
 };
 
+const COPY = {
+  vi: {
+    pickerTitle: "Nhập HHMM hoặc HH:MM theo định dạng 24 giờ, ví dụ 1300 hoặc 13:00",
+    hour: "Giờ",
+    minute: "Phút",
+    openPicker: "Mở bộ chọn",
+    choose: "Chọn",
+    dateOrder: "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.",
+    scheduleCount: "Vui lòng thêm từ 1 đến 21 buổi học mỗi tuần.",
+    timeOrder: "Giờ kết thúc phải sau giờ bắt đầu.",
+    duplicateSlot: "Không thể tạo nhiều buổi trùng thứ và giờ bắt đầu.",
+    editTitle: "Chỉnh sửa lớp học",
+    createTitle: "Thêm lớp học mới",
+    close: "Đóng",
+    courseCode: "Mã môn học",
+    courseName: "Tên môn học",
+    hours: "Số giờ học",
+    startDate: "Ngày bắt đầu",
+    endDate: "Ngày kết thúc",
+    weeklySchedule: "Lịch học hàng tuần",
+    repeatHint: "Các buổi sẽ lặp theo thứ và giờ đã chọn trong khoảng ngày trên.",
+    addSession: "Thêm buổi",
+    session: "Buổi",
+    weekday: "Thứ",
+    chooseWeekday: "— Chọn thứ —",
+    startTime: "Giờ bắt đầu",
+    endTime: "Giờ kết thúc",
+    lectureOptional: "Bài giảng (không bắt buộc)",
+    chooseFile: "Chọn file bài giảng",
+    removeSession: "Xóa buổi",
+    supportedFiles: "Hỗ trợ PDF, PowerPoint và Word. File sẽ được gắn với buổi học tương ứng sau khi tạo lớp.",
+    description: "Mô tả / Ghi chú (không bắt buộc)",
+    descriptionPlaceholder: "Nhập mô tả môn học hoặc thông tin giảng dạy...",
+    cancel: "Hủy",
+    saving: "Đang lưu...",
+    save: "Lưu thay đổi",
+    create: "Tạo lớp học",
+  },
+  en: {
+    pickerTitle: "Enter HHMM or HH:MM using 24-hour time, for example 1300 or 13:00",
+    hour: "Hour",
+    minute: "Minute",
+    openPicker: "Open time picker",
+    choose: "Choose",
+    dateOrder: "The end date must be on or after the start date.",
+    scheduleCount: "Add between 1 and 21 class sessions per week.",
+    timeOrder: "The end time must be after the start time.",
+    duplicateSlot: "Sessions cannot have the same weekday and start time.",
+    editTitle: "Edit class",
+    createTitle: "Add a new class",
+    close: "Close",
+    courseCode: "Course code",
+    courseName: "Course name",
+    hours: "Class hours",
+    startDate: "Start date",
+    endDate: "End date",
+    weeklySchedule: "Weekly schedule",
+    repeatHint: "Sessions repeat on the selected weekdays and times within this date range.",
+    addSession: "Add session",
+    session: "Session",
+    weekday: "Weekday",
+    chooseWeekday: "— Choose a day —",
+    startTime: "Start time",
+    endTime: "End time",
+    lectureOptional: "Lecture material (optional)",
+    chooseFile: "Choose lecture file",
+    removeSession: "Remove session",
+    supportedFiles: "PDF, PowerPoint, and Word are supported. Files will be attached to their sessions after the class is created.",
+    description: "Description / Notes (optional)",
+    descriptionPlaceholder: "Enter course details or teaching notes...",
+    cancel: "Cancel",
+    saving: "Saving...",
+    save: "Save changes",
+    create: "Create class",
+  },
+} as const;
+
 const LECTURE_FILE_TYPES = ".pdf,.ppt,.pptx,.doc,.docx,.odt,.odp";
+const WEEKDAY_EN: Record<string, string> = {
+  MO: "Monday",
+  TU: "Tuesday",
+  WE: "Wednesday",
+  TH: "Thursday",
+  FR: "Friday",
+  SA: "Saturday",
+  SU: "Sunday",
+};
 
 const normalizeTimeInput = (value: string, allowShortDigits = false) => {
   const trimmed = value.trim();
@@ -78,6 +165,8 @@ type TimeFieldProps = {
 };
 
 function TimeField({ id, label, value, min, onChange }: TimeFieldProps) {
+  const language = useAppLanguage();
+  const t = COPY[language];
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const pickerWrapRef = useRef<HTMLDivElement>(null);
   const isCurrentValueValid = isValidTime(value);
@@ -126,7 +215,7 @@ function TimeField({ id, label, value, min, onChange }: TimeFieldProps) {
           autoComplete="off"
           placeholder="HH:MM"
           maxLength={5}
-          title="Nhập HHMM hoặc HH:MM theo định dạng 24 giờ, ví dụ 1300 hoặc 13:00"
+          title={t.pickerTitle}
           value={value}
           onChange={(event) => onChange(normalizeTimeInput(event.target.value))}
           onBlur={(event) =>
@@ -137,7 +226,7 @@ function TimeField({ id, label, value, min, onChange }: TimeFieldProps) {
         <button
           type="button"
           className={styles.timePickerButton}
-          aria-label={`Mở bộ chọn ${label.toLowerCase()}`}
+          aria-label={`${t.openPicker} ${label.toLowerCase()}`}
           aria-expanded={isPickerOpen}
           aria-controls={`${id}-picker`}
           onClick={() => setIsPickerOpen((open) => !open)}
@@ -149,10 +238,10 @@ function TimeField({ id, label, value, min, onChange }: TimeFieldProps) {
             id={`${id}-picker`}
             className={styles.timePickerPopover}
             role="group"
-            aria-label={`Chọn ${label.toLowerCase()}`}
+            aria-label={`${t.choose} ${label.toLowerCase()}`}
           >
             <div className={styles.timePickerColumn}>
-              <span className={styles.timePickerColumnHeading}>Giờ</span>
+              <span className={styles.timePickerColumnHeading}>{t.hour}</span>
               <div className={styles.timePickerOptions}>
                 {availableHours.map((hour) => (
                   <button
@@ -175,7 +264,7 @@ function TimeField({ id, label, value, min, onChange }: TimeFieldProps) {
               </div>
             </div>
             <div className={styles.timePickerColumn}>
-              <span className={styles.timePickerColumnHeading}>Phút</span>
+              <span className={styles.timePickerColumnHeading}>{t.minute}</span>
               <div className={styles.timePickerOptions}>
                 {availableMinutes.map((minute) => (
                   <button
@@ -210,6 +299,8 @@ export default function AddClass({
   onClose,
   onSubmit,
 }: AddClassProps) {
+  const language = useAppLanguage();
+  const t = COPY[language];
   const [formData, setFormData] = useState<ClassFormData>(
     editingClass
       ? {
@@ -227,6 +318,7 @@ export default function AddClass({
     startDate: "",
     endDate: "",
   });
+  const [formError, setFormError] = useState("");
 
   const updateSchedule = (
     index: number,
@@ -241,18 +333,19 @@ export default function AddClass({
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setFormError("");
     if (!editingClass) {
       if (
         !dateRange.startDate ||
         !dateRange.endDate ||
         dateRange.endDate < dateRange.startDate
       ) {
-        alert("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.");
+        setFormError(t.dateOrder);
         return;
       }
 
       if (weeklySchedules.length === 0 || weeklySchedules.length > 21) {
-        alert("Vui lòng thêm từ 1 đến 21 buổi học mỗi tuần.");
+        setFormError(t.scheduleCount);
         return;
       }
 
@@ -269,7 +362,7 @@ export default function AddClass({
           startTime >= endTime,
       );
       if (hasInvalidSchedule) {
-        alert("Giờ kết thúc phải sau giờ bắt đầu.");
+        setFormError(t.timeOrder);
         return;
       }
 
@@ -279,7 +372,7 @@ export default function AddClass({
         ),
       );
       if (uniqueSlots.size !== weeklySchedules.length) {
-        alert("Không thể tạo nhiều buổi trùng thứ và giờ bắt đầu.");
+        setFormError(t.duplicateSlot);
         return;
       }
       onSubmit(formData, dateRange, normalizedSchedules);
@@ -293,19 +386,24 @@ export default function AddClass({
     <div className={styles.modalOverlay}>
       <div className={`${styles.modalContent} ${styles.addClassModal}`}>
         <div className={styles.modalHeader}>
-          <h2>{editingClass ? "Chỉnh sửa lớp học" : "Thêm lớp học mới"}</h2>
+          <h2>{editingClass ? t.editTitle : t.createTitle}</h2>
           <button
             type="button"
             className={styles.closeModalBtn}
             onClick={onClose}
-            aria-label="Đóng"
+            aria-label={t.close}
           >
             <X size={18} />
           </button>
         </div>
         <form onSubmit={handleSubmit} className={styles.modalForm}>
+          {formError && (
+            <p className={styles.formError} role="alert">
+              {formError}
+            </p>
+          )}
           <div className={styles.formGroup}>
-            <label htmlFor="class-course-code">Mã môn học *</label>
+            <label htmlFor="class-course-code">{t.courseCode} *</label>
             <input
               id="class-course-code"
               type="text"
@@ -319,7 +417,7 @@ export default function AddClass({
             />
           </div>
           <div className={styles.formGroup}>
-            <label htmlFor="class-name">Tên môn học *</label>
+            <label htmlFor="class-name">{editingClass ? (language === "vi" ? "Tên lớp" : "Class name") : t.courseName} *</label>
             <input
               id="class-name"
               type="text"
@@ -331,8 +429,8 @@ export default function AddClass({
               required
             />
           </div>
-          <div className={styles.formGroup}>
-            <label htmlFor="class-hours">Số giờ học *</label>
+          {!editingClass && <div className={styles.formGroup}>
+            <label htmlFor="class-hours">{t.hours} *</label>
             <input
               id="class-hours"
               type="number"
@@ -345,13 +443,13 @@ export default function AddClass({
               }
               required
             />
-          </div>
+          </div>}
 
           {!editingClass && (
             <div className={styles.weeklyScheduleSection}>
               <div className={styles.classDateRange}>
                 <div className={styles.formGroup}>
-                  <label htmlFor="class-start-date">Ngày bắt đầu *</label>
+                  <label htmlFor="class-start-date">{t.startDate} *</label>
                   <input
                     id="class-start-date"
                     type="date"
@@ -370,7 +468,7 @@ export default function AddClass({
                   />
                 </div>
                 <div className={styles.formGroup}>
-                  <label htmlFor="class-end-date">Ngày kết thúc *</label>
+                  <label htmlFor="class-end-date">{t.endDate} *</label>
                   <input
                     id="class-end-date"
                     type="date"
@@ -388,11 +486,8 @@ export default function AddClass({
               </div>
               <div className={styles.weeklyScheduleHeading}>
                 <div>
-                  <strong>Lịch học hàng tuần *</strong>
-                  <span>
-                    Các buổi sẽ lặp theo thứ và giờ đã chọn trong khoảng ngày
-                    trên.
-                  </span>
+                  <strong>{t.weeklySchedule} *</strong>
+                  <span>{t.repeatHint}</span>
                 </div>
                 <button
                   type="button"
@@ -405,14 +500,14 @@ export default function AddClass({
                   }
                   disabled={weeklySchedules.length >= 21}
                 >
-                  <Plus size={16} /> Thêm buổi
+                  <Plus size={16} /> {t.addSession}
                 </button>
               </div>
               {weeklySchedules.map((schedule, index) => (
                 <div className={styles.weeklyScheduleRow} key={index}>
                   <div className={styles.formGroup}>
                     <label htmlFor={`schedule-weekday-${index}`}>
-                      Buổi {index + 1} · Thứ *
+                      {t.session} {index + 1} · {t.weekday} *
                     </label>
                     <select
                       id={`schedule-weekday-${index}`}
@@ -422,17 +517,17 @@ export default function AddClass({
                       }
                       required
                     >
-                      <option value="">— Chọn thứ —</option>
+                      <option value="">{t.chooseWeekday}</option>
                       {WEEKDAY_OPTIONS.map((option) => (
                         <option key={option.code} value={option.code}>
-                          {option.label}
+                          {language === "vi" ? option.label : WEEKDAY_EN[option.code]}
                         </option>
                       ))}
                     </select>
                   </div>
                   <TimeField
                     id={`schedule-start-${index}`}
-                    label="Giờ bắt đầu *"
+                    label={`${t.startTime} *`}
                     value={schedule.startTime}
                     onChange={(startTime) => {
                       const endTime =
@@ -445,14 +540,14 @@ export default function AddClass({
                   />
                   <TimeField
                     id={`schedule-end-${index}`}
-                    label="Giờ kết thúc *"
+                    label={`${t.endTime} *`}
                     value={schedule.endTime}
                     min={nextAvailableTime(schedule.startTime) || undefined}
                     onChange={(endTime) => updateSchedule(index, { endTime })}
                   />
                   <div className={styles.scheduleLectureFile}>
                     <label htmlFor={`schedule-file-${index}`}>
-                      Bài giảng (không bắt buộc)
+                      {t.lectureOptional}
                     </label>
                     <div className={styles.scheduleFileControl}>
                       <label
@@ -462,7 +557,7 @@ export default function AddClass({
                         <Upload size={14} />
                         {schedule.lectureFile
                           ? schedule.lectureFile.name
-                          : "Chọn file bài giảng"}
+                          : t.chooseFile}
                         <input
                           id={`schedule-file-${index}`}
                           type="file"
@@ -478,7 +573,7 @@ export default function AddClass({
                         <button
                           type="button"
                           className={styles.removeScheduleBtn}
-                          aria-label={`Xóa buổi ${index + 1}`}
+                          aria-label={`${t.removeSession} ${index + 1}`}
                           onClick={() =>
                             setWeeklySchedules((current) =>
                               current.filter(
@@ -495,19 +590,18 @@ export default function AddClass({
                 </div>
               ))}
               <p className={styles.formHint}>
-                Hỗ trợ PDF, PowerPoint và Word. File sẽ được gắn với buổi học
-                tương ứng sau khi tạo lớp.
+                {t.supportedFiles}
               </p>
             </div>
           )}
 
           <div className={styles.formGroup}>
             <label htmlFor="class-description">
-              Mô tả / Ghi chú (không bắt buộc)
+              {t.description}
             </label>
             <textarea
               id="class-description"
-              placeholder="Nhập mô tả môn học hoặc thông tin giảng dạy..."
+              placeholder={t.descriptionPlaceholder}
               value={formData.description}
               onChange={(event) =>
                 setFormData({ ...formData, description: event.target.value })
@@ -522,7 +616,7 @@ export default function AddClass({
               onClick={onClose}
               disabled={saving}
             >
-              Hủy
+              {t.cancel}
             </button>
             <button
               type="submit"
@@ -531,10 +625,10 @@ export default function AddClass({
             >
               <Check size={16} />{" "}
               {saving
-                ? "Đang lưu..."
+                ? t.saving
                 : editingClass
-                  ? "Lưu thay đổi"
-                  : "Tạo lớp học"}
+                  ? t.save
+                  : t.create}
             </button>
           </div>
         </form>

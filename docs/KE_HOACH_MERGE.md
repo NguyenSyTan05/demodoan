@@ -90,7 +90,7 @@ Cập nhật lần cuối: 2026-11-30
 - [x] `package.json` (thêm `jsqr`, `tesseract.js`), `eslint.config.mjs` (bản `tanDepZai`, tắt một số rule ồn), `globals.css`, `app/layout.tsx` — bỏ `maximumScale/userScalable` của nhóm vì chặn người dùng phóng to (2026-11-30)
 - [x] `lib/ai.ts` (bản `diem` có tham số `session`, thêm `aiWsProtocols`; giữ `aiWebSocket` của Đợt 1), `lib/*` mới (class-join, language, ocr-image, search-pages, timetable-parser, guards, session), `services/*` (9 file mới + `auth.service.js`, `student.service.js`). Không lấy `ai.ts` của `tanDepZai` vì cứng địa chỉ một Cloudflare Tunnel cụ thể (2026-11-30)
 - [x] Component dùng chung: `components/shell/*` (header, footer, layout, HeaderSearch, NotificationBell, site-shell), `components/chatbot/*`, `components/learning/*`, `components/room/RoomDrawer.tsx` (+ `page/chat.tsx` mà RoomDrawer cần) (2026-11-30)
-- [ ] Cổng: `tsc --noEmit` sạch, `npm run build` thành công (2026-11-30). **Lint còn 4 lỗi** (28 trước đó) nằm trong `page/giangvien/dashboard/dashboard.tsx` (dấu `"` chưa escape; lỗi `prefer-const` ở `account.tsx` đã sửa ở Đợt 6) — file này được thay ở Đợt 7 nên sẽ xét lại ở đó; chưa thử trên trình duyệt
+- [x] Cổng: `tsc --noEmit` sạch, `npm run build` thành công, lint 0 lỗi sau Đợt 7 (2026-11-30). Trước đó còn 4 lỗi (28 trước đó) nằm trong `page/giangvien/dashboard/dashboard.tsx` (dấu `"` chưa escape; lỗi `prefer-const` ở `account.tsx` đã sửa ở Đợt 6) — file này được thay ở Đợt 7 nên sẽ xét lại ở đó; chưa thử trên trình duyệt
 
 **Ghi chú Đợt 5**
 - `RoomDrawer` import `@/app/room/page.module.css` của trang phòng học: các class `drawer`, `tabs`, `qa` chỉ có sau khi lấy `room/page.module.css` ở Đợt 8, nên `RoomDrawer` chưa dùng được trước đó.
@@ -102,10 +102,14 @@ Cập nhật lần cuối: 2026-11-30
 - [ ] Cổng: `tsc` sạch, `npm run build` thành công, có `/forgot-password` (2026-11-30). **Chưa thử tay** đăng nhập từng vai trò, quên mật khẩu với email thật, và xem header/footer mới trên trình duyệt
 
 ## Đợt 7 — Frontend giảng viên
-- [ ] `app/giangvien/*`: dashboard, classes, lichhoc, qna, question, clusters, summary, lesson-summaries, sessions, profile, settings, answers
-- [ ] `page/giangvien/*`: sidebar, ClassRosterManager, chitiet, SessionToolsPage, LecturerInbox
-- [ ] `app/dashboard/teacher`: **giữ hiển thị "Người hỏi: <tên>"**
-- [ ] Cổng: build pass; thử tay tạo lớp, thời khóa biểu, bắt đầu phiên; dashboard giảng viên vẫn hiện tên người hỏi
+- [x] `app/giangvien/*`: dashboard, classes, lichhoc, qna, question, clusters, summary, lesson-summaries, sessions, profile, settings, answers (từ `diem`; `tanDepZai` chỉ khác vài dòng chữ, `diem` mới hơn) (2026-11-30)
+- [x] `page/giangvien/*`: sidebar, ClassRosterManager, chitiet, SessionToolsPage, LecturerInbox, AddClassModal, EditClassModal, ClassDetailModal, lichhoc, tóm tắt buổi học (2026-11-30)
+- [x] `app/dashboard/teacher`: bản `diem` vẫn có "Người hỏi: <tên>" và "ID: ẩn danh" (cùng 11 chỗ nhắc tới tên/ẩn danh như bản finalDemo) (2026-11-30)
+- [ ] Cổng: `tsc` sạch, lint 0 lỗi, `npm run build` thành công (32 trang). **Chưa thử tay**: tạo lớp, thời khóa biểu, bắt đầu phiên, dashboard hiện tên người hỏi
+
+**Ghi chú Đợt 7**
+- Giao diện mới bắt đầu phiên bằng hình thức **đã lưu** trong lịch (`chitiet.tsx` gửi `session.deliveryMode`, không còn hai nút Online/Offline); hình thức đặt khi tạo/sửa lịch (`AddClassModal`/`EditClassModal`, mặc định OFFLINE). Bản sửa "Buổi học chưa có hình thức" ở backend vẫn cần cho dữ liệu cũ.
+- Còn nguyên các file chỉ có ở finalDemo, `diem` đã bỏ: `app/giangvien/[section]`, `app/giangvien/classroom/[sessionId]/cauhoi` và `page/giangvien/classroom/cauhoi.tsx`, `SectionPlaceholder.tsx`. Chưa xóa; xem xét sau khi thử tay xem còn link nào trỏ tới không.
 
 ## Đợt 8 — Frontend sinh viên và phòng học
 - [ ] `app/sinhvien/*`: chat, keywords, materials, schedule, my-class, tai-lieu, classroom/[sessionId]

@@ -1,0 +1,87 @@
+.bar {
+  --bar-height: 60px;
+
+  position: fixed;
+  z-index: 50;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(var(--bar-height) + env(safe-area-inset-bottom));
+  padding: 0 6px env(safe-area-inset-bottom);
+  background: #040542;
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -6px 20px rgb(4 5 66 / 30%);
+}
+
+.item {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--bar-height);
+  align-items: center;
+  justify-content: center;
+  color: #ffffffb3;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  transition:
+    transform 180ms ease,
+    background 180ms ease,
+    box-shadow 180ms ease,
+    color 180ms ease;
+}
+
+.item:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+  border-radius: 12px;
+}
+
+.menuButton {
+  flex: 0 0 44px;
+  margin-right: 2px;
+  color: #fff;
+}
+
+.menuButton .icon {
+  background: rgb(255 255 255 / 12%);
+}
+
+/* Trang hiện tại nổi lên khỏi thanh */
+.active {
+  color: #1f2b96;
+}
+
+.active .icon {
+  width: 44px;
+  height: 44px;
+  background: #ffffff;
+  border: 4px solid #040542;
+  box-shadow: 0 6px 14px rgb(31 43 150 / 55%);
+  transform: translateY(-16px);
+}
+
+@media (max-width: 840px) {
+  .bar {
+    display: flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon {
+    transition: none;
+  }
+}

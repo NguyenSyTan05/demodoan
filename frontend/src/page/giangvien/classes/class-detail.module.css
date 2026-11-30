@@ -1,0 +1,162 @@
+.modal {
+  max-width: 760px;
+  max-height: calc(100dvh - 2rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.rosterActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid #e2e8f0;
+  color: #334155;
+  font-weight: 600;
+}
+
+.classroomActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.classroomActions button {
+  margin: 0;
+}
+
+.rosterDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(760px, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: hidden;
+  color: #0f172a;
+  background: white;
+  border: 0;
+  border-radius: 0.75rem;
+  box-shadow: 0 20px 48px rgb(15 23 42 / 25%);
+}
+
+.rosterDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.rosterDialog::backdrop {
+  background: rgb(15 23 42 / 55%);
+}
+
+.rosterBody {
+  min-height: 0;
+  padding: 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.joinedMembers {
+  margin-top: 1rem;
+}
+
+.joinedMembers summary {
+  cursor: pointer;
+}
+
+.body {
+  max-height: 75vh;
+  overflow-y: auto;
+  padding: 1.25rem 1.5rem;
+  color: #334155;
+  overflow-wrap: anywhere;
+}
+
+.body section + section {
+  margin-top: 1.5rem;
+}
+
+.body h3 {
+  margin: 0 0 0.75rem;
+  color: #0f172a;
+  font-size: 1rem;
+}
+
+.body p {
+  color: #64748b;
+}
+
+.qrSection {
+  padding: 1rem;
+  text-align: center;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.625rem;
+}
+
+.qrSection svg {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+}
+
+.qrSection p {
+  margin: 0.5rem 0 0;
+}
+
+.joinDetails {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  text-align: left;
+}
+
+.joinDetails dt {
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+.joinDetails dd {
+  margin: 0.2rem 0 0;
+}
+
+.joinDetails a {
+  color: #1d4ed8;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 0.75rem 1rem;
+  margin: 0.75rem 0 0;
+}
+
+.grid dt {
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+.grid dd {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+}
+
+.card {
+  padding: 0.85rem;
+  margin-top: 0.6rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.625rem;
+  background: #f8fafc;
+}
+
+.upload {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.75rem 0;
+  font-weight: 600;
+}

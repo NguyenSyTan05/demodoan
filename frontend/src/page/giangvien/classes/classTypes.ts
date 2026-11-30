@@ -2,11 +2,14 @@ export type ClassItem = {
   id: string;
   name: string;
   courseCode: string;
+  courseName: string;
   classCode: string;
   description?: string;
   studentCount?: number;
   hours?: number;
   hoursLearned?: number;
+  totalOccurrences?: number;
+  elapsedOccurrences?: number;
   classTime?: string;
   startTime?: string;
   endTime?: string;

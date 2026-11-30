@@ -1,0 +1,42 @@
+.page { display: grid; flex: 1; align-content: start; gap: 16px; min-width: 0; min-height: calc(100dvh - var(--app-header-height, 64px)); padding: 26px; background: #fff; color: #17263b; }
+.heading h1 { margin: 0 0 4px; color: #14213d; font-size: clamp(1.55rem, 3vw, 2rem); }
+.heading p { margin: 0; color: #64748b; font-size: .9rem; }
+.tabs { display: flex; overflow-x: auto; border-bottom: 1px solid #dfe6f0; }
+.tabs button { flex: 0 0 auto; padding: 10px 13px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #526784; cursor: pointer; font: inherit; font-size: .84rem; }
+.tabs button[aria-selected="true"] { border-bottom-color: #2563eb; color: #1e4caa; font-weight: 700; }
+.columns { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(270px, 1fr); gap: 14px; align-items: start; }
+.panel { display: grid; gap: 12px; min-width: 0; padding: 14px; border: 1px solid #e0e7f0; border-radius: 11px; background: #fff; box-shadow: 0 1px 2px rgb(35 55 90 / 3%); }
+.panelHeader { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.panel h2, .panel h3, .summary h3, .summary h4 { margin: 0; color: #17263b; }
+.panel h2 { font-size: 1rem; }
+.panel h3 { display: flex; align-items: center; gap: 6px; font-size: .9rem; }
+.panel h3 svg { color: #245ac9; }
+.selects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.selects label { display: grid; gap: 5px; color: #364b69; font-size: .79rem; }
+.selects select { width: 100%; min-width: 0; min-height: 36px; padding: 7px 9px; border: 1px solid #d8e2ee; border-radius: 7px; background: #fbfdff; color: #213957; font: inherit; font-size: .84rem; }
+.importButton, .qaButton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 7px 10px; border: 1px solid #2563df; border-radius: 7px; background: #2563df; color: #fff; cursor: pointer; font: inherit; font-size: .82rem; font-weight: 700; text-decoration: none; }
+.importButton input { display: none; }
+.importButton:has(input:disabled) { cursor: wait; opacity: .7; }
+.hint, .muted, .empty, .status { margin: 0; color: #5c6d84; font-size: .84rem; line-height: 1.55; }
+.hint { padding: 9px 10px; border: 1px solid #dbe8ff; border-radius: 8px; background: #f5f8ff; color: #33598e; }
+.fileList { display: grid; gap: 8px; }
+.fileRow, .sideFile { display: flex; align-items: center; gap: 8px; min-width: 0; border: 1px solid #e0e8f2; border-radius: 7px; background: #fff; }
+.fileRow { padding: 9px; }
+.fileRow > svg, .sideFile > svg:first-child { flex: 0 0 auto; color: #2763d2; }
+.fileRow span, .sideFile span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; }
+.fileRow b { flex: 0 0 auto; color: #167744; font-size: .73rem; }
+.side { display: grid; gap: 12px; min-width: 0; }
+.sideFile { padding: 8px; color: #31527e; }
+.sideFile > svg:last-child { flex: 0 0 auto; color: #1b9a55; }
+.summary { display: grid; gap: 11px; color: #445973; font-size: .9rem; line-height: 1.6; }
+.summary p, .summary ol, .summary ul { margin: 0; }
+.summary ol { display: grid; gap: 7px; padding-left: 22px; }
+.summary ul { display: grid; gap: 3px; margin-top: 4px; padding-left: 18px; }
+.slide { padding: 9px; border: 1px solid #e0e8f2; border-radius: 8px; }
+.slide summary { color: #244a86; cursor: pointer; font-size: .85rem; font-weight: 650; }
+.slide p { margin: 8px 0 0; color: #52627a; font-size: .84rem; line-height: 1.55; white-space: pre-line; }
+.message, .notice { display: flex; align-items: flex-start; gap: 7px; margin: 0; padding: 10px 12px; border-radius: 8px; font-size: .86rem; }
+.message { border: 1px solid #f5c4c4; background: #fff5f5; color: #a12c2c; }
+.notice { border: 1px solid #bce6ca; background: #effbf2; color: #1e7541; }
+@media (max-width: 850px) { .columns { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .page { padding: 16px; } .panelHeader, .selects { grid-template-columns: 1fr; } .panelHeader { align-items: stretch; flex-direction: column; } .importButton { width: 100%; } .selects { grid-template-columns: 1fr; } }

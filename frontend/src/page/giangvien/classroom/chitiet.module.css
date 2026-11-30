@@ -468,6 +468,59 @@
   overflow-wrap: anywhere;
 }
 
+.materialDetailsSummary {
+  color: #2563eb;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.summaryCard {
+  margin-top: 16px;
+}
+
+.summaryList {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.summaryItem {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  color: #334155;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.summaryItem h3,
+.summaryItem h4 {
+  margin: 0 0 8px;
+  color: #0f172a;
+}
+
+.summaryItem section {
+  margin-top: 16px;
+}
+
+.summaryItem dl,
+.summaryItem ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.summaryItem dt {
+  font-weight: 600;
+}
+
+.summaryItem dd {
+  margin-left: 12px;
+}
+
 .slidePreviewImage,
 .pdfPreview {
   display: block;
@@ -546,6 +599,197 @@
   color: #64748b;
   font-size: 12px;
   line-height: 1.4;
+}
+
+/* Chuẩn hoá không gian làm việc của giảng viên: rõ thứ bậc, dễ quét nhanh. */
+.container {
+  max-width: 1360px;
+  padding: clamp(18px, 3vw, 32px);
+  background:
+    radial-gradient(circle at top right, rgb(219 234 254 / 55%), transparent 26rem),
+    #f6f8fc;
+}
+
+.headerCard,
+.card,
+.metricCard {
+  border-color: #dfe7f1;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 5%);
+}
+
+.headerCard {
+  border-radius: 18px;
+}
+
+.card,
+.metricCard {
+  border-radius: 14px;
+}
+
+.gridUpcoming {
+  grid-template-columns: minmax(0, 1.45fr) minmax(310px, 0.9fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.preClassColumn {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.preClassQuestionsCard {
+  padding: 20px;
+}
+
+.preClassQuestionsHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.sectionEyebrow {
+  display: block;
+  margin-bottom: 5px;
+  color: #5274a8;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.preClassQuestionsHeader .sectionHeading {
+  margin: 0;
+  font-size: 17px;
+}
+
+.preClassQuestionsHeader p {
+  max-width: 560px;
+  margin: 5px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.questionCountBadge {
+  display: grid;
+  min-width: 30px;
+  height: 30px;
+  place-items: center;
+  color: #1d4ed8;
+  background: #eaf1ff;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.preClassQuestionList {
+  display: grid;
+  gap: 9px;
+  max-height: 390px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.preClassQuestion {
+  padding: 12px 13px;
+  background: #fbfdff;
+  border: 1px solid #e4ebf5;
+  border-radius: 11px;
+}
+
+.questionMeta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.questionOrdinal {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.questionMeta time {
+  margin-left: auto;
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.pendingTag,
+.answeredTag {
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.pendingTag { color: #a16207; background: #fef3c7; }
+.answeredTag { color: #047857; background: #d1fae5; }
+
+.preClassQuestion > p {
+  margin: 8px 0 0;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.questionAnswer {
+  display: grid;
+  gap: 3px;
+  margin-top: 9px;
+  padding: 8px 10px;
+  color: #475569;
+  background: #f1f5f9;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.questionAnswer strong { color: #1d4ed8; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
+
+.preClassEmpty {
+  display: flex;
+  min-height: 110px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: #94a3b8;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.toolItem {
+  border-radius: 12px;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.toolItem:hover {
+  transform: translateY(-2px);
+  border-color: #b9cbea;
+  box-shadow: 0 8px 18px rgb(37 99 235 / 9%);
+}
+
+.btnToolAction {
+  color: #1d4ed8;
+  border-color: #cbdcf8;
+  font-weight: 700;
+}
+
+.btnToolAction:hover { color: #fff; background: #2563eb; border-color: #2563eb; }
+
+@media (max-width: 900px) {
+  .gridUpcoming { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 560px) {
+  .dateTimeRow { flex-direction: column; gap: 7px; }
+  .preClassQuestionsHeader { gap: 10px; }
 }
 
 /* Modal Styles */

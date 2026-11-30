@@ -1,15 +1,14 @@
 "use client";
 
 import axios from "axios";
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { useNavigate } from "@/lib/router-compat";
+import { useAppLanguage } from "@/lib/language";
 import {
   Calendar,
   Clock,
   Users,
   HelpCircle,
-  Video,
-  MapPin,
   Square,
   AlertCircle,
   Loader2,
@@ -20,6 +19,7 @@ import {
   Upload,
 } from "lucide-react";
 import api from "../../../services/api";
+import LessonMaterials from "@/components/learning/LessonMaterials";
 import styles from "./chitiet.module.css";
 
 type SessionStatus = "upcoming" | "live" | "ended";
@@ -56,6 +56,14 @@ type SessionMaterial = {
   previewUrl: string | null;
 };
 
+type StudentQuestion = {
+  id: string;
+  question: string;
+  answer: string | null;
+  status: "PENDING" | "ANSWERED" | "CLOSED" | string;
+  createdAt: string | null;
+};
+
 export type ChiTietPhienHocProps = {
   sessionId?: string;
   initialStatus?: SessionStatus;
@@ -68,8 +76,14 @@ export default function ChiTietPhienHoc({
   onBack,
 }: ChiTietPhienHocProps) {
   const navigate = useNavigate();
+  const language = useAppLanguage();
+  const copy = useCallback(
+    (vi: string, en: string) => language === "en" ? en : vi,
+    [language],
+  );
   const [session, setSession] = useState<SessionDetails | null>(null);
   const [status, setStatus] = useState<SessionStatus>(initialStatus);
+  const [currentTime, setCurrentTime] = useState(0);
   const [isPageLoading, setIsPageLoading] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -82,6 +96,9 @@ export default function ChiTietPhienHoc({
   >(null);
   const [isUploadingMaterial, setIsUploadingMaterial] = useState(false);
   const [materialError, setMaterialError] = useState<string | null>(null);
+  const [studentQuestions, setStudentQuestions] = useState<StudentQuestion[]>([]);
+  const [questionsLoading, setQuestionsLoading] = useState(Boolean(sessionId));
+  const [questionsError, setQuestionsError] = useState<string | null>(null);
   const [previewState, setPreviewState] = useState<{
     previewUrl: string;
     src: string;
@@ -112,6 +129,7 @@ export default function ChiTietPhienHoc({
       .then(({ data }) => {
         if (!active) return;
         setSession(data.session);
+        setCurrentTime(Date.now());
         setStatus(data.session.status);
         setErrorMessage(null);
       })
@@ -125,7 +143,7 @@ export default function ChiTietPhienHoc({
         setErrorMessage(
           responseData?.message ||
             responseData?.msg ||
-            "Không thể tải thông tin phiên học.",
+            copy("Không thể tải thông tin phiên học.", "Could not load session details."),
         );
       })
       .finally(() => {
@@ -135,7 +153,12 @@ export default function ChiTietPhienHoc({
     return () => {
       active = false;
     };
-  }, [sessionId]);
+  }, [copy, sessionId]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -161,7 +184,7 @@ export default function ChiTietPhienHoc({
         setMaterialError(
           responseData?.message ||
             responseData?.msg ||
-            "Không thể kiểm tra bài giảng của buổi học.",
+            copy("Không thể kiểm tra bài giảng của buổi học.", "Could not check the session presentation."),
         );
       })
       .finally(() => {
@@ -171,7 +194,45 @@ export default function ChiTietPhienHoc({
     return () => {
       active = false;
     };
-  }, [sessionId]);
+  }, [copy, sessionId]);
+
+  useEffect(() => {
+    let active = true;
+    if (!sessionId) {
+      return () => {
+        active = false;
+      };
+    }
+
+    setQuestionsLoading(true);
+    api
+      .get<{ items: StudentQuestion[] }>(
+        `/learning/sessions/${encodeURIComponent(sessionId)}/questions`,
+      )
+      .then(({ data }) => {
+        if (!active) return;
+        setStudentQuestions(data.items ?? []);
+        setQuestionsError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const responseData = axios.isAxiosError<{ message?: string; msg?: string }>(error)
+          ? error.response?.data
+          : undefined;
+        setQuestionsError(
+          responseData?.message ||
+            responseData?.msg ||
+            copy("Không thể tải câu hỏi của sinh viên.", "Could not load student questions."),
+        );
+      })
+      .finally(() => {
+        if (active) setQuestionsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [copy, sessionId]);
 
   useEffect(() => {
     let active = true;
@@ -200,7 +261,7 @@ export default function ChiTietPhienHoc({
         setMaterialError(
           responseData?.message ||
             responseData?.msg ||
-            "Không thể mở trang đầu bài giảng.",
+            copy("Không thể mở trang đầu bài giảng.", "Could not open the first slide."),
         );
       });
 
@@ -208,33 +269,49 @@ export default function ChiTietPhienHoc({
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [material?.previewUrl]);
+  }, [copy, material?.previewUrl]);
+
+  const startsAt = session?.startsAt ? Date.parse(session.startsAt) : NaN;
+  const endsAt = session?.endsAt ? Date.parse(session.endsAt) : NaN;
+  const hasValidTimes = Number.isFinite(startsAt) && Number.isFinite(endsAt);
+  const displayedStatus =
+    status !== "ended" && session?.id === sessionId &&
+    Number.isFinite(endsAt) && currentTime > 0 && endsAt <= currentTime
+      ? "ended"
+      : status;
+  const canEnter =
+    displayedStatus === "upcoming" && session?.id === sessionId &&
+    hasValidTimes && endsAt > startsAt &&
+    currentTime >= startsAt - 5 * 60 * 1000 && currentTime < endsAt;
 
   const formatDateTime = (value: string | null) =>
-    value
-      ? new Intl.DateTimeFormat("vi-VN", {
+    value && Number.isFinite(Date.parse(value))
+      ? new Intl.DateTimeFormat(language === "en" ? "en-US" : "vi-VN", {
           dateStyle: "medium",
           timeStyle: "short",
           hour12: false,
         }).format(new Date(value))
-      : "Chưa có thời gian";
+      : copy("Chưa có thời gian", "No time scheduled");
 
-  const handleStartSession = async (deliveryMode: "ONLINE" | "OFFLINE") => {
-    if (!sessionId) return;
+  const handleStartSession = async () => {
+    if (!sessionId || !session?.deliveryMode || !canEnter || Date.now() >= endsAt) return;
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
       const { data } = await api.post<{ session: SessionDetails }>(
         `/auth/lecturer/sessions/${encodeURIComponent(sessionId)}/start`,
-        { deliveryMode },
+        { deliveryMode: session.deliveryMode },
       );
       setSession(data.session);
       setStatus(data.session.status);
-      if (deliveryMode === "OFFLINE") {
-        navigate(
-          `/giangvien/classroom/${encodeURIComponent(sessionId)}/offline`,
-        );
+      if (data.session.deliveryMode === "ONLINE" || data.session.deliveryMode === "OFFLINE") {
+        navigate(`/room?session=${encodeURIComponent(sessionId)}`);
+      } else {
+        setErrorMessage(copy(
+          "Buổi học chưa có hình thức. Vui lòng kiểm tra lịch học.",
+          "The session has no delivery mode. Please check the schedule.",
+        ));
       }
     } catch (error: unknown) {
       const responseData = axios.isAxiosError<{ message?: string; msg?: string }>(
@@ -245,7 +322,7 @@ export default function ChiTietPhienHoc({
       setErrorMessage(
         responseData?.message ||
           responseData?.msg ||
-          "Không thể bắt đầu phiên học. Vui lòng thử lại.",
+          copy("Không thể bắt đầu phiên học. Vui lòng thử lại.", "Could not start the session. Please try again."),
       );
     } finally {
       setIsLoading(false);
@@ -255,7 +332,7 @@ export default function ChiTietPhienHoc({
   const handleEndSession = async () => {
     if (
       !sessionId ||
-      !window.confirm("Bạn có chắc chắn muốn kết thúc phiên học này không?")
+      !window.confirm(copy("Bạn có chắc chắn muốn kết thúc phiên học này không?", "Are you sure you want to end this session?"))
     ) {
       return;
     }
@@ -277,7 +354,7 @@ export default function ChiTietPhienHoc({
       setErrorMessage(
         responseData?.message ||
           responseData?.msg ||
-          "Không thể kết thúc phiên học. Vui lòng thử lại.",
+          copy("Không thể kết thúc phiên học. Vui lòng thử lại.", "Could not end the session. Please try again."),
       );
     } finally {
       setIsLoading(false);
@@ -290,6 +367,16 @@ export default function ChiTietPhienHoc({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || !sessionId) return;
+    if (
+      !session || session.id !== sessionId || status === "ended" ||
+      (Number.isFinite(endsAt) && Date.now() >= endsAt)
+    ) {
+      setMaterialError(copy(
+        "Không thể tải bài giảng lên khi buổi học đã kết thúc.",
+        "A presentation cannot be uploaded after the session has ended.",
+      ));
+      return;
+    }
 
     const formData = new FormData();
     formData.append("file", file);
@@ -311,78 +398,171 @@ export default function ChiTietPhienHoc({
       setMaterialError(
         responseData?.message ||
           responseData?.msg ||
-          "Không thể tải bài giảng lên. Vui lòng thử lại.",
+          copy("Không thể tải bài giảng lên. Vui lòng thử lại.", "Could not upload the presentation. Please try again."),
       );
     } finally {
       setIsUploadingMaterial(false);
     }
   };
 
+  const openQuestionWorkspace = (view: "questions" | "groups" | "answers") => {
+    if (!sessionId) return;
+    navigate(
+      `/giangvien/qna?session=${encodeURIComponent(sessionId)}&view=${view}`,
+    );
+  };
+
   const lectureMaterialCard = (
     <div className={styles.card}>
-      <h3 className={styles.sectionHeading}>Bài giảng hôm nay</h3>
+      <h3 className={styles.sectionHeading}>{copy("Bài giảng của buổi học", "Session presentation")}</h3>
       {isMaterialLoading ? (
-        <p className={styles.materialStatus}>Đang kiểm tra bài giảng...</p>
+        <p className={styles.materialStatus}>{copy("Đang kiểm tra bài giảng...", "Checking for a presentation...")}</p>
       ) : materialError && !material ? (
         <p className={styles.materialError} role="alert">{materialError}</p>
       ) : material ? (
         <div className={styles.materialContent}>
           <p className={styles.materialFileName}>{material.fileName}</p>
-          {material.firstSlide?.imageUrl ? (
-            <img
-              className={styles.slidePreviewImage}
-              src={material.firstSlide.imageUrl}
-              alt={material.firstSlide.title || "Trang đầu bài giảng"}
-            />
-          ) : previewSrc ? (
-            <iframe
-              className={styles.pdfPreview}
-              src={`${previewSrc}#page=1`}
-              title={`Trang đầu bài giảng: ${material.fileName}`}
-            />
-          ) : material.firstSlide?.text ? (
-            <div className={styles.slideTextPreview}>
-              <strong>{material.firstSlide.title || "Trang đầu"}</strong>
-              <p>{material.firstSlide.text}</p>
-            </div>
-          ) : (
-            <p className={styles.materialStatus}>
-              Tài liệu đã được tải lên nhưng chưa có bản xem trước trang đầu.
-            </p>
-          )}
+          <details>
+            <summary className={styles.materialDetailsSummary}>
+              {copy("Xem chi tiết bài giảng", "View presentation details")}
+            </summary>
+            {material.firstSlide?.imageUrl ? (
+              <>
+                <p className={styles.materialStatus}>{copy("Bản xem trước trang đầu", "First-slide preview")}</p>
+                <img
+                  className={styles.slidePreviewImage}
+                  src={material.firstSlide.imageUrl}
+                  alt={material.firstSlide.title || copy("Trang đầu bài giảng", "First presentation slide")}
+                />
+              </>
+            ) : previewSrc ? (
+              <>
+                <p className={styles.materialStatus}>{copy("Bản xem trước PDF", "PDF preview")}</p>
+                <iframe
+                  className={styles.pdfPreview}
+                  src={`${previewSrc}#page=1`}
+                  title={`${copy("Bản xem trước PDF", "PDF preview")}: ${material.fileName}`}
+                />
+              </>
+            ) : material.firstSlide?.text ? (
+              <>
+                <p className={styles.materialStatus}>{copy("Bản xem trước trang đầu", "First-slide preview")}</p>
+                <div className={styles.slideTextPreview}>
+                  <strong>{material.firstSlide.title || copy("Trang đầu", "First slide")}</strong>
+                  <p>{material.firstSlide.text}</p>
+                </div>
+              </>
+            ) : (
+              <p className={styles.materialStatus}>
+                {copy("Tài liệu đã được tải lên nhưng chưa có bản xem trước trang đầu.", "The file was uploaded, but a first-slide preview is not available.")}
+              </p>
+            )}
+          </details>
         </div>
       ) : (
         <p className={styles.materialStatus}>
-          Chưa có bài giảng cho buổi học này.
+          {copy("Chưa có bài giảng cho buổi học này.", "No presentation has been added for this session.")}
         </p>
       )}
       {materialError && material && (
         <p className={styles.materialError} role="alert">{materialError}</p>
       )}
-      <label
-        className={`${styles.uploadMaterialButton} ${
-          isUploadingMaterial || isMaterialLoading
-            ? styles.uploadMaterialButtonDisabled
-            : ""
-        }`}
-      >
-        {isUploadingMaterial ? (
-          <Loader2 size={16} className={styles.spinner} />
-        ) : (
-          <Upload size={16} />
-        )}
-        {isUploadingMaterial ? "Đang tải lên..." : material ? "Tải bài giảng khác" : "Import bài giảng"}
-        <input
-          type="file"
-          accept=".pdf,.ppt,.pptx,.doc,.docx,.odt,.odp"
-          onChange={(event) => void handleMaterialUpload(event)}
-          disabled={isUploadingMaterial || isMaterialLoading || !sessionId}
-        />
-      </label>
-      <span className={styles.materialHint}>
-        PDF, PowerPoint, Word, ODT hoặc ODP (tối đa 20 MB)
-      </span>
+      {session && session.id === sessionId && displayedStatus !== "ended" && (
+        <>
+          <label
+            className={`${styles.uploadMaterialButton} ${
+              isUploadingMaterial || isMaterialLoading
+                ? styles.uploadMaterialButtonDisabled
+                : ""
+            }`}
+          >
+            {isUploadingMaterial ? (
+              <Loader2 size={16} className={styles.spinner} />
+            ) : (
+              <Upload size={16} />
+            )}
+            {isUploadingMaterial ? copy("Đang tải lên...", "Uploading...") : material ? copy("Tải bài giảng khác", "Upload another presentation") : copy("Tải bài giảng lên", "Upload presentation")}
+            <input
+              type="file"
+              accept=".pdf,.ppt,.pptx,.doc,.docx,.odt,.odp"
+              onChange={(event) => void handleMaterialUpload(event)}
+              disabled={isUploadingMaterial || isMaterialLoading || !sessionId}
+            />
+          </label>
+          <span className={styles.materialHint}>
+            {copy("PDF, PowerPoint, Word, ODT hoặc ODP (tối đa 20 MB)", "PDF, PowerPoint, Word, ODT, or ODP (up to 20 MB)")}
+          </span>
+        </>
+      )}
+      {sessionId && <LessonMaterials key={sessionId} sessionId={sessionId} teacher/>}
     </div>
+  );
+
+  const studentQuestionsCard = (
+    <section className={`${styles.card} ${styles.preClassQuestionsCard}`}>
+      <div className={styles.preClassQuestionsHeader}>
+        <div>
+          <span className={styles.sectionEyebrow}>
+            {copy("CHUẨN BỊ TRƯỚC BUỔI HỌC", "BEFORE CLASS")}
+          </span>
+          <h3 className={styles.sectionHeading}>
+            {copy("Câu hỏi của sinh viên", "Student questions")}
+          </h3>
+          <p>
+            {copy(
+              "Xem trước các câu hỏi để chuẩn bị nội dung giải đáp.",
+              "Review questions in advance to prepare your response.",
+            )}
+          </p>
+        </div>
+        <span className={styles.questionCountBadge}>{studentQuestions.length}</span>
+      </div>
+
+      {questionsLoading ? (
+        <p className={styles.materialStatus}>
+          {copy("Đang tải câu hỏi sinh viên...", "Loading student questions...")}
+        </p>
+      ) : questionsError ? (
+        <p className={styles.materialError} role="alert">{questionsError}</p>
+      ) : studentQuestions.length === 0 ? (
+        <div className={styles.preClassEmpty}>
+          <MessageSquare size={20} aria-hidden="true" />
+          <span>{copy("Chưa có câu hỏi trước buổi học.", "No questions have been submitted yet.")}</span>
+        </div>
+      ) : (
+        <div className={styles.preClassQuestionList}>
+          {studentQuestions.map((question, index) => {
+            const isAnswered = question.status === "ANSWERED" || Boolean(question.answer);
+            return (
+              <article className={styles.preClassQuestion} key={question.id}>
+                <div className={styles.questionMeta}>
+                  <span className={styles.questionOrdinal}>#{index + 1}</span>
+                  <span className={isAnswered ? styles.answeredTag : styles.pendingTag}>
+                    {isAnswered ? copy("Đã trả lời", "Answered") : copy("Chờ trả lời", "Awaiting answer")}
+                  </span>
+                  {question.createdAt && (
+                    <time dateTime={question.createdAt}>
+                      {new Intl.DateTimeFormat(language === "en" ? "en-US" : "vi-VN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false,
+                      }).format(new Date(question.createdAt))}
+                    </time>
+                  )}
+                </div>
+                <p>{question.question}</p>
+                {question.answer && (
+                  <div className={styles.questionAnswer}>
+                    <strong>{copy("Trả lời", "Answer")}</strong>
+                    <span>{question.answer}</span>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 
   return (
@@ -393,16 +573,16 @@ export default function ChiTietPhienHoc({
           className={styles.backButton}
           onClick={onBack ?? (() => navigate("/giangvien/classroom"))}
         >
-          <ArrowLeft size={16} /> Classroom / Session Details
+          <ArrowLeft size={16} /> {copy("Phòng học / Chi tiết phiên", "Classroom / Session details")}
         </button>
       </div>
       {isPageLoading && sessionId && (
-        <div className={styles.card}>Đang tải thông tin phiên học...</div>
+        <div className={styles.card}>{copy("Đang tải thông tin phiên học...", "Loading session details...")}</div>
       )}
       {(!sessionId || errorMessage) && (
         <div className={styles.errorAlert} role="alert">
           <AlertCircle size={16} />{" "}
-          {errorMessage || "Không có mã phiên học trong địa chỉ trang."}
+          {errorMessage || copy("Không có mã phiên học trong địa chỉ trang.", "No session ID was provided in the page address.")}
         </div>
       )}
 
@@ -413,27 +593,27 @@ export default function ChiTietPhienHoc({
             <span className={styles.classBadge}>
               {session
                 ? `${session.classCode} · ${session.className}`
-                : "Đang tải lớp học"}
+                : copy("Đang tải lớp học", "Loading class")}
             </span>
-            {status === "upcoming" && (
-              <span className={styles.badgeUpcoming}>Upcoming</span>
+            {displayedStatus === "upcoming" && (
+              <span className={styles.badgeUpcoming}>{copy("Sắp diễn ra", "Upcoming")}</span>
             )}
-            {status === "live" && (
+            {displayedStatus === "live" && (
               <span className={styles.badgeLive}>
-                <span className={styles.pulseDot} /> Live
+                <span className={styles.pulseDot} /> {copy("Đang diễn ra", "Live")}
               </span>
             )}
-            {status === "ended" && (
-              <span className={styles.badgeEnded}>Ended</span>
+            {displayedStatus === "ended" && (
+              <span className={styles.badgeEnded}>{copy("Đã kết thúc", "Ended")}</span>
             )}
-            {status === "live" && session?.deliveryMode && (
+            {session?.deliveryMode && (
               <span className={styles.classBadge}>
-                {session.deliveryMode === "ONLINE" ? "Học online" : "Học offline"}
+                {session.deliveryMode === "ONLINE" ? copy("Học online", "Online") : copy("Học offline", "Offline")}
               </span>
             )}
           </div>
           <h1 className={styles.sessionTitle}>
-            {session?.title || "Phiên học"}
+            {session?.title || copy("Phiên học", "Session")}
           </h1>
           <div className={styles.dateTimeRow}>
             <span>
@@ -441,67 +621,51 @@ export default function ChiTietPhienHoc({
             </span>
             <span>
               <Clock size={14} />{" "}
-              {session?.startsAt && session.endsAt
-                ? `${new Intl.DateTimeFormat("vi-VN", {
+              {hasValidTimes
+                ? `${new Intl.DateTimeFormat(language === "en" ? "en-US" : "vi-VN", {
                     hour: "2-digit",
                     minute: "2-digit",
                     hour12: false,
-                  }).format(new Date(session.startsAt))}–${new Intl.DateTimeFormat(
-                    "vi-VN",
+                  }).format(new Date(startsAt))}–${new Intl.DateTimeFormat(
+                    language === "en" ? "en-US" : "vi-VN",
                     {
                       hour: "2-digit",
                       minute: "2-digit",
                       hour12: false,
                     },
-                  ).format(new Date(session.endsAt))}`
-                : "Chưa có giờ học"}
+                  ).format(new Date(endsAt))}`
+                : copy("Chưa có giờ học", "No time scheduled")}
             </span>
           </div>
         </div>
 
         <div className={styles.headerActions}>
-          {status === "upcoming" && (
+          {displayedStatus === "upcoming" && (
             <div className={styles.startOptions}>
-              <button
-                className={styles.btnPrimary}
-                onClick={() => void handleStartSession("ONLINE")}
-                disabled={isLoading || isPageLoading || !session}
-              >
-                {isLoading ? (
-                  <Loader2 size={16} className={styles.spinning} />
-                ) : (
-                  <Video size={16} />
-                )}
-                Học online
-              </button>
-              <button
-                className={styles.btnSecondary}
-                onClick={() => void handleStartSession("OFFLINE")}
-                disabled={isLoading || isPageLoading || !session}
-              >
-                {isLoading ? (
-                  <Loader2 size={16} className={styles.spinning} />
-                ) : (
-                  <MapPin size={16} />
-                )}
-                Học offline
-              </button>
-            </div>
-          )}
-          {status === "live" && (
-            <div className={styles.startOptions}>
-              {session?.deliveryMode === "OFFLINE" && (
+              {canEnter && (
                 <button
                   className={styles.btnPrimary}
-                  onClick={() =>
-                    navigate(
-                      `/giangvien/classroom/${encodeURIComponent(session.id)}/offline`,
-                    )
-                  }
+                  onClick={() => void handleStartSession()}
+                  disabled={isLoading || isPageLoading || !session?.deliveryMode}
                 >
-                  <MapPin size={16} /> Mở phòng học offline
+                  {isLoading ? (
+                    <Loader2 size={16} className={styles.spinning} />
+                  ) : null}
+                  {copy("Vào học", "Enter class")}
                 </button>
               )}
+              {session && !session.deliveryMode && (
+                <span role="alert">
+                  {copy(
+                    "Buổi học chưa có hình thức. Vui lòng chỉnh sửa lịch học trước khi vào lớp.",
+                    "Set the session's delivery mode in the schedule before entering the class.",
+                  )}
+                </span>
+              )}
+            </div>
+          )}
+          {displayedStatus === "live" && (
+            <div className={styles.startOptions}>
               {session && (
                 <button
                   className={styles.btnPrimary}
@@ -512,7 +676,7 @@ export default function ChiTietPhienHoc({
                     )
                   }
                 >
-                  Mở phòng AI (phụ đề song ngữ)
+                  {copy("Mở room giảng viên", "Open lecturer room")}
                 </button>
               )}
               <button
@@ -520,7 +684,7 @@ export default function ChiTietPhienHoc({
                 onClick={() => void handleEndSession()}
                 disabled={isLoading}
               >
-                <Square size={16} /> Kết thúc phiên học
+                <Square size={16} /> {copy("Kết thúc phiên học", "End session")}
               </button>
             </div>
           )}
@@ -528,11 +692,12 @@ export default function ChiTietPhienHoc({
       </div>
 
       {/* Main Content theo từng trạng thái vòng đời phiên học */}
-      {status === "upcoming" ? (
+      {displayedStatus === "upcoming" ? (
         /* BƯỚC 1: TRANG THÁI TRƯỚC KHI BẮT ĐẦU */
         <div className={styles.gridUpcoming}>
-          <div className={styles.card}>
-            <h3 className={styles.cardTitle}>Session Information</h3>
+          <div className={styles.preClassColumn}>
+            <div className={styles.card}>
+            <h3 className={styles.cardTitle}>{copy("Thông tin phiên học", "Session information")}</h3>
             <div className={styles.infoGrid}>
               <div className={styles.infoItem}>
                 <span className={styles.infoLabel}>Session ID</span>
@@ -541,18 +706,21 @@ export default function ChiTietPhienHoc({
                 </span>
               </div>
               <div className={styles.infoItem}>
-                <span className={styles.infoLabel}>Số sinh viên tham gia</span>
+                <span className={styles.infoLabel}>{copy("Số sinh viên tham gia", "Students joined")}</span>
                 <span className={styles.infoValue}>
                   {session?.studentCount ?? 0}
                 </span>
               </div>
               <div className={styles.infoItem}>
-                <span className={styles.infoLabel}>Tổng số câu hỏi</span>
+                <span className={styles.infoLabel}>{copy("Tổng số câu hỏi", "Total questions")}</span>
                 <span className={styles.infoValue}>
                   {session?.totalQuestions ?? 0}
                 </span>
               </div>
             </div>
+            </div>
+
+            {studentQuestionsCard}
           </div>
 
           {lectureMaterialCard}
@@ -570,7 +738,7 @@ export default function ChiTietPhienHoc({
                 <Users size={20} />
               </div>
               <div>
-                <span className={styles.metricLabel}>Sinh viên tham gia</span>
+                <span className={styles.metricLabel}>{copy("Sinh viên tham gia", "Students joined")}</span>
                 <span className={styles.metricValue}>
                   {session?.studentCount ?? 0}
                 </span>
@@ -584,7 +752,7 @@ export default function ChiTietPhienHoc({
                 <MessageSquare size={20} />
               </div>
               <div>
-                <span className={styles.metricLabel}>Tổng câu hỏi</span>
+                <span className={styles.metricLabel}>{copy("Tổng câu hỏi", "Total questions")}</span>
                 <span className={styles.metricValue}>
                   {session?.totalQuestions ?? 0}
                 </span>
@@ -598,7 +766,7 @@ export default function ChiTietPhienHoc({
                 <HelpCircle size={20} />
               </div>
               <div>
-                <span className={styles.metricLabel}>Chưa trả lời</span>
+                <span className={styles.metricLabel}>{copy("Chưa trả lời", "Unanswered")}</span>
                 <span className={styles.metricValue}>
                   {session?.unansweredQuestions ?? 0}
                 </span>
@@ -610,39 +778,52 @@ export default function ChiTietPhienHoc({
           <div className={styles.workspaceGrid}>
             <div className={styles.workspaceMain}>
               <div className={styles.card}>
-                <h3 className={styles.sectionHeading}>Điều hành phiên học</h3>
+                <h3 className={styles.sectionHeading}>{copy("Điều hành phiên học", "Session tools")}</h3>
                 <div className={styles.toolsGrid}>
                   <div className={styles.toolItem}>
                     <div className={styles.toolHeader}>
                       <MessageSquare size={18} color="#2563eb" />
-                      <h4>Anonymous Q&A</h4>
+                      <h4>Anonymous Q&amp;A</h4>
                     </div>
-                    <p>Theo dõi câu hỏi ẩn danh từ sinh viên.</p>
-                    <button className={styles.btnToolAction}>Mở Q&A</button>
+                    <p>{copy("Theo dõi câu hỏi ẩn danh từ sinh viên.", "Review anonymous questions from students.")}</p>
+                    <button
+                      type="button"
+                      className={styles.btnToolAction}
+                      onClick={() => openQuestionWorkspace("questions")}
+                    >
+                      {copy("Mở Q&A", "Open Q&A")}
+                    </button>
                   </div>
 
                   <div className={styles.toolItem}>
                     <div className={styles.toolHeader}>
                       <Layers size={18} color="#9333ea" />
-                      <h4>Question Clusters</h4>
+                      <h4>{copy("Nhóm câu hỏi", "Question clusters")}</h4>
                     </div>
-                    <p>Xem các câu hỏi tương đồng được AI gom nhóm.</p>
-                    <button className={styles.btnToolAction}>
-                      Xem nhóm câu hỏi
+                    <p>{copy("Xem các câu hỏi tương đồng được AI gom nhóm.", "Review related questions grouped by AI.")}</p>
+                    <button
+                      type="button"
+                      className={styles.btnToolAction}
+                      onClick={() => openQuestionWorkspace("groups")}
+                    >
+                      {copy("Xem nhóm câu hỏi", "View question groups")}
                     </button>
                   </div>
 
                   <div className={styles.toolItem}>
                     <div className={styles.toolHeader}>
                       <CheckCircle2 size={18} color="#16a34a" />
-                      <h4>Câu trả lời</h4>
+                      <h4>{copy("Câu trả lời", "Answers")}</h4>
                     </div>
                     <p>
-                      Trả lời câu hỏi đại diện và phân phối câu trả lời cho nhóm
-                      liên quan.
+                      {copy("Trả lời câu hỏi đại diện và phân phối câu trả lời cho nhóm liên quan.", "Answer a representative question and share the answer with related groups.")}
                     </p>
-                    <button className={styles.btnToolAction}>
-                      Quản lý trả lời
+                    <button
+                      type="button"
+                      className={styles.btnToolAction}
+                      onClick={() => openQuestionWorkspace("answers")}
+                    >
+                      {copy("Quản lý trả lời", "Manage answers")}
                     </button>
                   </div>
                 </div>
