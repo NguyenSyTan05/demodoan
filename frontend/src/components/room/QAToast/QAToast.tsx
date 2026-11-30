@@ -1,6 +1,6 @@
 "use client";
 
-import { aiWsUrl, aiWebSocket } from '../../../lib/ai';
+import { aiWsProtocols, aiWsUrl } from '../../../lib/ai';
 import { useEffect, useState } from "react";
 import styles from "./QAToast.module.css";
 
@@ -34,7 +34,7 @@ export default function QAToast() {
 
   useEffect(() => {
     const wsUrl = aiWsUrl("/api/v1/ws/qa");
-    const ws = aiWebSocket(wsUrl);
+    const ws = new WebSocket(wsUrl, aiWsProtocols());
     let hasSnapshot = false;
 
     ws.onmessage = (event) => {

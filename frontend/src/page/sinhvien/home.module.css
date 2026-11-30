@@ -15,7 +15,7 @@
   flex-direction: column;
   min-height: 100vh;
   background: var(--bg);
-  font-family: ligatures;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
   color: var(--text);
 }
 
@@ -100,6 +100,7 @@
 
 .navItem {
   display: flex;
+  text-decoration: none;
   align-items: center;
   gap: 10px;
   text-align: left;
@@ -660,6 +661,15 @@
   cursor: not-allowed;
 }
 
+.navNotice {
+  margin: -12px 0 20px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 13px;
+}
+
 .noticeText {
   margin-top: 12px;
   font-size: 13px;
@@ -670,13 +680,16 @@
 .errorText {
   margin-top: 12px;
   font-size: 13px;
-  color: #fca5a5;
+  color: #dc2626;
   text-align: center;
 }
 
 .joinClassBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: none;
-  background: var(--accent);
+  background: var(--accent, #2563eb);
   color: #fff;
   border-radius: 8px;
   padding: 8px 14px;
@@ -693,4 +706,35 @@
   border-radius: 999px;
   padding: 4px 12px;
   white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .userLabel {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .topbarActions {
+    gap: 6px;
+  }
+
+  .logoText {
+    font-size: 0;
+  }
+
+  .logoText img {
+    width: 40px;
+    height: 40px;
+  }
+
+  .logoutBtn {
+    padding: 0 10px;
+    font-size: 12px;
+  }
 }

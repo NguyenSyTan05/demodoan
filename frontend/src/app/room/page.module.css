@@ -1,9 +1,33 @@
-@reference "../globals.css";
 
-.container {
-  @apply h-screen w-full bg-[#0b1120] text-slate-200 font-sans overflow-hidden flex flex-col select-none;
-}
-
-.mainContent {
-  @apply flex-1 flex overflow-hidden p-3 md:p-4 gap-3 md:gap-4 min-h-0;
-}
+.container {display:flex;flex-direction:column;height:100dvh;overflow:hidden;background:#0d142a;color:#e9efff;font-family:Inter,system-ui,sans-serif}
+.roomHeader,.controls,.captionTitle,.drawer header,.tabs {display:flex;align-items:center;gap:12px}
+.roomHeader {justify-content:space-between;padding:9px 16px;border-bottom:1px solid #293655;font-size:13px}
+.roomHeader>div {display:flex;align-items:center;gap:12px;min-width:0}
+.roomHeader strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roomHeader select,.roomHeader a {background:#222f49;color:white;border-radius:6px;padding:4px 8px}
+.brand {font-weight:800;color:#91b4ff}
+.mainContent {position:relative;display:flex;flex:1;min-height:0;gap:8px;padding:8px}
+.presentation {display:flex;flex-direction:column;flex:1;min-width:0;gap:8px}
+.stage {flex:1;display:flex;position:relative;min-height:0;overflow:hidden;border-radius:12px;background:white}
+.captions {flex-shrink:0;background:#16213e;border:1px solid #293655;border-radius:12px;padding:8px 12px}
+.captionTitle {justify-content:space-between;font-size:12px;color:#9fb5df;margin-bottom:5px}
+.captionTitle a {color:#c4d6ff}
+.controls {flex-wrap:wrap;justify-content:center;border-top:1px solid #293655;padding:8px;background:#111b35;gap:6px}
+.controls button,.controls a,.qa form button {display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 11px;border-radius:8px;background:#25324b;color:white;cursor:pointer;font:600 13px Inter,system-ui,sans-serif}
+.controls svg {width:16px;height:16px}
+.controls button[aria-pressed=true],.controls button[aria-expanded=true],.qa form button {background:#2864e8}
+.controls .leave {background:#cb3044;margin-left:auto}
+.controls button:disabled,.qa button:disabled {opacity:.6;cursor:default}
+.drawer {background:white;color:#142039;width:clamp(275px,29vw,410px);min-height:0;display:flex;flex-direction:column;border-radius:12px;overflow:hidden}
+.drawer header {padding:13px 16px;justify-content:space-between;font-weight:750}
+.drawer header button,.tabs button {cursor:pointer;padding:5px}
+.tabs {padding:0 12px;border-bottom:1px solid #dce4ef}
+.tabs button {font-size:13px;font-weight:650;border-bottom:2px solid transparent}
+.tabs button[aria-pressed=true] {color:#215bdd;border-color:#215bdd}
+.qa {flex:1;min-height:0;overflow:auto;padding:14px;font-size:13px}
+.qa form {display:grid;gap:8px;margin-bottom:16px}.qa textarea {display:block;width:100%;border:1px solid #d6deeb;border-radius:8px;margin-top:6px;padding:9px}
+.qa h3,.drawer h2 {font-weight:700}.qa article {border-radius:8px;background:#f2f5fb;padding:9px;margin:8px 0}
+.materialLink {display:flex;align-items:center;gap:6px;margin:8px;padding:10px;border-radius:8px;background:#edf3ff;color:#244dac;font-size:13px;font-weight:650}
+.notice,.waiting {text-align:center;padding:8px;background:#1f304c;color:#fff}
+.waiting {min-height:80vh;display:grid;place-content:center;gap:16px}
+@media(max-width:740px){.roomHeader{padding:6px 8px}.roomHeader>div>span:not(.brand){display:none}.roomHeader a{font-size:0}.roomHeader a::after{content:"↗";font-size:15px}.drawer{position:absolute;z-index:15;inset:5px 5px 5px auto;width:min(92%,360px);box-shadow:0 3px 22px #0006}.controls{gap:4px}.controls button,.controls a{font-size:11px;padding:7px}.controls .leave{margin-left:0}.mainContent{padding:5px}}

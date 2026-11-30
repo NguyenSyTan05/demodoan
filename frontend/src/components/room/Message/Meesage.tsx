@@ -1,5 +1,5 @@
 "use client";
-import { aiWsUrl, aiWebSocket } from '../../../lib/ai';
+import { aiWsProtocols, aiWsUrl } from '../../../lib/ai';
 import React, { FormEvent, useEffect, useState } from 'react';
 import styles from './Meesage.module.css';
 import { Send, MessageSquare, HelpCircle, BarChart2 } from "lucide-react";
@@ -29,7 +29,7 @@ export default function Message({message = [], onSendMessage}: MessageProps) {
 
     useEffect(() => {
         const wsUrl = aiWsUrl("/api/v1/ws/qa");
-        const ws = aiWebSocket(wsUrl);
+        const ws = new WebSocket(wsUrl, aiWsProtocols());
 
         ws.onmessage = (event) => {
             try {

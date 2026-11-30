@@ -1,5 +1,6 @@
 "use client";
-import { aiFetch } from '../../../lib/ai';
+import { aiFetch, currentSession } from '../../../lib/ai';
+import api from '../../../services/api';
 import React, { useCallback, useRef, useState } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
@@ -31,6 +32,8 @@ export default function SlideViewer({ onSlideChange }: SlideViewerProps) {
   // Trạng thái chia sẻ slide cho sinh viên của phiên hiện tại
   const [shareStatus, setShareStatus] = useState<'idle' | 'uploading' | 'shared' | 'failed'>('idle');
 
+  const [archiveMessage, setArchiveMessage] = useState('');
+
   const reportSlideChange = useCallback((slideNumber: number) => {
     onSlideChange?.(slideNumber);
     aiFetch("/api/v1/slides/event", {
@@ -60,6 +63,19 @@ export default function SlideViewer({ onSlideChange }: SlideViewerProps) {
         body: pdf,
       });
       setShareStatus(res.ok ? 'shared' : 'failed');
+      const sessionId = currentSession();
+      if (res.ok && sessionId) {
+        const form = new FormData();
+        form.append('file', pdf);
+        try {
+          await api.post('/auth/lecturer/sessions/' + encodeURIComponent(sessionId) + '/materials', form, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          });
+          setArchiveMessage('Đã lưu vào tài liệu buổi học');
+        } catch {
+          setArchiveMessage('Chưa lưu được slide. Bạn có thể tải lại trong Tài liệu lớp học.');
+        }
+      }
     } catch {
       setShareStatus('failed');
     }
@@ -101,6 +117,7 @@ export default function SlideViewer({ onSlideChange }: SlideViewerProps) {
               {shareStatus === 'uploading' && 'Đang chia sẻ cho sinh viên...'}
               {shareStatus === 'shared' && 'Đã chia sẻ cho sinh viên'}
               {shareStatus === 'failed' && 'Chia sẻ thất bại'}
+              {archiveMessage && <span role="status"> · {archiveMessage}</span>}
             </span>
           </>
         )}

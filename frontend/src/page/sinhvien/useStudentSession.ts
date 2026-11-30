@@ -61,14 +61,14 @@ export function useStudentSession(sessionId: string | null, enabled: boolean) {
   }, [sessionId, enabled]);
 
   useEffect(() => {
-    if (!enabled || !sessionId || info?.status !== "SCHEDULED") return;
+    if (!enabled || !sessionId || !["SCHEDULED", "LIVE"].includes(info?.status || "")) return;
     let stopped = false;
     const timer = window.setInterval(async () => {
       try {
         const fresh: SessionInfo = await studentService.getSession(sessionId);
         if (stopped) return;
         setInfo(fresh);
-        if (fresh.status === "LIVE") {
+        if (fresh.status === "LIVE" && !joinedRef.current) {
           await studentService.joinSession(sessionId);
           joinedRef.current = true;
         }
@@ -77,6 +77,7 @@ export function useStudentSession(sessionId: string | null, enabled: boolean) {
         const data = (err as { response?: { data?: { code?: string; message?: string } } }).response?.data;
         if (!stopped && data?.code === "session_closed") {
           setError(data.message || "Phiên học đã kết thúc hoặc bị huỷ.");
+          setInfo(previous => previous ? { ...previous, status: "ENDED" } : previous);
         }
       }
     }, 8000);

@@ -1,105 +1,93 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { useLocation, useNavigate } from "@/lib/router-compat";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isAxiosError } from "axios";
+import { useNavigate } from "@/lib/router-compat";
+import { classJoinCode } from "@/lib/class-join";
 import {
-  Home,
-  BookOpen,
-  MessageSquare,
-  FileText,
-  Settings,
-  Radio,
-  ArrowLeft,
   X,
   CameraIcon,
   Hash,
+  QrCode,
 } from "lucide-react";
 import authService from "../../services/auth.service";
 import api from "../../services/api";
 import studentService from "../../services/student.service";
 import styles from "./home.module.css";
-
-// Trang chủ sinh viên (giao diện lấy từ /sinhvien/app/home).
-// Các trang khác trong sidebar chưa được ghép nên tạm khóa.
-
-type ClassItem = {
-  id: string;
-  code: string;
-  name: string;
-  lecturerName: string;
-  status: "ongoing" | "upcoming";
-  liveSession: { id: string; title: string; startedAt: string | null } | null;
-  nextStartTime: string | null;
-  // Buổi đã lên lịch nhưng giảng viên chưa bấm bắt đầu -> vào "phòng chờ"
-  nextSession: { id: string; title: string; startTime: string | null; endTime: string | null } | null;
-};
+import StudentDashboard from "./StudentDashboard";
+import StudentClasses, { type StudentClass } from "./StudentClasses";
+import ClassQrScanner from "./ClassQrScanner";
+import dashboardStyles from "./studentDashboard.module.css";
 
 type JoinScreen = "none" | "scanQr" | "enterCode";
 
-const NAV_ITEMS = [
-  { label: "Home", href: "/sinhvien", icon: Home, ready: true },
-  { label: "My class", href: "/my-class", icon: BookOpen, ready: false },
-  { label: "Live lessons", href: "/live-lession", icon: Radio, ready: false },
-  { label: "Question grouping", href: "/question", icon: MessageSquare, ready: false },
-  { label: "Lesson Summary", href: "/summary", icon: FileText, ready: false },
-];
-
-const SETTING_NAV_ITEM = { label: "Setting", href: "/setting", icon: Settings, ready: false };
-
-const waitingText = (s: { startTime: string | null; endTime: string | null }) => {
-  if (!s.startTime) return "Đã lên lịch · chờ giảng viên bắt đầu";
-  const now = Date.now();
-  const start = new Date(s.startTime).getTime();
-  const end = s.endTime ? new Date(s.endTime).getTime() : Infinity;
-  const range = `${formatDateTime(s.startTime)}${s.endTime ? ` – ${formatDateTime(s.endTime)}` : ""}`;
-  return now >= start && now <= end
-    ? `Đã đến giờ (${range}) · chờ giảng viên bắt đầu`
-    : `Buổi tới: ${range}`;
-};
-
-const QR_NOTICE = "Tham gia bằng mã QR sẽ được bổ sung sau. Hiện bạn hãy dùng mã lớp.";
-
-const formatDateTime = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleString("vi-VN", {
-        hour: "2-digit",
-        minute: "2-digit",
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      })
-    : "";
-
-export default function StudentHome() {
+export default function StudentHome({ showMyClasses = false, showSchedulePage = false, showKeywords = false, materialFilter, initialClassId }: {
+  showMyClasses?: boolean;
+  showSchedulePage?: boolean;
+  showKeywords?: boolean;
+  initialClassId?: string;
+  materialFilter?: { classId?: string; sessionId?: string };
+}) {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
 
   const user = authService.getCurrentUser();
   const studentName: string = user?.full_name || "";
-  const initial = studentName.trim().charAt(0).toUpperCase() || "?";
 
-  const [activeTab, setActiveTab] = useState<"ongoing" | "upcoming">("ongoing");
-  const [joinScreen, setJoinScreen] = useState<JoinScreen>("none");
-  const [classCodeInput, setClassCodeInput] = useState("");
-  const [notice, setNotice] = useState("");
+  const [initialJoinCode] = useState(() => typeof window === "undefined" ? null : classJoinCode(window.location.search));
+  const [joinScreen, setJoinScreen] = useState<JoinScreen>(initialJoinCode ? "enterCode" : "none");
+  const [classCodeInput, setClassCodeInput] = useState(initialJoinCode ?? "");
   const [joinError, setJoinError] = useState("");
   const [joining, setJoining] = useState(false);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [classes, setClasses] = useState<StudentClass[]>([]);
+  const [classesLoading, setClassesLoading] = useState(true);
   const [classesError, setClassesError] = useState("");
   const [classesNotice, setClassesNotice] = useState("");
+  const [membershipVersion, setMembershipVersion] = useState(0);
 
-  const loadClasses = useCallback(async () => {
+  const loadClasses = useCallback(async (signal: AbortSignal) => {
     try {
-      setClasses(await studentService.getMyClasses());
-      setClassesError("");
+      const current = await studentService.getMyClasses(signal);
+      if (!signal.aborted) {
+        setClasses(current);
+        setClassesError("");
+      }
     } catch {
-      setClassesError("Không tải được danh sách lớp. Vui lòng thử lại.");
+      if (!signal.aborted) setClassesError("Không tải được danh sách lớp. Vui lòng thử lại.");
+    } finally {
+      if (!signal.aborted) setClassesLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadClasses();
-  }, [loadClasses]);
+    if (!initialJoinCode) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("join");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, [initialJoinCode]);
+
+  useEffect(() => {
+    if (!showMyClasses) return;
+    const controller = new AbortController();
+    let loading = false;
+    const refresh = async () => {
+      if (loading || document.visibilityState !== "visible") return;
+      loading = true;
+      try {
+        await loadClasses(controller.signal);
+      } finally {
+        loading = false;
+      }
+    };
+    const initial = window.setTimeout(refresh, 0);
+    const timer = window.setInterval(refresh, 10_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loadClasses, showMyClasses, membershipVersion]);
 
   const handleJoinByCode = async () => {
     const code = classCodeInput.trim();
@@ -109,29 +97,16 @@ export default function StudentHome() {
     try {
       const result = await studentService.joinClassByCode(code);
       setClassCodeInput("");
-      if (result.session?.id) {
-        navigate(`/room?session=${encodeURIComponent(result.session.id)}`);
-        return;
-      }
-      await loadClasses();
-      setActiveTab("upcoming");
       setJoinScreen("none");
-      setClassesNotice(
-        `Đã tham gia lớp ${result.class?.name ?? ""}. Hiện chưa có buổi học nào sắp diễn ra.`,
-      );
-    } catch (err: any) {
-      setJoinError(
-        err.response?.data?.message ||
-          (err.response ? "Không thể tham gia lớp. Vui lòng thử lại." : "Không kết nối được máy chủ."),
-      );
+      setClassesNotice(result.class?.name ?? code);
+      setMembershipVersion(version => version + 1);
+    } catch (error: unknown) {
+      const response = isAxiosError<{ message?: string }>(error) ? error.response : undefined;
+      setJoinError(response?.data?.message || "Không thể tham gia lớp. Vui lòng thử lại.");
     } finally {
       setJoining(false);
     }
   };
-
-  const ongoingClasses = classes.filter((c) => c.status === "ongoing");
-  const upcomingClasses = classes.filter((c) => c.status === "upcoming");
-  const visibleClasses = activeTab === "ongoing" ? ongoingClasses : upcomingClasses;
 
   const handleLogout = async () => {
     try {
@@ -144,252 +119,126 @@ export default function StudentHome() {
   };
 
   const closeJoin = () => {
-    setNotice("");
     setJoinError("");
     setJoinScreen("none");
   };
 
-  if (joinScreen === "scanQr") {
-    return (
-      <div className={styles.page}>
-        <div className={styles.joinScreen}>
-          <button className={styles.backButton} onClick={closeJoin}>
-            <ArrowLeft size={18} /> Quay lại
-          </button>
-          <h1 className={styles.joinScreenTitle}>Quét mã QR</h1>
-          <div className={styles.scanBox}>
-            <span className={`${styles.scanCorner} ${styles.scanCornerTL}`} />
-            <span className={`${styles.scanCorner} ${styles.scanCornerTR}`} />
-            <span className={`${styles.scanCorner} ${styles.scanCornerBL}`} />
-            <span className={`${styles.scanCorner} ${styles.scanCornerBR}`} />
-            <button
-              type="button"
-              className={styles.scanCameraCircle}
-              onClick={() => setNotice(QR_NOTICE)}
-              aria-label="Quét mã QR"
-              style={{ border: "none", cursor: "pointer" }}
-            >
-              <CameraIcon />
-            </button>
-          </div>
-          <p className={styles.scanHint}>Đưa mã QR vào khung hình</p>
-          {notice && <p className={styles.noticeText}>{notice}</p>}
-        </div>
-      </div>
-    );
-  }
+  const fillScannedCode = useCallback((raw: string) => {
+    const value = raw.trim();
+    let code = value;
+    if (/^https?:\/\//i.test(value)) {
+      try {
+        const url = new URL(value);
+        if (url.origin !== window.location.origin) return false;
+        code = classJoinCode(url.search) ?? url.searchParams.get("code") ?? url.searchParams.get("classCode") ?? "";
+      } catch {
+        return false;
+      }
+    }
+    if (!/^[\p{L}\p{N}_-]{1,30}$/u.test(code)) return false;
+    setClassCodeInput(code.toUpperCase());
+    setJoinError("");
+    setJoinScreen("enterCode");
+    return true;
+  }, []);
 
-  if (joinScreen === "enterCode") {
-    return (
-      <div className={styles.page}>
-        <div className={styles.joinScreen}>
-          <div className={styles.modalCard}>
-            <div className={styles.modalTopBar}>
-              <button
-                type="button"
-                className={styles.modalTopBarBrand}
-                onClick={() => navigate("/")}
-                aria-label="Về trang chủ"
-              >
-                <img src="/Ai.png" alt="Logo" className={styles.modalTopBarLogo} /> ClassBridge
-              </button>
-              <button className={styles.modalCloseBtn} onClick={closeJoin}>
-                <X size={16} />
-              </button>
-            </div>
+  const joinDialog = useRef<HTMLDialogElement>(null);
+  const joinMenu = useRef<HTMLDetailsElement>(null);
 
-            <h1 className={styles.modalTitle}>Nhập mã lớp</h1>
+  useEffect(() => {
+    const dismissOutside = (event: PointerEvent) => {
+      const menu = joinMenu.current;
+      if (menu?.open && !event.composedPath().includes(menu)) menu.open = false;
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      const menu = joinMenu.current;
+      if (event.key !== "Escape" || !menu?.open) return;
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, []);
 
-            <div className={styles.selectField}>
-              <Hash size={16} className={styles.selectFieldIcon} />
-              <input
-                type="text"
-                className={styles.selectFieldInput}
-                placeholder="Nhập mã lớp học"
-                value={classCodeInput}
-                onChange={(e) => {
-                  setClassCodeInput(e.target.value.toUpperCase());
-                  setJoinError("");
-                }}
-                onKeyDown={(e) => e.key === "Enter" && handleJoinByCode()}
-                maxLength={30}
-              />
-            </div>
+  const openJoin = (screen: "enterCode" | "scanQr") => {
+    if (joinMenu.current) joinMenu.current.open = false;
+    setJoinScreen(screen);
+  };
 
-            <div className={styles.modalActions}>
-              <button className={styles.cancelBtn} onClick={closeJoin}>
-                Hủy
-              </button>
-              <button
-                className={styles.joinBtn}
-                disabled={!classCodeInput.trim() || joining}
-                onClick={handleJoinByCode}
-              >
-                {joining ? "Đang tham gia..." : "Tham gia"}
-              </button>
-            </div>
-            {joinError && <p className={styles.errorText} role="alert">{joinError}</p>}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    const dialog = joinDialog.current;
+    if (!dialog) return;
+    if (joinScreen !== "none" && !dialog.open) dialog.showModal();
+    if (joinScreen === "none" && dialog.open) dialog.close();
+  }, [joinScreen]);
 
   return (
-    <div className={styles.page}>
-      <header className={styles.topbar}>
-        <div className={styles.logoArea}>
-          <button
-            type="button"
-            className={styles.logoText}
-            onClick={() => navigate("/")}
-            aria-label="Về trang chủ"
-          >
-            <img src="/logoclass-transparent.png" alt="Logo" /> ClassBridge
-          </button>
-        </div>
-
-        <div className={styles.topbarActions}>
-          <button className={styles.bellButton} aria-label="Thông báo">🔔</button>
-          <span className={styles.userLabel} title="Tài khoản đang đăng nhập">Sinh viên: {studentName || '—'}</span>
-          <div className={styles.avatar} title={studentName}>{initial}</div>
-          <button className={styles.logoutBtn} onClick={handleLogout}>
-            Đăng xuất
-          </button>
-        </div>
-      </header>
-
-      <div className={styles.body}>
-        <aside className={styles.sidebar}>
-          <nav className={styles.navMenu}>
-            {NAV_ITEMS.map(({ label, href, icon: Icon, ready }) => (
-              <button
-                key={href}
-                type="button"
-                disabled={!ready}
-                title={ready ? undefined : "Sắp ra mắt"}
-                onClick={() => navigate(href)}
-                className={`${styles.navItem} ${pathname === href ? styles.navItemActive : ""} ${
-                  ready ? "" : styles.navItemDisabled
-                }`}
-              >
-                <Icon size={18} />
-                <span>{label}</span>
+    <StudentDashboard
+      key={user?.email ?? studentName}
+      account={user?.email ?? studentName}
+      showMyClasses={showMyClasses}
+      showSchedulePage={showSchedulePage}
+      showKeywords={showKeywords}
+      materialFilter={materialFilter}
+      onLogout={handleLogout}
+      joinNotice={classesNotice}
+      membershipVersion={membershipVersion}
+      joinActions={(language) => (
+        <>
+          <details ref={joinMenu}>
+            <summary><QrCode size={15} aria-hidden="true" />{language === "vi" ? "Nhập mã / Quét QR" : "Enter code / Scan QR"}</summary>
+            <div>
+              <button type="button" onClick={() => openJoin("enterCode")}>
+                <Hash size={16} />{language === "vi" ? "Nhập mã lớp" : "Enter class code"}
               </button>
-            ))}
-            <div className={styles.sidebarDivider}>
-              <button
-                type="button"
-                disabled={!SETTING_NAV_ITEM.ready}
-                title="Sắp ra mắt"
-                className={`${styles.navItem} ${styles.navItemDisabled}`}
-              >
-                <SETTING_NAV_ITEM.icon size={18} />
-                <span>{SETTING_NAV_ITEM.label}</span>
+              <button type="button" onClick={() => openJoin("scanQr")}>
+                <CameraIcon size={16} />{language === "vi" ? "Quét mã QR" : "Scan QR code"}
               </button>
             </div>
-          </nav>
-        </aside>
-
-        <main className={styles.main}>
-          <h1 className={styles.greetingTitle}>Xin chào, {studentName}!</h1>
-          <p className={styles.greetingSubtitle}>
-            Tham gia lớp học để bắt đầu hành trình học tập cùng ClassBridge.
-          </p>
-
-          <h2 className={styles.sectionTitle}>Tham gia lớp học</h2>
-          <div className={styles.joinGrid}>
-            <button className={styles.joinCardPrimary} onClick={() => setJoinScreen("scanQr")}>
-              <span className={styles.joinIconWrap}>
-                <CameraIcon />
-              </span>
-              <div className={styles.joinTitle}>Quét mã QR</div>
-              <div className={styles.joinSubtitle}>Dùng camera để quét mã lớp</div>
-            </button>
-
-            <button className={styles.joinCard} onClick={() => setJoinScreen("enterCode")}>
-              <span className={styles.joinIconWrap}>
-                <Hash />
-              </span>
-              <div className={styles.joinTitle}>Nhập mã lớp</div>
-              <div className={styles.joinSubtitle}>Nhập mã lớp do giảng viên cung cấp</div>
-            </button>
-          </div>
-
-          <div className={styles.classBox}>
-            <div className={styles.classBoxHeader}>
-              <h2 className={styles.sectionTitle}>Các lớp học của tôi</h2>
-            </div>
-
-            <div className={styles.tabs}>
-              <button
-                className={`${styles.tab} ${activeTab === "ongoing" ? styles.tabActive : ""}`}
-                onClick={() => setActiveTab("ongoing")}
-              >
-                Đang diễn ra ({ongoingClasses.length})
-              </button>
-              <button
-                className={`${styles.tab} ${activeTab === "upcoming" ? styles.tabActive : ""}`}
-                onClick={() => setActiveTab("upcoming")}
-              >
-                Sắp tới ({upcomingClasses.length})
-              </button>
-            </div>
-
-            {classesNotice && <p className={styles.noticeText}>{classesNotice}</p>}
-            {classesError && <p className={styles.errorText} role="alert">{classesError}</p>}
-            {!classesError && visibleClasses.length === 0 && (
-              <p className={styles.emptyText}>
-                {classes.length === 0
-                  ? "Bạn chưa tham gia lớp nào. Hãy nhập mã lớp do giảng viên cung cấp."
-                  : "Không có lớp nào ở mục này."}
-              </p>
-            )}
-
-            {visibleClasses.map((c) => (
-              <div key={c.id} className={styles.classCard}>
-                <span className={styles.classIcon}>📘</span>
-                <div className={styles.classInfo}>
-                  <div className={styles.classTitle}>
-                    {c.code} - {c.name}
-                  </div>
-                  <div className={styles.classInstructor}>{c.lecturerName}</div>
-                  <div className={styles.classMeta}>
-                    {c.liveSession
-                      ? `Đang học: ${c.liveSession.title}`
-                      : c.nextSession
-                        ? waitingText(c.nextSession)
-                        : "Chưa có buổi học sắp diễn ra"}
-                  </div>
+          </details>
+          <dialog ref={joinDialog} className={dashboardStyles.joinDialog} onClose={closeJoin} aria-labelledby="join-dialog-title">
+            <button type="button" className={dashboardStyles.joinDialogClose} onClick={closeJoin}
+              aria-label={language === "vi" ? "Đóng" : "Close"}><X size={20} /></button>
+            {joinScreen === "scanQr" ? (
+              <>
+                <h2 id="join-dialog-title">{language === "vi" ? "Quét mã QR" : "Scan QR code"}</h2>
+                <ClassQrScanner language={language} onCode={fillScannedCode} />
+                <div className={dashboardStyles.qrFooter}>
+                  <button type="button" onClick={() => setJoinScreen("enterCode")}>
+                    <Hash size={16} aria-hidden="true" />{language === "vi" ? "Nhập mã lớp" : "Enter class code"}
+                  </button>
                 </div>
-                {!c.liveSession && c.nextSession && (
-                  <button
-                    type="button"
-                    className={styles.joinClassBtn}
-                    onClick={() => navigate(`/room?session=${encodeURIComponent(c.nextSession!.id)}`)}
-                  >
-                    Vào phòng chờ
+              </>
+            ) : (
+              <form onSubmit={(event) => { event.preventDefault(); void handleJoinByCode(); }}>
+                <h2 id="join-dialog-title">{language === "vi" ? "Nhập mã lớp" : "Enter class code"}</h2>
+                <p>{language === "vi" ? "Dùng mã tham gia do giảng viên cung cấp." : "Use the join code provided by your lecturer."}</p>
+                <label className={styles.selectField}>
+                  <Hash size={16} aria-hidden="true" />
+                  <input className={styles.selectFieldInput} maxLength={30} value={classCodeInput}
+                    aria-label={language === "vi" ? "Mã lớp" : "Class code"}
+                    onChange={(event) => { setClassCodeInput(event.target.value.toUpperCase()); setJoinError(""); }} />
+                </label>
+                {joinError && <p className={styles.errorText} role="alert">{language === "vi" ? joinError : "Could not join the class. Check the code and try again."}</p>}
+                <div className={styles.modalActions}>
+                  <button type="button" className={styles.cancelBtn} onClick={closeJoin}>{language === "vi" ? "Hủy" : "Cancel"}</button>
+                  <button type="submit" className={styles.joinBtn} disabled={!classCodeInput.trim() || joining}>
+                    {joining ? (language === "vi" ? "Đang tham gia…" : "Joining…") : (language === "vi" ? "Tham gia" : "Join")}
                   </button>
-                )}
-                {c.liveSession && (
-                  <button
-                    type="button"
-                    className={styles.joinClassBtn}
-                    onClick={() => navigate(`/room?session=${encodeURIComponent(c.liveSession!.id)}`)}
-                  >
-                    Vào lớp
-                  </button>
-                )}
-                <span
-                  className={c.status === "ongoing" ? styles.statusOngoing : styles.statusUpcoming}
-                >
-                  {c.status === "ongoing" ? "Đang diễn ra" : "Sắp diễn ra"}
-                </span>
-              </div>
-            ))}
-          </div>
-        </main>
-      </div>
-    </div>
+                </div>
+              </form>
+            )}
+          </dialog>
+        </>
+      )}
+    >
+      {(query, language, openDetails) => <StudentClasses key={initialClassId} initialClassId={initialClassId} classes={classes} loading={classesLoading}
+        error={Boolean(classesError)} query={query} language={language} onDetails={openDetails}
+        membershipVersion={membershipVersion} onRetry={() => setMembershipVersion(version => version + 1)} />}
+    </StudentDashboard>
   );
 }

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import studentService from "../../services/student.service";
-import { aiFetch, aiWsUrl, aiWebSocket, isAiAccessStatus } from "../../lib/ai";
+import { aiFetch, aiWebSocket, aiWsProtocols, aiWsUrl, isAiAccessStatus } from "../../lib/ai";
 import QAToast from "../../components/room/QAToast/QAToast";
 
 interface QuestionItem {
@@ -122,7 +122,7 @@ export default function StudentClassroom() {
   // Đã xếp hạng sẵn ở backend theo total_count giảm dần.
   useEffect(() => {
     const wsUrl = aiWsUrl("/api/v1/ws/qa");
-    const ws = aiWebSocket(wsUrl);
+    const ws = new WebSocket(wsUrl, aiWsProtocols());
 
     ws.onmessage = (event) => {
       try {
@@ -282,7 +282,7 @@ export default function StudentClassroom() {
       flexDirection: "column", 
       background: "#0b1120", 
       color: "#f8fafc", 
-      fontFamily: "sans-serif",
+      fontFamily: "Inter, system-ui, -apple-system, sans-serif",
       boxSizing: "border-box",
       overflow: "hidden"
     }}>

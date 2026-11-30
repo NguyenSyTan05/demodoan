@@ -3,9 +3,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
-import { FileText, Presentation } from 'lucide-react';
-import { aiFetch, aiWsUrl, aiWebSocket } from '../../../lib/ai';
-import styles from '../SlideViewer/SlideViewer.module.css';
+import { Presentation } from 'lucide-react';
+import { aiFetch, aiWebSocket, aiWsUrl } from '../../../lib/ai';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -30,12 +29,19 @@ const RESYNC_MS = 3000;
  * nếu kết nối rơi thì tự nối lại, và cứ RESYNC_MS giây lại đọc GET /slides/state để sửa trang
  * bị lệch (không phụ thuộc vào việc không mất tin nhắn nào).
  */
-export default function SlideFollower() {
+export default function SlideFollower({ onPageChange, emptyTitle, emptyDescription }: {
+  onPageChange: (page: number, total: number) => void;
+  emptyTitle: string;
+  emptyDescription: string;
+}) {
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(1);
   const [numPages, setNumPages] = useState(0);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [pageRatio, setPageRatio] = useState(16 / 9);
+  const containerRef = useRef<HTMLDivElement>(null);
   const versionRef = useRef(0);
   const urlRef = useRef<string | null>(null);
 
@@ -114,55 +120,36 @@ export default function SlideFollower() {
     };
   }, []);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
   const shownPage = numPages ? Math.min(page, numPages) : page;
+  useEffect(() => {
+    onPageChange(shownPage, numPages);
+  }, [shownPage, numPages, onPageChange]);
 
+  const width = Math.floor(Math.min(size.width, size.height * pageRatio));
   return (
-    <div className={styles.container}>
-      <div className={styles.headerBadge}>
-        <span className={styles.badgeTag}>
-          <FileText className="w-3.5 h-3.5" /> SLIDES
-        </span>
-        {fileUrl && (
-          <>
-            <span className={styles.badgeDivider}>|</span>
-            <span className={styles.badgeSharer}>
-              {shownPage} / {numPages || '?'}
-            </span>
-          </>
-        )}
-      </div>
-
-      <div className={styles.contentArea}>
-        {!fileUrl ? (
-          <div className={styles.emptyBox}>
-            <div className={styles.iconWrapper}>
-              <Presentation className="w-10 h-10 stroke-[1.5]" />
-            </div>
-            <h3 className={styles.emptyTitle}>Giảng viên chưa chia sẻ slide</h3>
-            <p className={styles.emptyDesc}>
-              {error || 'Slide sẽ tự hiện ở đây khi giảng viên tải lên, và tự chuyển trang theo giảng viên.'}
-            </p>
-          </div>
-        ) : (
-          <div className={styles.viewerWrapper}>
-            <div className={styles.pdfPage}>
-              <Document
-                file={fileUrl}
-                onLoadSuccess={({ numPages: total }) => setNumPages(total)}
-                loading={<p className={styles.loadingText}>Đang tải slide...</p>}
-                error={<p className={styles.loadingText}>Không hiển thị được file PDF.</p>}
-              >
-                <Page pageNumber={shownPage} width={640} />
-              </Document>
-            </div>
-            <div className={styles.navBar}>
-              <span className={styles.pageIndicator}>
-                {filename ? `${filename} · ` : ''}Slide {shownPage} / {numPages || '?'} (theo giảng viên)
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
+    <div ref={containerRef} className="grid h-full min-h-0 min-w-0 place-items-center overflow-hidden text-slate-900" aria-label={filename || 'Slides'}>
+      {!fileUrl ? <div className="px-4 text-center">
+        <Presentation size={36} className="mx-auto mb-3 text-blue-600" aria-hidden />
+        <h2 className="text-base font-semibold">{emptyTitle}</h2>
+        <p className="mt-1 text-sm text-slate-600">{error || emptyDescription}</p>
+      </div> : <Document file={fileUrl} onLoadSuccess={({ numPages: total }) => setNumPages(total)}
+        loading={<p>Đang tải slide…</p>} error={<p>Không hiển thị được file PDF.</p>}>
+        {numPages > 0 && width > 0 && <Page pageNumber={shownPage} width={width}
+          onLoadSuccess={pdfPage => {
+            const { width: pageWidth, height } = pdfPage.getViewport({ scale: 1 });
+            setPageRatio(pageWidth / height);
+          }} />}
+      </Document>}
     </div>
   );
 }

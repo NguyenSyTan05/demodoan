@@ -1,0 +1,486 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { Camera, ChevronLeft, ChevronRight, FileUp, ListChecks, Lock, MessageSquare, Mic, MonitorUp, PenTool, Sparkles, Users, X } from "lucide-react";
+import { aiFetch } from "@/lib/ai";
+import api from "@/services/api";
+import type { TranScript } from "@/types";
+import { control, primary, SlideAnnotation, StageVideo } from "./LiveClassroomView";
+import { LecturerPollStage, LecturerQuickPoll, type LecturerPoll } from "./LecturerQuickPoll";
+import { useRoomMedia } from "./useRoomMedia";
+
+const SlideFollower = dynamic(() => import("@/components/room/SlideFollower/SlideFollower"), { ssr: false });
+
+type Session = { id: string; title: string; className: string; status: string; deliveryMode: string; studentCount: number };
+type Question = { id: string; text: string; timestamp: string };
+type Cluster = { representative_id: string; representative_text: string; total_count: number; questions: Question[] };
+type Answer = { representative_id: string; answer_text: string };
+type Author = { clientId: string; studentName: string | null; studentEmail: string | null };
+type SessionMaterial = {
+  fileId: string;
+  fileName: string;
+  extension: string;
+  firstSlide: { number: number; title: string | null; text: string | null; imageUrl: string | null } | null;
+  previewUrl: string | null;
+};
+
+interface Props {
+  sessionId: string;
+  enTrans: TranScript[];
+  vnTrans: TranScript[];
+  speechLang: "auto" | "en" | "vi";
+  onSpeechLang: (value: Props["speechLang"]) => void;
+  onMic: (isMuted: boolean) => Promise<boolean>;
+  onRoomStatus: (active: boolean) => void;
+  onExit: () => void;
+}
+
+const apiRoot = "/auth/lecturer/sessions/";
+const input = "w-full rounded-xl border border-slate-200 px-3 py-2 text-sm";
+const captionModes = ["EN", "VI", "ALL"] as const;
+type CaptionMode = (typeof captionModes)[number];
+const compactControl = "max-[1280px]:size-9 max-[1280px]:gap-0 max-[1280px]:px-0";
+const compactLabel = "max-[1280px]:sr-only";
+
+export default function LecturerClassroomView(props: Props) {
+  const [session, setSession] = useState<Session>();
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const request = new AbortController();
+    let loading = false;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const { data } = await api.get<{ session: Session }>(apiRoot + encodeURIComponent(props.sessionId), { signal: request.signal });
+        if (!request.signal.aborted) { setSession(data.session); setError(false); props.onRoomStatus(data.session.status === "live"); }
+      } catch {
+        if (!request.signal.aborted) setError(true);
+      } finally {
+        loading = false;
+      }
+    }
+    void load();
+    const timer = window.setInterval(load, 8_000);
+    return () => { request.abort(); window.clearInterval(timer); props.onRoomStatus(false); };
+  }, [props.sessionId, props.onRoomStatus, retry]);
+
+  if (!session || session.status !== "live") return <main className="grid min-h-dvh place-items-center bg-[#0b132b] px-6 text-center text-white">
+    <div>
+      <p role={error ? "alert" : "status"}>{error ? "Không tải được phòng học hoặc bạn không phụ trách buổi này." :
+        session ? "Buổi học chưa bắt đầu hoặc đã kết thúc." : "Đang vào phòng học…"}</p>
+      <div className="mt-3 flex justify-center gap-2">
+        {error && <button className={primary} type="button" onClick={() => { setError(false); setRetry(value => value + 1); }}>Thử lại</button>}
+        <button className={control} type="button" onClick={props.onExit}>Về danh sách buổi học</button>
+      </div>
+    </div>
+  </main>;
+  return <LecturerRoom {...props} session={session} />;
+}
+
+function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { session: Session }) {
+  const sid = session.id;
+  const path = apiRoot + encodeURIComponent(sid);
+  const quickPath = path + "/quick-questions";
+  const isOnline = session.deliveryMode?.toUpperCase() === "ONLINE";
+  const media = useRoomMedia(isOnline);
+  const [chat, setChat] = useState(false);
+  const [pen, setPen] = useState(false);
+  const [mic, setMic] = useState(false);
+  const [micBusy, setMicBusy] = useState(false);
+  const [slides, setSlides] = useState({ page: 1, total: 0 });
+  const [material, setMaterial] = useState<SessionMaterial | null>(null);
+  const [preview, setPreview] = useState({ fileId: "", src: "" });
+  const [sharingFile, setSharingFile] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [captionMode, setCaptionMode] = useState<CaptionMode>("ALL");
+  const [poll, setPoll] = useState<LecturerPoll>();
+  const [closing, setClosing] = useState(false);
+  const [pollReload, setPollReload] = useState(0);
+  const [groups, setGroups] = useState<Cluster[]>([]);
+  const [answers, setAnswers] = useState<Answer[]>([]);
+  const [authors, setAuthors] = useState<Author[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [replying, setReplying] = useState("");
+  const [qaError, setQaError] = useState(false);
+  const [qaReload, setQaReload] = useState(0);
+  const quickDialog = useRef<HTMLDialogElement>(null);
+  const participants = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const syncedMaterial = useRef<string | null>(null);
+  const onPageChange = useCallback((page: number, total: number) => setSlides({ page, total }), []);
+  const materialFileId = material?.fileId || "";
+
+  useEffect(() => {
+    const request = new AbortController();
+    let loading = false;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const { data } = await api.get<{ material: SessionMaterial | null }>(path + "/materials", { signal: request.signal });
+        if (!request.signal.aborted) setMaterial(data.material);
+      } catch {
+        // The room can still run normally when a session has no imported material.
+      } finally { loading = false; }
+    }
+    void load();
+    const timer = window.setInterval(load, 30_000);
+    return () => { request.abort(); window.clearInterval(timer); };
+  }, [path]);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+    const previewUrl = material?.previewUrl;
+    if (!previewUrl || !previewUrl.startsWith("/")) return () => { active = false; };
+    void api.get<Blob>(previewUrl, { responseType: "blob" })
+      .then(({ data }) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(data);
+        setPreview({ fileId: materialFileId, src: objectUrl });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [materialFileId, material?.previewUrl]);
+
+  useEffect(() => {
+    const previewUrl = material?.previewUrl;
+    if (!material || !previewUrl || material.extension !== "pdf" || syncedMaterial.current === material.fileId) return;
+    const importedMaterial: SessionMaterial = material;
+    const importedPreviewUrl: string = previewUrl;
+    let active = true;
+    async function syncImportedPdf() {
+      try {
+        const stateResponse = await aiFetch("/api/v1/slides/state", { cache: "no-store" }, sid);
+        if (!stateResponse.ok || !active) return;
+        const state = await stateResponse.json() as { has_file?: boolean };
+        if (state.has_file) {
+          syncedMaterial.current = importedMaterial.fileId;
+          return;
+        }
+        const source = importedPreviewUrl.startsWith("/")
+          ? await api.get<Blob>(importedPreviewUrl, { responseType: "blob" }).then(({ data }) => data)
+          : await fetch(importedPreviewUrl).then(response => {
+            if (!response.ok) throw new Error();
+            return response.blob();
+          });
+        if (!active) return;
+        const response = await aiFetch("/api/v1/slides/file", {
+          method: "POST",
+          headers: { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(importedMaterial.fileName) },
+          body: source,
+        }, sid);
+        if (!response.ok) throw new Error();
+        syncedMaterial.current = importedMaterial.fileId;
+      } catch {
+        // The persisted preview remains visible; the next material refresh can retry the sync.
+      }
+    }
+    void syncImportedPdf();
+    return () => { active = false; };
+  }, [material, sid]);
+
+  useEffect(() => {
+    const request = new AbortController();
+    let loading = false;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const { data } = await api.get<{ questions: LecturerPoll[] }>(quickPath, { signal: request.signal });
+        if (!request.signal.aborted) setPoll(data.questions.find(item => item.isOpen && ["POLL", "MULTIPLE_CHOICE", "TRUE_FALSE"].includes(item.questionType)));
+      } catch {
+        if (!request.signal.aborted) setNotice("Không tải được câu hỏi nhanh. Hệ thống sẽ thử lại.");
+      } finally { loading = false; }
+    }
+    void load();
+    const timer = window.setInterval(load, 4000);
+    return () => { request.abort(); window.clearInterval(timer); };
+  }, [quickPath, pollReload]);
+
+  useEffect(() => {
+    if (!chat) return;
+    const request = new AbortController();
+    let loading = false;
+    let previousQuestions = "";
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const [questionsResponse, answersResponse] = await Promise.all([
+          aiFetch("/api/v1/questions", { signal: request.signal }, sid),
+          aiFetch("/api/v1/answers", { signal: request.signal }, sid),
+        ]);
+        if (!questionsResponse.ok || !answersResponse.ok) throw new Error();
+        const { questions } = await questionsResponse.json() as { questions: Question[] };
+        const { answers } = await answersResponse.json() as { answers: Answer[] };
+        if (request.signal.aborted) return;
+        setAnswers(answers);
+        const fingerprint = JSON.stringify(questions);
+        if (fingerprint !== previousQuestions) {
+          const metadata = api.get<{ items: Author[] }>("/learning/sessions/" + encodeURIComponent(sid) + "/questions", { signal: request.signal })
+            .then(({ data }) => { if (!request.signal.aborted) setAuthors(data.items); }).catch(() => {});
+          if (!questions.length) setGroups([]);
+          else {
+            const response = await aiFetch("/api/v1/questions/aggregate", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ questions }), signal: request.signal,
+            }, sid);
+            if (!response.ok) throw new Error();
+            const result = await response.json() as { clusters: Cluster[] };
+            if (!request.signal.aborted) setGroups(result.clusters);
+          }
+          await metadata;
+          previousQuestions = fingerprint;
+        }
+        if (!request.signal.aborted) setQaError(false);
+      } catch {
+        if (!request.signal.aborted) setQaError(true);
+      } finally { loading = false; }
+    }
+    void load();
+    const timer = window.setInterval(load, 8000);
+    return () => { request.abort(); window.clearInterval(timer); };
+  }, [chat, qaReload, sid]);
+
+  async function shareFile(file: File) {
+    if (sharingFile) return;
+    const extension = file.name.split(".").at(-1)?.toLowerCase();
+    if (!extension || !["pdf", "ppt", "pptx", "doc", "docx", "odt", "odp"].includes(extension) || file.size > 20 * 1024 * 1024) {
+      setNotice("Chọn PDF, PowerPoint, Word, ODT hoặc ODP tối đa 20 MB.");
+      return;
+    }
+    setSharingFile(true);
+    setNotice("Đang chia sẻ file…");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      // `api` has a JSON default header. Explicit multipart is required here so
+      // Axios preserves the FormData instead of serializing it as JSON.
+      const { data } = await api.post<{ material: SessionMaterial }>(path + "/materials", form, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      setMaterial(data.material);
+      if (extension === "pdf") {
+        const response = await aiFetch("/api/v1/slides/file", {
+          method: "POST",
+          headers: { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(file.name) },
+          body: file,
+        }, sid);
+        if (!response.ok) {
+          let detail = "";
+          try {
+            const payload = await response.json() as { detail?: string };
+            detail = typeof payload.detail === "string" ? payload.detail : "";
+          } catch {
+            // The persistent copy is already available even if the realtime service has no JSON error body.
+          }
+          setNotice("Đã lưu file, nhưng chưa phát được slide cho lớp" + (detail ? `: ${detail}` : "."));
+          return;
+        }
+        syncedMaterial.current = data.material.fileId;
+      }
+      setNotice(extension === "pdf" ? "Đã chia sẻ file cho cả phòng." : "Đã lưu file vào học liệu của buổi học.");
+    } catch {
+      setNotice("Không thể chia sẻ file. Vui lòng thử lại.");
+    } finally {
+      setSharingFile(false);
+    }
+  }
+
+  async function changeSlide(page: number) {
+    if (page < 1 || page > slides.total) return;
+    try {
+      const response = await aiFetch("/api/v1/slides/event", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slide_number: page }) }, sid);
+      if (!response.ok) throw new Error();
+      setSlides(previous => ({ ...previous, page }));
+    } catch { setNotice("Không chuyển được trang slide."); }
+  }
+
+  async function reply(event: FormEvent, group: Cluster) {
+    event.preventDefault();
+    const id = group.representative_id;
+    const text = drafts[id]?.trim();
+    if (replying || !text) return;
+    setReplying(id);
+    try {
+      const response = await aiFetch("/api/v1/answers", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ representative_id: id, representative_text: group.representative_text,
+          total_count: group.total_count, answer_text: text, question_ids: group.questions.map(item => item.id) }) }, sid);
+      if (!response.ok) throw new Error();
+      setDrafts(previous => ({ ...previous, [id]: "" }));
+      setAnswers(previous => [...previous.filter(item => item.representative_id !== id), { representative_id: id, answer_text: text }]);
+      setNotice("Đã gửi trả lời cho nhóm.");
+    } catch { setNotice("Không gửi được trả lời. Nội dung nháp vẫn được giữ."); }
+    finally { setReplying(""); }
+  }
+
+  async function closePoll() {
+    if (!poll || closing) return;
+    setClosing(true);
+    try {
+      await api.patch(quickPath + "/" + poll.id + "/close");
+      setPoll(undefined);
+      setPollReload(value => value + 1);
+    } catch { setNotice("Không kết thúc được câu hỏi nhanh."); }
+    finally { setClosing(false); }
+  }
+
+  async function toggleMic() {
+    if (micBusy) return;
+    setMicBusy(true);
+    try { if (await onMic(mic)) setMic(!mic); }
+    finally { setMicBusy(false); }
+  }
+
+  const lastEn = enTrans.at(-1);
+  const lastVi = vnTrans.at(-1);
+  const cameraOn = media.isPresenting && media.kind === "camera";
+  const hasActiveShare = !!media.presenter;
+  const participantCount = isOnline && media.ready ? media.studentCount : session.studentCount;
+  const showEn = captionMode !== "VI";
+  const showVi = captionMode !== "EN";
+  const englishCaptionStatus = lastEn ? "Đã nhận" : "Đang chờ";
+  const vietnameseCaptionStatus = lastVi ? "Đã dịch" : "Đang chờ";
+  const showingImportedMaterial = !media.stream && slides.total === 0 && !!material;
+  const previewSrc = material?.previewUrl?.startsWith("/")
+    ? (preview.fileId === material.fileId ? preview.src : "")
+    : material?.previewUrl || "";
+
+  return <div data-testid="lecturer-online-classroom" className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0b132b] text-white">
+    <div className={"min-h-0 flex-1 lg:grid " + (chat ? "lg:grid-cols-[minmax(0,7fr)_minmax(285px,3fr)] xl:grid-cols-[minmax(0,3fr)_minmax(310px,1fr)]" : "lg:grid-cols-1")}>
+      <main className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-hidden p-3">
+        <div className={"grid flex-1 items-center gap-4 rounded-[20px] bg-white p-4 shadow-xl lg:min-h-0 " +
+          (poll ? "lg:grid-cols-[minmax(0,3fr)_minmax(215px,2fr)]" : "")}>
+          <div className="relative h-full min-h-[265px] min-w-0 overflow-hidden rounded-xl lg:min-h-0">
+            <SlideFollower onPageChange={onPageChange}
+              emptyTitle={isOnline ? "Giảng viên chưa chia sẻ slide" : "Buổi học trực tiếp chưa có slide"}
+              emptyDescription="Slide sẽ tự hiện và chuyển trang theo giảng viên." />
+            {showingImportedMaterial && <div className="absolute inset-0 z-10 grid place-items-center overflow-hidden bg-white p-4 text-center text-slate-800">
+              {material.firstSlide?.imageUrl ? <div role="img" aria-label={material.firstSlide.title || "Slide bài giảng"}
+                className="h-full w-full bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${material.firstSlide.imageUrl})` }} />
+                : previewSrc ? <iframe className="h-full w-full border-0" src={`${previewSrc}#page=1&toolbar=0&navpanes=0`}
+                  title={`Slide bài giảng: ${material.fileName}`} />
+                  : material.firstSlide?.text ? <div className="max-w-2xl"><h2 className="text-xl font-bold">{material.firstSlide.title || "Bài giảng"}</h2><p className="mt-3 whitespace-pre-line text-sm text-slate-600">{material.firstSlide.text}</p></div>
+                    : <p className="text-sm text-slate-500">Đang tải bài giảng đã import…</p>}
+              <span className="absolute bottom-3 left-3 rounded-lg bg-slate-950/75 px-2.5 py-1 text-xs text-white">{material.fileName}</span>
+            </div>}
+            {isOnline && media.stream && <div className="absolute inset-0"><StageVideo stream={media.stream} /></div>}
+            {pen && <SlideAnnotation key={slides.page} t={vi => vi} />}
+          </div>
+          {poll && <LecturerPollStage key={poll.id} poll={poll} endpoint={quickPath} onClose={() => void closePoll()} closing={closing} />}
+        </div>
+        <section className="shrink-0 rounded-[20px] border border-slate-700/70 bg-[#121c35] px-3.5 py-3">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-blue-200/80">DỊCH THUẬT TRỰC TIẾP (LIVE CAPTIONS)</h2>
+            <div className="inline-flex overflow-hidden rounded-xl border border-slate-700 text-xs font-bold" aria-label="Ngôn ngữ phụ đề">
+              {captionModes.map(mode => <button key={mode} type="button" aria-pressed={captionMode === mode} onClick={() => setCaptionMode(mode)}
+                className="cursor-pointer px-2.5 py-1.5 aria-pressed:bg-[#1d63ed]">{mode}</button>)}
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full border border-blue-800 px-2 py-0.5 text-xs text-blue-200" aria-label={`English captions: ${englishCaptionStatus}`}>
+              <strong>EN</strong> {englishCaptionStatus}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-800 px-2 py-0.5 text-xs text-emerald-300" aria-label={`Vietnamese captions: ${vietnameseCaptionStatus}`}>
+              <strong>VI</strong> {vietnameseCaptionStatus}
+            </span>
+            {!!(lastEn || lastVi) && <span className="rounded-full border border-emerald-800 px-2 py-0.5 text-xs text-emerald-300">
+              Phụ đề trong phiên ({Math.max(enTrans.length, vnTrans.length)})
+            </span>}
+            <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " sm:ml-auto"}><Sparkles size={15} /> Tóm tắt AI Scription</Link>
+          </div>
+          <div className={"grid gap-2 text-sm " + (showEn && showVi ? "grid-cols-2" : "grid-cols-1")} aria-live="polite">
+            {showEn && <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-2"><strong className="text-blue-300">Giảng viên (EN)</strong><span className="shrink-0 text-xs text-blue-200">{englishCaptionStatus}</span></div>
+              <p className="mt-1 line-clamp-2 break-words text-slate-100">{lastEn?.text || "Chưa có nội dung tiếng Anh."}</p>
+            </article>}
+            {showVi && <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-2"><strong className="text-emerald-300">Phụ đề (VI)</strong><span className="shrink-0 text-xs text-emerald-300">{vietnameseCaptionStatus}</span></div>
+              <p className="mt-1 line-clamp-2 break-words text-slate-100">{lastVi?.text || "Chưa có bản dịch tiếng Việt."}</p>
+            </article>}
+          </div>
+        </section>
+      </main>
+      {chat && <aside className="fixed inset-x-3 top-[68px] bottom-[76px] z-30 flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-[#081a3c] shadow-2xl lg:static lg:z-auto lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:shadow-none">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div><h2 className="font-bold">Hỏi đáp sinh viên</h2><p className="text-sm text-slate-500">{session.title}</p></div>
+          <button type="button" aria-label="Thu Chat" onClick={() => setChat(false)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500"><ChevronRight size={17} /></button>
+        </div>
+        {qaError && <p className="text-sm text-red-700" role="alert">Không tải được nhóm câu hỏi. <button type="button" className="underline" onClick={() => setQaReload(value => value + 1)}>Thử lại</button></p>}
+        {!qaError && !groups.length && <p className="text-sm text-slate-500">Chưa có câu hỏi trong buổi này.</p>}
+        {groups.slice(0, 1).map((group, index) => {
+          const id = group.representative_id;
+          const answer = answers.find(item => item.representative_id === id);
+          const members = new Set(group.questions.map(item => item.id));
+          const people = [...new Map(authors.filter(item => item.studentName && members.has(item.clientId))
+            .map(item => [item.studentEmail || item.studentName, item])).values()];
+          return <article key={id} className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm">
+            <h3 className="font-bold">Nhóm #{index + 1} · {group.total_count} câu hỏi</h3>
+            <p className="break-words">{group.representative_text}</p>
+            {people.length > 0 && <ul className="text-xs text-slate-600">{people.map(person => <li key={person.studentEmail || person.studentName}>
+              {person.studentName}{person.studentEmail && <span> ({person.studentEmail})</span>}
+            </li>)}</ul>}
+            {answer && <p className="rounded-lg bg-blue-50 p-2 text-blue-950">{answer.answer_text}</p>}
+            <form onSubmit={event => void reply(event, group)} className="space-y-2">
+              <textarea aria-label={"Trả lời nhóm " + (index + 1)} className={input + " bg-white"} rows={2} maxLength={10000}
+                placeholder="Nhập câu trả lời 1–nhiều…" value={drafts[id] || ""} onChange={event => setDrafts(previous => ({ ...previous, [id]: event.target.value }))} />
+              <button type="submit" className={primary + " w-full"} disabled={!!replying || !drafts[id]?.trim()}>
+                {replying === id ? "Đang gửi…" : "Gửi câu trả lời 1–nhiều"}
+              </button>
+            </form>
+          </article>;
+        })}
+        {groups.length > 1 && <p className="text-xs text-slate-500">Còn {groups.length - 1} nhóm câu hỏi trong Dashboard giảng viên.</p>}
+        <Link href={"/dashboard/teacher?session=" + encodeURIComponent(sid)} className="mt-auto text-sm text-blue-700 hover:underline">Mở Dashboard Giảng Viên ↗</Link>
+      </aside>}
+    </div>
+    {(notice || media.problem) && <div role="status" className="flex items-center justify-between gap-2 bg-slate-800 px-4 py-1 text-sm text-amber-100">
+      <span>{notice || "Không thể mở hoặc nhận chia sẻ. Kiểm tra quyền trình duyệt và kết nối phòng."}</span>
+      {notice && <button type="button" aria-label="Đóng thông báo" onClick={() => setNotice("")}><X size={15} /></button>}
+    </div>}
+    <footer className="flex min-h-16 shrink-0 items-center gap-1.5 overflow-hidden border-t border-slate-800 bg-[#101b39] px-3 py-2.5">
+      <div className="flex shrink-0 gap-1.5">
+        <button type="button" className={control + " px-2"} aria-label="Slide trước" disabled={slides.page <= 1} onClick={() => void changeSlide(slides.page - 1)}><ChevronLeft size={15} /></button>
+        <span className="my-auto text-sm"><span className={compactLabel}>Slide </span>{slides.total ? slides.page + "/" + slides.total : "—"}</span>
+        <button type="button" className={control + " px-2"} aria-label="Slide tiếp theo" disabled={slides.page >= slides.total} onClick={() => void changeSlide(slides.page + 1)}><ChevronRight size={15} /></button>
+      </div>
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+        <button type="button" title="Mic STT" className={control + " " + compactControl + " aria-pressed:bg-emerald-700"} aria-pressed={mic} disabled={micBusy} onClick={() => void toggleMic()}><Mic size={15} /><span className={compactLabel}>Mic STT {mic ? "Bật" : "Tắt"}</span></button>
+        <button type="button" title="Sinh viên tham gia" className={control + " " + compactControl} onClick={() => participants.current?.showModal()}><Users size={16} /><span className={compactLabel}>Tham gia ({participantCount})</span></button>
+        {isOnline && <>
+          <button type="button" title="Camera" className={primary + " " + compactControl} aria-pressed={cameraOn} disabled={!media.ready || (hasActiveShare && !cameraOn)} onClick={() => cameraOn ? media.stop() : void media.start("camera")}><Camera size={16} /><span className={compactLabel}>Camera</span></button>
+          <button type="button" title={media.allowStudents ? "Tắt quyền sinh viên chia sẻ" : "Cho phép sinh viên chia sẻ"} className={control + " " + compactControl + " bg-orange-600! hover:bg-orange-700!"} disabled={!media.ready}
+            aria-pressed={media.allowStudents} onClick={() => media.grant(!media.allowStudents)}><Lock size={15} /><span className={compactLabel}>{media.allowStudents ? "Tắt quyền SV share" : "Cho phép SV share"}</span></button>
+          <button type="button" title="Chia sẻ màn hình" className={control + " " + compactControl} disabled={!media.ready || hasActiveShare} onClick={() => void media.start("screen")}><MonitorUp size={16} /><span className={compactLabel}>Chia sẻ màn hình</span></button>
+          <button type="button" title="Tắt chia sẻ" className={control + " " + compactControl + " bg-red-600! hover:bg-red-700!"} disabled={!media.ready || !hasActiveShare} onClick={media.stop}><X size={16} /><span className={compactLabel}>Tắt share</span></button>
+        </>}
+        <button type="button" title="Chia sẻ file" className={control + " " + compactControl} disabled={sharingFile} onClick={() => fileInput.current?.click()}><FileUp size={16} /><span className={compactLabel}>{sharingFile ? "Đang chia sẻ…" : "Chia sẻ file"}</span></button>
+        <input ref={fileInput} type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.odt,.odp" hidden aria-label="Chọn file để chia sẻ" onChange={event => {
+          const file = event.target.files?.[0]; event.target.value = ""; if (file) void shareFile(file);
+        }} />
+        <button type="button" title="Tạo câu hỏi nhanh" className={primary + " " + compactControl} onClick={() => quickDialog.current?.showModal()}><ListChecks size={16} /><span className={compactLabel}>Tạo câu hỏi nhanh</span></button>
+        <button type="button" title={chat ? "Thu Q&A" : "Mở Q&A"} className={(chat ? primary : control) + " " + compactControl} aria-expanded={chat} onClick={() => setChat(value => !value)}><MessageSquare size={16} /><span className={compactLabel}>{chat ? "Thu Q&A" : "Mở Q&A"}</span></button>
+        <button type="button" title="Bút tương tác" className={control + " " + compactControl + " aria-pressed:bg-blue-700"} aria-pressed={pen} onClick={() => setPen(value => !value)}><PenTool size={16} /><span className={compactLabel}>Bút</span></button>
+      </div>
+      <button type="button" aria-label="Thoát phòng học" title="Thoát phòng học" className={primary + " " + compactControl + " shrink-0 bg-red-600! hover:bg-red-700!"} onClick={onExit}><X size={16} /><span className={compactLabel}>Thoát</span></button>
+    </footer>
+    <LecturerQuickPoll dialog={quickDialog} endpoint={quickPath}
+      onPublish={() => { setPollReload(value => value + 1); setNotice("Đã phát câu hỏi nhanh."); }} />
+    <dialog ref={participants} aria-labelledby="participants-title" className="m-auto w-[min(90vw,420px)] rounded-2xl bg-white p-5 text-slate-900 backdrop:bg-slate-950/65">
+      <div className="mb-3 flex items-center justify-between"><h2 id="participants-title" className="font-bold">Sinh viên tham gia</h2>
+        <button type="button" aria-label="Đóng" onClick={() => participants.current?.close()}><X size={18} /></button></div>
+      <p>{isOnline
+        ? (media.ready ? participantCount + " sinh viên đang kết nối trong room." : "Đang kết nối room để nhận số người tham gia.")
+        : participantCount + " sinh viên đã được ghi nhận trong buổi học trực tiếp."}</p>
+      <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " mt-4"}>Xem chi tiết buổi học</Link>
+    </dialog>
+  </div>;
+}

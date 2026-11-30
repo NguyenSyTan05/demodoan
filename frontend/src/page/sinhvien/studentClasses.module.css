@@ -1,0 +1,106 @@
+.page { display: grid; gap: 18px; min-width: 0; }
+.filters {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #e5eaf3;
+  border-radius: 14px;
+  background: #fff;
+}
+.fields { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.2fr) minmax(0, .75fr); gap: 9px; }
+.fields select, .search {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  border: 1px solid #e1e7ee;
+  border-radius: 8px;
+  background: #fcfdfe;
+  color: var(--text);
+  font: inherit;
+}
+.fields select { text-overflow: ellipsis; padding-inline: 9px 4px; }
+.search { display: flex; align-items: center; gap: 7px; color: var(--muted); padding-inline: 9px; }
+.search svg { flex-shrink: 0; }
+.search input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; }
+.search input:focus { outline: none; }
+.search:focus-within, .page :is(select, button, a):focus-visible { outline: 2px solid #235ed5; outline-offset: 2px; }
+.periods { display: flex; flex-wrap: wrap; justify-self: start; border-radius: 8px; background: #f5f7fa; padding: 2px; }
+.periods button {
+  min-height: 26px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #485468;
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.periods button[aria-pressed="true"] { color: #fff; background: #1d5bda; font-weight: 700; }
+.periods button:hover:not([aria-pressed="true"]) { background: #e9effa; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.card {
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 156px;
+  padding: 13px 15px;
+  border: 1px solid #dce5f0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 4px #1327490a;
+  overflow-wrap: anywhere;
+}
+.card:hover { box-shadow: 0 2px 9px #1327491d; }
+.card[data-state="live"] { border-color: #13a377; background: linear-gradient(145deg,#f5fffb,#fff 60%); box-shadow: 0 1px 4px #0c8b5f24; }
+.card[data-state="soon"] { border-color: #dba615; background: linear-gradient(145deg,#fffaf0,#fff 60%); }
+.cardTop { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
+.code { padding: 2px 6px; border-radius: 4px; background: #f0f4f9; font: 650 .72rem ui-monospace, monospace; }
+.badge {
+  border-radius: 20px;
+  padding: 3px 7px;
+  color: #fff;
+  background: #087c57;
+  font-size: .65rem;
+  font-weight: 750;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+.card[data-state="soon"] .badge { color: #583200; background: #ffcf5b; }
+.time { margin-inline-start: auto; color: #526278; font-size: .76rem; font-variant-numeric: tabular-nums; }
+.page .card h2 { margin: 8px 0 5px; font-size: 1rem; font-weight: 750; }
+.card h2 button { border: 0; padding: 0; background: transparent; color: #152236; font: inherit; text-align: start; cursor: pointer; }
+.card h2 button:hover { color: #154dba; text-decoration: underline; }
+.meta { flex: 1; margin: 0 0 9px; color: #536276; font-size: .83rem; }
+.cardBottom { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; padding-top: 8px; border-top: 1px solid #edf1f6; }
+.mode, .actions, .actions :is(button, a) { display: inline-flex; align-items: center; gap: 5px; }
+.mode { color: #35465b; font-size: .76rem; }
+.mode svg { color: #18705c; }
+.actions { flex-wrap: wrap; margin-inline-start: auto; gap: 7px; }
+.card[data-mode="OFFLINE"] .actions { width: 100%; margin-inline-start: 0; }
+.actions :is(button, a) {
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 1px solid #dfe6ee;
+  border-radius: 8px;
+  color: #26374c;
+  background: #fff;
+  font: inherit;
+  font-size: .73rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.actions a { border-color: #1b56d4; color: #fff; background: #1b56d4; font-weight: 650; }
+.actions button:hover { background: #f0f5fc; }
+.actions a:hover { background: #1344b0; }
+.message { margin: 0; padding: 12px; border: 1px solid #e1e7ee; border-radius: 8px; color: #425369; background: #fff; }
+.message button { border: 0; background: transparent; color: #154dba; text-decoration: underline; cursor: pointer; }
+
+@media (max-width: 690px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search { grid-column: 1 / -1; }
+  .card { padding: 12px; }
+}

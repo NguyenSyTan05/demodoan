@@ -112,11 +112,15 @@ Cập nhật lần cuối: 2026-11-30
 - Còn nguyên các file chỉ có ở finalDemo, `diem` đã bỏ: `app/giangvien/[section]`, `app/giangvien/classroom/[sessionId]/cauhoi` và `page/giangvien/classroom/cauhoi.tsx`, `SectionPlaceholder.tsx`. Chưa xóa; xem xét sau khi thử tay xem còn link nào trỏ tới không.
 
 ## Đợt 8 — Frontend sinh viên và phòng học
-- [ ] `app/sinhvien/*`: chat, keywords, materials, schedule, my-class, tai-lieu, classroom/[sessionId]
-- [ ] `page/sinhvien/*` (kể cả `useStudentSession.ts`)
-- [ ] `app/room/*`: `LecturerClassroomView`, `LiveClassroomView`, `LecturerQuickPoll`, `useRoomMedia`, `classroomLogic`; `components/room/*` (QAToast, Message, Transcript, SlideViewer)
-- [ ] `room/page.tsx`: hỏi người dùng về thay đổi chưa commit trước khi gộp
-- [ ] Cổng: build pass; thử tay: sinh viên gửi câu hỏi ẩn danh; câu hỏi đại diện hiện "ID: ẩn danh"; phụ đề chạy; danh sách người tham gia có tên và avatar
+- [x] `app/sinhvien/*`: chat, keywords, materials, schedule, my-class, tai-lieu, classroom/[sessionId] (từ `diem`) (2026-11-30)
+- [x] `page/sinhvien/*` (kể cả `useStudentSession.ts`: bản `diem` poll cả khi LIVE để thấy buổi học kết thúc; `tanDepZai` chỉ poll lúc SCHEDULED) (2026-11-30)
+- [x] `app/room/*`: `LecturerClassroomView`, `LiveClassroomView`, `LecturerQuickPoll`, `useRoomMedia`, `classroomLogic`; `components/room/*` (QAToast, Message, Transcript, SlideViewer, SlideFollower, `useRoomAudio`) (2026-11-30)
+- [x] `room/page.tsx`: thay đổi dở của thành viên đã được hoàn theo yêu cầu (patch lưu ở scratchpad) rồi thay bằng bản `diem` (2026-11-30)
+- [ ] Cổng: `tsc` sạch, lint 0 lỗi, `npm run build` thành công (38 trang) (2026-11-30). "ID: ẩn danh" còn nguyên ở `Meesage.tsx`, `QAToast.tsx`, `Classroom.tsx`; tiêu đề cứng "Phân tích Kiến trúc…" đã hết. **Chưa thử tay**: sinh viên gửi câu hỏi ẩn danh, phụ đề chạy, danh sách người tham gia có tên và avatar, vào phòng khi `AI_AUTH_MODE=enforce`
+
+**Ghi chú Đợt 8**
+- WebSocket: `diem` chỉ gửi token cho `qa` và `room-media`. Mình vá thêm `aiWebSocket()` cho live-translate (giảng viên và sinh viên) và slides, vì ai-service giờ đòi token. `room-audio` và `/ws/chat-replies` xác thực bằng khung văn bản đầu tiên (không qua subprotocol) nên không đổi.
+- Còn mở: `room_questions` ở `localStorage` vẫn được đọc/ghi trong `app/dashboard/teacher/page.tsx` và `page/sinhvien/Classroom.tsx` (KE_HOACH mục 3.3).
 
 ## Đợt 9 — Hạ tầng và tài liệu
 - [ ] `.github/workflows/ci.yml` (sửa để chạy pytest backend và ai-service), `playwright.yml` (sửa thư mục `npm ci`), `.gitleaks.toml` (mở rộng ngoài chuỗi Postgres)
