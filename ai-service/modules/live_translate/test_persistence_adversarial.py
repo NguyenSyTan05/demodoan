@@ -10,6 +10,8 @@ from modules.live_translate.test_persistence_ws import (  # noqa: F401
     HISTORY, ROOM, URL, env, lecturer_says_one_sentence, lt_router,
 )
 
+pytestmark = pytest.mark.usefixtures("auth_off")  # kiểm hành vi lưu phụ đề; xác thực WS có test riêng
+
 
 def test_chunk_index_must_not_restart_when_hydrate_failed(env):
     client, app, sync, flask = env

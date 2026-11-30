@@ -65,6 +65,8 @@ def env(monkeypatch):
         yield client, app
 
 
+pytestmark = pytest.mark.usefixtures("auth_off")  # kiểm hành vi phòng/phụ đề; xác thực WS có test riêng (modules/test_websocket_auth.py)
+
 URL = "/api/v1/ws/live-translate"
 
 

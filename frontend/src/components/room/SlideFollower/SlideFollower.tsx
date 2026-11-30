@@ -4,7 +4,7 @@ import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import { FileText, Presentation } from 'lucide-react';
-import { aiFetch, aiWsUrl } from '../../../lib/ai';
+import { aiFetch, aiWsUrl, aiWebSocket } from '../../../lib/ai';
 import styles from '../SlideViewer/SlideViewer.module.css';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -73,7 +73,7 @@ export default function SlideFollower() {
 
     const connect = () => {
       if (closed) return;
-      ws = new WebSocket(aiWsUrl('/api/v1/ws/slides'));
+      ws = aiWebSocket(aiWsUrl('/api/v1/ws/slides'));
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);

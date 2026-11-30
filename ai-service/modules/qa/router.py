@@ -18,7 +18,10 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
-from core.auth import ANY_MEMBER, LECTURER_ONLY, STUDENT_OR_LECTURER, RoomAccess, require_room_access
+from core.auth import (
+    ANY_MEMBER, LECTURER_ONLY, STUDENT_OR_LECTURER, RoomAccess, authenticate_ws, require_room_access,
+    ws_accept_protocol,
+)
 from core.flask_sync import FlaskSync
 from core.session_scope import normalize_session, session_param
 
@@ -228,12 +231,15 @@ async def qa_websocket(websocket: WebSocket, session: str | None = Query(None)) 
     if scope is None:
         await websocket.close(code=1008)  # session sai định dạng
         return
+    if await authenticate_ws(websocket, scope, ANY_MEMBER) is None:
+        await websocket.close(code=1008)  # thiếu/sai token hoặc không thuộc phòng
+        return
 
     await _hydrate(websocket.app, scope)
     manager: QAConnectionManager = websocket.app.state.qa_manager
     store: AnswerStore = websocket.app.state.answer_stores.get(scope)
 
-    await manager.connect(websocket, scope)
+    await manager.connect(websocket, scope, ws_accept_protocol(websocket))
     try:
         snapshot = [AnswerOutput(**r.__dict__).model_dump() for r in store.list_all()]
         await websocket.send_json({"type": "snapshot", "answers": snapshot})

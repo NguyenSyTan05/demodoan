@@ -57,7 +57,7 @@ ANY_MEMBER = KNOWN_ACCESS
 
 MIN_SECRET_LEN = 32
 FLASK_TIMEOUT_S = 3.0
-CACHE_TTL_S = 300.0          # nhớ quyền 5 phút
+CACHE_TTL_S = 10.0           # kiểm tra lại sớm để thu hồi quyền / phiên hết giờ
 NEGATIVE_CACHE_TTL_S = 30.0  # nhớ "bị từ chối / đã đóng / không có phiên" ngắn hơn
 FORBIDDEN_CODES = frozenset({"session_forbidden", "session_closed"})
 CACHE_MAX_ENTRIES = 2048
@@ -327,3 +327,35 @@ def require_room_access(allowed: Iterable[str] = ANY_MEMBER) -> Callable:
         return RoomAccess(user=user, session=session, access=access)
 
     return dependency
+
+# =====================================================================
+# WebSocket: token qua subprotocol (trình duyệt không gắn được header)
+# =====================================================================
+
+WS_BEARER_PREFIX = "classbridge.bearer."
+WS_PROTOCOLS = ("classbridge.ws.v1", "classbridge.qa.v1")
+
+
+def ws_accept_protocol(websocket) -> str | None:
+    """Subprotocol cần trả lại khi accept (trình duyệt đòi server chọn một trong các giá trị đã gửi)."""
+    offered = websocket.scope.get("subprotocols", [])
+    return next((p for p in WS_PROTOCOLS if p in offered), None)
+
+
+async def authenticate_ws(websocket, session: str, allowed: Iterable[str] = ANY_MEMBER) -> str | None:
+    """Xác thực WebSocket trước khi accept. Trả về access (lecturer|student|admin), hoặc None nếu phải đóng 1008.
+
+    Token lấy từ subprotocol `classbridge.bearer.<jwt>`. Chế độ off trả "off" (giữ hành vi cũ, không kiểm).
+    Quyền vào phòng hỏi Flask qua get_room_access (có cache)."""
+    if not settings.enabled:
+        return "off"
+    offered = websocket.scope.get("subprotocols", [])
+    token = next((p[len(WS_BEARER_PREFIX):] for p in offered if p.startswith(WS_BEARER_PREFIX)), "")
+    if not token or not is_uuid(session):
+        return None
+    try:
+        user = verify_token(token)
+        access = await get_room_access(user, session)
+    except HTTPException:
+        return None
+    return access if access in frozenset(allowed) else None

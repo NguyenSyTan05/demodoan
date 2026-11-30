@@ -153,3 +153,16 @@ export async function aiFetch(path: string, init: RequestInit = {}): Promise<Res
 export function aiWsUrl(path: string, extra: Record<string, Param> = {}): string {
   return withParams(`${aiWs()}${path}`, { session: currentSession(), ...extra });
 }
+
+/**
+ * Mở WebSocket tới backend AI kèm JWT. Trình duyệt không gắn được header cho WebSocket nên token đi qua
+ * subprotocol `classbridge.bearer.<jwt>` (không đặt token trong URL để khỏi lộ vào log).
+ */
+export function aiWebSocket(url: string): WebSocket {
+  const protocols = ["classbridge.ws.v1"];
+  if (typeof window !== "undefined") {
+    const token = window.localStorage.getItem("token");
+    if (token) protocols.push(`classbridge.bearer.${token}`);
+  }
+  return new WebSocket(url, protocols);
+}

@@ -39,6 +39,8 @@ from typing import Any
 import numpy
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
+from core.auth import ANY_MEMBER, authenticate_ws, ws_accept_protocol
+
 from core.ai import ai_service
 from core.session_scope import normalize_session
 from modules.live_translate.audio_utils import (
@@ -237,12 +239,24 @@ async def live_translate(
         await websocket.close(code=1008)  # tham số sai định dạng
         return
 
-    is_lecturer = role == "lecturer" or (role is None and not session)
+    # Vai trò giảng viên chỉ được cấp khi token + quyền phòng (Flask) xác nhận; `?role=` chỉ là yêu cầu.
+    access = await authenticate_ws(websocket, scope, ANY_MEMBER)
+    if access is None:
+        await websocket.close(code=1008)
+        return
+    wants_lecturer = role == "lecturer" or (role is None and not session)
+    if access == "off":  # AI_AUTH_MODE=off: giữ hành vi cũ khi chạy local
+        is_lecturer = wants_lecturer
+    elif wants_lecturer and access != "lecturer":
+        await websocket.close(code=1008)  # sinh viên/admin không được đẩy âm thanh
+        return
+    else:
+        is_lecturer = wants_lecturer
     language = lang if lang in LANGS else "auto"
     rooms: RoomRegistry = websocket.app.state.live_rooms
     app_state = websocket.app.state
 
-    await websocket.accept()
+    await websocket.accept(subprotocol=ws_accept_protocol(websocket))
     room = rooms.join(scope, websocket, progressive)
     sync = getattr(app_state, "flask_sync", None)
     if sync is not None and sync.enabled:

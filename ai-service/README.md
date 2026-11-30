@@ -6,7 +6,8 @@ Bản sao của `FinalNCKH/be`, bổ sung **phòng theo phiên học** và **b�
 ```
 cd finalDemo/ai-service
 python -m uvicorn main:app --host 0.0.0.0 --port 8000
-$env:AI_AUTH_MODE="off"; python -m pytest -q   # test hiện chạy ở chế độ off
+python -m pytest -q                              # mặc định enforce
+$env:AI_AUTH_MODE="off"; python -m pytest -q    # chạy lại ở chế độ off
 ```
 Lần đầu cần có model Whisper small (Systran) và NLLB-200 trong cache Hugging Face.
 
@@ -16,7 +17,7 @@ Mọi endpoint nhận `?session=`; không truyền thì dùng phòng mặc đị
 Kho câu hỏi, câu trả lời, slide và WebSocket Q&A được tách theo phiên (`core/session_scope.py`).
 `session` sai định dạng (`^[A-Za-z0-9_-]{1,64}$`) bị từ chối (REST 422, WebSocket đóng 1008).
 
-## Xác thực REST (`core/auth.py`, giai đoạn 1 — WebSocket chưa đổi)
+## Xác thực REST và WebSocket (`core/auth.py`)
 | Biến môi trường | Mặc định | Ý nghĩa |
 |---|---|---|
 | `AI_AUTH_MODE` | `enforce` | `enforce`: bắt buộc JWT; `off`: bỏ qua mọi kiểm tra (chỉ dev/test, log cảnh báo khi khởi động) |
@@ -38,7 +39,16 @@ ai-service không tự đọc file `.env`; đặt biến trong shell (xem `.env.
 | `GET /api/v1/questions`, `GET /api/v1/answers`, `GET /api/v1/slides/engagement\|file\|state` | mọi thành viên phiên (lecturer/student/admin) |
 | `DELETE /api/v1/questions/{id}`, `POST /api/v1/answers`, `DELETE /api/v1/answers/{id}`, `POST /api/v1/slides/file`, `POST /api/v1/slides/event` | chỉ giảng viên của phiên |
 | `POST /api/v1/translate`, `POST /api/v1/questions/aggregate` | token hợp lệ bất kỳ (không kiểm phòng) |
-| `/healthz`, 3 WebSocket | chưa kiểm tra |
+| `/healthz` | không kiểm tra |
+| `WS /api/v1/ws/qa`, `/ws/slides`, `/ws/live-translate` | token + là thành viên phiên (xem bên dưới) |
+
+**WebSocket (enforce)**: trình duyệt không gắn được header, nên token JWT đi trong subprotocol:
+`new WebSocket(url, ["classbridge.ws.v1", "classbridge.bearer.<jwt>"])` (frontend dùng `aiWebSocket()` ở `lib/ai.ts`).
+Token **không** đặt trong URL. Server kiểm token và quyền phòng (Flask, có cache) **trước khi accept**; sai/thiếu thì đóng 1008.
+`session` phải là UUID. Ở `live-translate`, vai trò giảng viên lấy từ quyền phòng: `?role=lecturer` chỉ là yêu cầu,
+sinh viên hoặc admin khai `role=lecturer` bị đóng 1008, nên không đẩy được âm thanh hay tạo phụ đề giả.
+Token chỉ được kiểm lúc kết nối; kết nối đang mở không bị ngắt khi token hết hạn (đóng tab/kết nối lại sẽ kiểm lại).
+`AI_AUTH_MODE=off` giữ hành vi cũ không kiểm gì.
 
 ## Lưu bền qua Flask (`core/flask_sync.py`)
 RAM vẫn phục vụ realtime; câu hỏi, câu trả lời và phụ đề (+ bản dịch) còn được ghi nền vào PostgreSQL **qua Flask**
@@ -51,7 +61,7 @@ RAM vẫn phục vụ realtime; câu hỏi, câu trả lời và phụ đề (+ 
   `seq` + 50 dòng phụ đề gần nhất (`.../transcripts`) từ Flask. Flask lỗi -> dùng RAM trống, 30 giây sau thử lại.
 - `AI_PERSIST_MODE=off` tắt hẳn (test mặc định tắt). Thiếu/ngắn `SECRET_KEY` -> tự tắt kèm cảnh báo.
 - Chỉ lưu khi `session` là UUID; câu hỏi của giảng viên/quản trị chỉ ở RAM (bảng `questions` cần `student_session_id`).
-- Phụ đề: WebSocket chưa xác thực nên ai biết `session_id` đều có thể kích hoạt ghi; Flask chỉ nhận khi phiên tồn tại và chưa ENDED/CANCELLED.
+- Phụ đề: chỉ giảng viên của phiên (đã xác thực WebSocket) mới tạo được phụ đề để ghi; Flask chỉ nhận khi phiên tồn tại và chưa ENDED/CANCELLED.
 - Chưa lưu: sự kiện chuyển slide (lượt sau).
 
 ## Dịch trực tiếp: `WS /api/v1/ws/live-translate`
@@ -78,8 +88,6 @@ Người vào muộn (progressive) nhận `{"type":"history","items":[...]}` (50
 - **Chưa có bằng chứng**: chưa đo WER/độ trễ trên giọng lớp học thật; ngưỡng RMS của segmenter chưa hiệu chỉnh.
 
 ## Giới hạn đã biết
-- **WebSocket chưa xác thực**: REST đã kiểm JWT + quyền phòng, nhưng ai biết `session_id` vẫn nghe được
-  WebSocket và gửi được âm thanh nếu khai `role=lecturer` (giai đoạn 2).
-- Quyền phòng được nhớ tối đa 5 phút: token bị thu hồi / sinh viên bị gỡ khỏi lớp vẫn còn quyền đến khi hết hạn cache.
+- Quyền phòng được nhớ tối đa 10 giây (`CACHE_TTL_S`): token bị thu hồi / sinh viên bị gỡ khỏi lớp vẫn còn quyền đến khi hết hạn cache.
 - Kho dữ liệu là in-memory (nguồn phục vụ realtime); bản lưu bền nằm trong DB qua Flask, nạp lại khi phòng được truy cập lần đầu. Slide-event vẫn chỉ ở RAM.
 - Trên máy hiện tại GPU chưa dùng được (thiếu `cublas64_12.dll`), STT chạy CPU.

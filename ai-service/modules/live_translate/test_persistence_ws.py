@@ -16,6 +16,8 @@ from modules.live_translate import router as lt_router
 from modules.live_translate.rooms import RoomRegistry
 from modules.live_translate.test_rooms_ws import FakeEngine, say_one_sentence
 
+pytestmark = pytest.mark.usefixtures("auth_off")  # kiểm hành vi phòng/phụ đề; xác thực WS có test riêng (modules/test_websocket_auth.py)
+
 URL = "/api/v1/ws/live-translate"
 ROOM = sid("live-persist-room")
 

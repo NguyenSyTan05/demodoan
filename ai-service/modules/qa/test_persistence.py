@@ -18,7 +18,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from conftest import TEST_SECRET_KEY, bearer, sid
+from conftest import TEST_SECRET_KEY, bearer, sid, ws_protocols
 from core import auth
 from core.flask_sync import FlaskSync
 from core.session_scope import SessionScoped
@@ -234,7 +234,7 @@ def test_room_is_hydrated_once_on_first_access(env):
 def test_hydrate_does_not_overwrite_ram_and_ws_snapshot_includes_answers(env):
     client, sync, flask = env
     flask.responses[("GET", "/qa")] = (200, SNAPSHOT)
-    with client.websocket_connect(f"/api/v1/ws/qa?session={ROOM}") as ws:
+    with client.websocket_connect(f"/api/v1/ws/qa?session={ROOM}", subprotocols=ws_protocols("sinh_vien")) as ws:
         msg = ws.receive_json()
     assert msg["type"] == "snapshot" and [a["representative_id"] for a in msg["answers"]] == ["old-1"]
     # ghi đè trong RAM rồi gọi lại: không bị snapshot cũ đè và không nạp lần hai

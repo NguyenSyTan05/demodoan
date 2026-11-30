@@ -67,6 +67,7 @@ ROOM_PREFIXES = (
     "/api/v1/slides",
     "/api/v1/ws/qa",
     "/api/v1/ws/slides",
+    "/api/v1/ws/live-translate",
 )
 
 
@@ -90,6 +91,21 @@ def make_token(role: str = "giang_vien", sub: str | None = None, *, key: str = T
     claims.update(overrides)
     claims = {k: v for k, v in claims.items() if v is not None}
     return jwt.encode(claims, key, algorithm=algorithm)
+
+
+@pytest.fixture()
+def auth_off(monkeypatch):
+    """Tắt xác thực cho test chỉ kiểm hành vi phòng/phụ đề (không phải test auth)."""
+    monkeypatch.setenv("AI_AUTH_MODE", "off")
+    auth.reload_settings()
+    yield
+    monkeypatch.delenv("AI_AUTH_MODE", raising=False)
+    auth.reload_settings()
+
+
+def ws_protocols(role: str = "giang_vien", **kwargs) -> list[str]:
+    """Subprotocol mang token cho WebSocket (enforce)."""
+    return ["classbridge.ws.v1", f"classbridge.bearer.{make_token(role, **kwargs)}"]
 
 
 def bearer(role: str = "giang_vien", **kwargs) -> dict:
@@ -227,6 +243,8 @@ def _authed_client_class():
             return super().request(method, _with_default_session(url), **kwargs)
 
         def websocket_connect(self, url, *args, **kwargs):
+            if auth.settings.enabled and "subprotocols" not in kwargs and urlsplit(str(url)).path.startswith("/api/v1/ws/"):
+                kwargs["subprotocols"] = ["classbridge.ws.v1", f"classbridge.bearer.{make_token(self.default_role)}"]
             return super().websocket_connect(_with_default_session(url), *args, **kwargs)
 
     return AuthedTestClient

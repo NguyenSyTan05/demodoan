@@ -18,7 +18,7 @@ from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 
-from core.auth import ANY_MEMBER, LECTURER_ONLY, require_room_access
+from core.auth import ANY_MEMBER, LECTURER_ONLY, authenticate_ws, require_room_access, ws_accept_protocol
 from core.session_scope import normalize_session, session_param
 from modules.qa.qa_broadcast import QAConnectionManager
 from modules.slides.deck_store import MAX_PDF_BYTES, SlideDeck
@@ -138,10 +138,13 @@ async def slides_websocket(websocket: WebSocket, session: str | None = Query(Non
     if scope is None:
         await websocket.close(code=1008)
         return
+    if await authenticate_ws(websocket, scope, ANY_MEMBER) is None:
+        await websocket.close(code=1008)
+        return
     manager: QAConnectionManager = websocket.app.state.slide_manager
     deck: SlideDeck = websocket.app.state.slide_decks.get(scope)
 
-    await manager.connect(websocket, scope)
+    await manager.connect(websocket, scope, ws_accept_protocol(websocket))
     try:
         await websocket.send_json(deck.state())
         while True:

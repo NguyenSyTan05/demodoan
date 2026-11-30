@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import studentService from "../../services/student.service";
-import { aiFetch, aiWsUrl, isAiAccessStatus } from "../../lib/ai";
+import { aiFetch, aiWsUrl, aiWebSocket, isAiAccessStatus } from "../../lib/ai";
 import QAToast from "../../components/room/QAToast/QAToast";
 
 interface QuestionItem {
@@ -122,7 +122,7 @@ export default function StudentClassroom() {
   // Đã xếp hạng sẵn ở backend theo total_count giảm dần.
   useEffect(() => {
     const wsUrl = aiWsUrl("/api/v1/ws/qa");
-    const ws = new WebSocket(wsUrl);
+    const ws = aiWebSocket(wsUrl);
 
     ws.onmessage = (event) => {
       try {
@@ -150,7 +150,7 @@ export default function StudentClassroom() {
 
   useEffect(() => {
     const wsUrl = aiWsUrl("/api/v1/ws/live-translate", { role: "viewer", progressive: 1 });
-    const ws = new WebSocket(wsUrl);
+    const ws = aiWebSocket(wsUrl);
 
     const upsertLine = (id: number, patch: Partial<{ en: string; vi: string; time: string }>) =>
       setTranscripts((prev) => {

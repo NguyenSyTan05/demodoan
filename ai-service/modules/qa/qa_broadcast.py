@@ -33,8 +33,8 @@ class QAConnectionManager:
     def __init__(self) -> None:
         self._connections: dict[str, list[WebSocket]] = {}
 
-    async def connect(self, websocket: WebSocket, session: str = "") -> None:
-        await websocket.accept()
+    async def connect(self, websocket: WebSocket, session: str = "", subprotocol: str | None = None) -> None:
+        await websocket.accept(subprotocol=subprotocol)
         self._connections.setdefault(session, []).append(websocket)
 
     def disconnect(self, websocket: WebSocket) -> None:
