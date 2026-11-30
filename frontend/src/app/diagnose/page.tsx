@@ -37,6 +37,7 @@ export default function DiagnosePage() {
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
     setInfo([
       `Thời gian: ${new Date().toLocaleString("vi-VN")}`,
+      `Địa chỉ trang (Origin): ${location.origin}${location.protocol === "http:" ? "  <-- ĐANG DÙNG HTTP, API chặn origin này" : ""}`,
       `Trình duyệt: ${navigator.userAgent}`,
       `Trực tuyến: ${navigator.onLine ? "có" : "KHÔNG"}`,
       `Giao thức tải trang này: ${nav?.nextHopProtocol || "không rõ"}`,

@@ -28,6 +28,16 @@ export default function RootLayout({
 }) {
   return (
     <html lang="vi">
+      <head>
+        {/* Vào bằng http:// (gõ tên miền không có https, nhất là Safari iPhone) thì Origin là http://… và API chỉ cho phép https://… ,
+            trình duyệt báo "Load failed" ở mọi yêu cầu. Chuyển sang https ngay khi tải trang (chỉ cho tên miền thật, không đụng localhost/LAN). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "if(location.protocol==='http:'&&/(^|\\.)classbridgedtu\\.id\\.vn$/.test(location.hostname)){location.replace('https://'+location.host+location.pathname+location.search+location.hash)}",
+          }}
+        />
+      </head>
       <body className="bg-[#0b1120] text-slate-200 antialiased">
         <ActivityTracker />
         <ReplyNotice />
