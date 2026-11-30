@@ -63,6 +63,11 @@ cd frontend; npm run build     # dùng để kiểm tra lỗi type
 - Không chạy lệnh ghi vào DB dùng chung của nhóm (Neon) khi chưa hỏi người dùng.
 - Không `git push --force`, không push khi chưa được yêu cầu. Nhánh mặc định là `master`.
 
+## Kế hoạch & tiến độ
+
+- Kế hoạch chung ở `docs/KE_HOACH.md`. Trước khi làm, đọc file này để biết việc nào còn mở.
+- Làm xong một việc (code + test đã chạy pass) thì tích `- [x]` kèm ngày và mã commit, theo quy ước ở đầu file. Việc mới phát sinh thì thêm vào mục "Phát sinh".
+
 ## Việc tồn đọng đã biết
 
 - README công khai chứa mật khẩu tài khoản test và email thành viên. Cần giữ repo private.

@@ -1,0 +1,115 @@
+# Kế hoạch hoàn thiện ClassBridge
+
+File theo dõi tiến độ. **Quy ước cho người và AI:**
+- Xong một việc: đổi `- [ ]` thành `- [x]` và ghi ngày cùng commit ở cuối dòng, ví dụ `(2026-12-01, abc1234)`.
+- Một giai đoạn chỉ được tích ✅ ở tiêu đề khi **mọi** việc con và mục "Kiểm chứng" của nó đã tích.
+- Không tích nếu test chưa chạy hoặc đang fail. Việc bị bỏ thì ghi `~~gạch~~` kèm lý do, không xóa.
+- Việc mới phát sinh: thêm vào đúng giai đoạn, hoặc vào mục "Phát sinh" ở cuối file.
+- Đổi API theo thứ tự backend → `frontend/src/services` → trang. Đổi schema thì thêm migration mới và cập nhật `db.sql`.
+
+Cập nhật lần cuối: 2026-11-29
+
+---
+
+## Giai đoạn 0 — Đã hoàn thành ✅
+
+- [x] Lưu câu hỏi, câu trả lời, phụ đề vào PostgreSQL qua Flask `/internal/...` (hàng đợi nền, nạp lại khi restart) (a5214d0)
+- [x] Hàng đợi ưu tiên Q&A hơn phụ đề, giới hạn kích thước (M4) (a5214d0)
+- [x] Hạ tầng demo: waitress, Cloudflare Tunnel, `deploy/start-all.ps1`, `deploy/check-health.ps1`, chặn `/internal` ở tunnel (e441cbf)
+- [x] Gộp module STT từ bản tanDepZai: engine large-v3-turbo, bộ lọc không bỏ nhầm câu thật, ghi âm tùy chọn (`STT_SAVE_AUDIO`), `STT_MIN_LOGPROB`, `WHISPER_HF_REPO` (131006e)
+- [x] Q&A: giảng viên thấy tên người hỏi, sinh viên ẩn danh, câu hỏi đại diện hiện "ID: ẩn danh" (f929ed9)
+- [x] ~~Camera giảng viên~~ — nhóm quyết định bỏ tính năng camera (2026-11-29)
+
+---
+
+## Giai đoạn 1 — Bảo mật & cấu hình bắt buộc trước bảo vệ
+
+### 1.1. Xác thực WebSocket của ai-service (rủi ro lớn nhất)
+Hiện `/api/v1/ws/live-translate` tin tham số `?role=lecturer`. Sinh viên biết `session_id` có thể đẩy âm thanh, tạo phụ đề giả được lưu DB. `/ws/qa` và `/ws/slides` cũng chưa xác thực.
+- [ ] Đưa `verify_ws_access` từ `DemoMidTerm-tanDepZai/ai-service/core/auth.py` vào `finalDemo/ai-service/core/auth.py`
+- [ ] `live-translate`: vai trò giảng viên lấy từ token và quyền phòng (Flask `/auth/sessions/<id>/access`), không lấy từ `?role=`
+- [ ] `ws/qa`, `ws/slides`: chỉ thành viên phòng được kết nối
+- [ ] Frontend gửi JWT khi mở WebSocket (`lib/ai.ts` → `aiWsUrl`), gồm cả `QAToast`, `Message`, `Classroom`, `SlideFollower`, `room/page.tsx`
+- [ ] Giữ `AI_AUTH_MODE=off` cho chạy local không cần token
+- [ ] Kiểm chứng: test WS — không token bị đóng (1008); sinh viên gửi `role=lecturer` vẫn chỉ là viewer, âm thanh bị bỏ qua; giảng viên lớp khác bị từ chối; toàn bộ pytest ai-service pass ở cả `enforce` và `off`
+
+### 1.2. Áp migration 005 lên Neon
+- [x] Đổi `backend/.env` sang DB `ep-patient-boat` / `ClassBridge` (DB cũ `ep-holy-fog` giữ dạng chú thích trong `.env`) (2026-11-29, không commit — `.env` nằm ngoài git)
+- [x] DB đang dùng (`ep-patient-boat`) đã có migration 005 — kiểm tra bằng `information_schema` (2026-11-29)
+- [ ] Mỗi thành viên cập nhật `DATABASE_URL` trong `backend/.env` của mình sang DB mới
+- [ ] Đổi mật khẩu role `classbridge_db_owner` (chuỗi kết nối đã bị dán vào chat), rồi cập nhật lại `.env`
+- [ ] Kiểm chứng: gửi câu hỏi từ sinh viên → bảng `questions` có dòng mới; dashboard giảng viên hiện "Người hỏi: <tên>"
+
+### 1.3. Tài khoản và bí mật
+- [ ] Đặt repo GitHub ở chế độ private
+- [ ] Đổi mật khẩu tài khoản test đang ghi trong `README.md` (dòng ~175) hoặc xóa khỏi README
+- [ ] Mỗi máy dùng `SECRET_KEY` ngẫu nhiên ≥ 32 ký tự, không dùng khóa đã từng dán vào chat
+- [ ] Kiểm chứng: `git grep -n "Teacher123"` không còn kết quả trên nhánh `master`
+
+### 1.4. Tài liệu chạy STT bằng GPU
+- [ ] README: cài `torch==2.14.1+cu126` (khớp driver CUDA 12.6), lệnh kiểm tra `_has_cublas12()` → `True`
+- [ ] README: máy không có GPU đặt `WHISPER_HF_REPO=Systran/faster-whisper-small`
+- [ ] README: lần chạy đầu tải large-v3-turbo khoảng 1,6 GB
+- [ ] Kiểm chứng: một thành viên khác làm theo README, log khởi động hiện `(cuda/int8_float16)`
+
+---
+
+## Giai đoạn 2 — Tính năng phòng học (nhóm tự làm theo kế hoạch riêng)
+
+- [ ] Danh sách người tham gia: tên + avatar (hiện `users` trong `room/page.tsx` luôn rỗng)
+- [ ] End call: kết thúc phiên, sinh viên thấy "Buổi học đã kết thúc"
+- [ ] Invite: mã lớp, link, QR
+- [ ] Xử lý các nút không còn tác dụng: Cam, Stop All Cameras, Mute All, menu từng người
+- [ ] Kiểm chứng: test backend cho endpoint mới (đúng giảng viên của lớp, sai vai trò bị từ chối); `npm run build` pass
+
+---
+
+## Giai đoạn 2b — Admin gán vai trò cho tài khoản
+
+Kế hoạch chi tiết và các ô tích ở `docs/KE_HOACH_ADMIN.md`. Tích mục dưới khi mọi bước trong file đó đã xong.
+- [ ] Admin đổi được vai trò giảng viên ↔ sinh viên trong trang quản lý tài khoản (xem `docs/KE_HOACH_ADMIN.md`)
+
+---
+
+## Giai đoạn 3 — Chất lượng demo
+
+### 3.1. Câu bị cắt vụn khi nói chậm
+- [ ] Thêm biến `STT_SILENCE_MS` vào `ai-service/modules/live_translate/segmenter.py` (mặc định khoảng 700 ms, hiện cố định 400 ms)
+- [ ] Ghi vào `ai-service/.env.example`
+- [ ] Kiểm chứng: test segmenter với khoảng nghỉ 500 ms không cắt câu; thử giọng thật, log không còn đoạn 1 giây bị VAD bỏ hẳn
+
+### 3.2. Tiêu đề phòng giảng viên
+- [ ] `frontend/src/app/room/page.tsx` dòng ~46 đang viết cứng "Phân tích Kiến trúc Hệ thống Phân tán & AI" → lấy tên lớp và phiên từ API chi tiết phiên
+- [ ] Kiểm chứng: mở hai phiên khác nhau, tiêu đề đúng từng phiên
+
+### 3.3. Dọn `localStorage` `room_questions`
+- [ ] Bỏ đọc và ghi `room_questions` ở `room/page.tsx`, `page/sinhvien/Classroom.tsx`, `app/dashboard/teacher/page.tsx` (nguồn thật đã là server)
+- [ ] Kiểm chứng: đổi phiên trên cùng trình duyệt không lẫn câu hỏi cũ; `tsc` pass
+
+### 3.4. Thử nghiệm thật trước bảo vệ
+- [ ] Đo độ trễ STT với large-v3-turbo trên GPU (đọc dòng `🎙️ STT [..] x.xxs`), ghi kết quả vào đây
+- [ ] Đo trên 10–20 câu ghi âm thật rồi chỉnh `STT_MIN_LOGPROB` nếu cần
+- [ ] Chạy qua tên miền `classbridgedtu.id.vn` từ điện thoại 4G (theo `deploy/README.md` mục 3)
+- [ ] Quay video demo dự phòng
+
+---
+
+## Giai đoạn 4 — Sửa lỗi nhỏ và bảo trì
+
+- [ ] `session_id` không ở dạng UUID chuẩn: sửa `core/auth.require_room_access` dùng session đã chuẩn hóa; gỡ `xfail` ở `ai-service/modules/test_core_auth.py:538`
+- [ ] Câu hỏi đã xóa có thể hồi sinh khi hydrate gặp race
+- [ ] Câu hỏi do giảng viên tự gửi không được lưu DB (quyết định: giữ hay lưu)
+- [ ] `left_at` của sinh viên bị đặt lại khi ai-service lưu câu hỏi
+- [ ] `start-all.ps1`: đọc `SECRET_KEY` chịu được chú thích cuối dòng và chữ `export`
+- [ ] `check-health.ps1`: thêm kiểm tra CORS preflight
+- [ ] `backend/routes/internal_sync.py`: thống nhất cuối dòng (đang lẫn LF và CRLF)
+- [ ] Chạy lại toàn bộ test ai-service ở `AI_AUTH_MODE=off` sau các thay đổi STT
+- [ ] Thêm CI (`.github/workflows`): pytest backend, pytest ai-service (`enforce` và `off`), `tsc` + lint frontend
+
+---
+
+## Phát sinh
+
+- [ ] Gộp 3 nhánh của team (`DemoMidTerm-diem`, `-myduyen`, `-tanDepZai`) vào finalDemo theo 11 đợt nhỏ — xem `docs/KE_HOACH_MERGE.md` (2026-11-30, review xong, chưa gộp)
+
+_(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_
