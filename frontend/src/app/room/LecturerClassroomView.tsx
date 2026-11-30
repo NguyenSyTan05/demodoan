@@ -1,5 +1,6 @@
 "use client";
 
+import CaptionHistory from "@/components/room/CaptionHistory";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -397,16 +398,11 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
             </span>}
             <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " sm:ml-auto"}><Sparkles size={15} /> Tóm tắt AI Scription</Link>
           </div>
-          <div className={"grid gap-2 text-sm " + (showEn && showVi ? "grid-cols-2" : "grid-cols-1")} aria-live="polite">
-            {showEn && <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2">
-              <div className="flex items-center justify-between gap-2"><strong className="text-blue-300">Giảng viên (EN)</strong><span className="shrink-0 text-xs text-blue-200">{englishCaptionStatus}</span></div>
-              <p className="mt-1 line-clamp-2 break-words text-slate-100">{lastEn?.text || "Chưa có nội dung tiếng Anh."}</p>
-            </article>}
-            {showVi && <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2">
-              <div className="flex items-center justify-between gap-2"><strong className="text-emerald-300">Phụ đề (VI)</strong><span className="shrink-0 text-xs text-emerald-300">{vietnameseCaptionStatus}</span></div>
-              <p className="mt-1 line-clamp-2 break-words text-slate-100">{lastVi?.text || "Chưa có bản dịch tiếng Việt."}</p>
-            </article>}
-          </div>
+          <CaptionHistory enTrans={enTrans} vnTrans={vnTrans} showEn={showEn} showVi={showVi} heightClass="max-h-48 lg:max-h-56"
+            labels={{
+              enLabel: "Giảng viên (EN)", viLabel: "Phụ đề (VI)", empty: "Chưa có phụ đề. Bật mic và bắt đầu nói.",
+              waitingVi: "đang dịch…", latest: "Mới nhất", region: "Lịch sử phụ đề, cuộn để xem lại",
+            }} />
         </section>
       </main>
       {chat && <aside className="fixed inset-x-3 top-[68px] bottom-[76px] z-30 flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-[#081a3c] shadow-2xl lg:static lg:z-auto lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:shadow-none">

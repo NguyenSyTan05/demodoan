@@ -12,6 +12,7 @@ import type { SessionInfo } from "@/page/sinhvien/useStudentSession";
 import api from "@/services/api";
 import studentService from "@/services/student.service";
 import type { TranScript } from "@/types";
+import CaptionHistory from "@/components/room/CaptionHistory";
 import { filterInRoomClusters, getVisibleCaptionTracks, type CaptionLangFilter, type QuestionCluster } from "./classroomLogic";
 import { useRoomMedia } from "./useRoomMedia";
 
@@ -332,11 +333,12 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
               <BookmarkCheck size={13} />{t("Phụ đề trong phiên", "Captions this session")} ({Math.max(enTrans.length, vnTrans.length)})
             </span>}
           </div>
-          <div aria-live="polite" className="space-y-1 text-sm break-words">
-            {showEn && lastEn && <p><strong className="text-blue-300">{t("Giảng viên", "Lecturer")} (EN): </strong>{lastEn.text}</p>}
-            {showVi && lastVi && <p className="text-emerald-300"><strong>{t("Phụ đề", "Caption")} (VI): </strong>{lastVi.text}</p>}
-            {!(showEn && lastEn) && !(showVi && lastVi) && <p className="text-slate-400">{t("Đang chờ phụ đề…", "Waiting for captions…")}</p>}
-          </div>
+          <CaptionHistory enTrans={enTrans} vnTrans={vnTrans} showEn={showEn} showVi={showVi} heightClass="max-h-48 lg:max-h-56"
+            labels={{
+              enLabel: t("Giảng viên (EN)", "Lecturer (EN)"), viLabel: t("Phụ đề (VI)", "Caption (VI)"),
+              empty: t("Đang chờ phụ đề…", "Waiting for captions…"), waitingVi: t("đang dịch…", "translating…"),
+              latest: t("Mới nhất", "Latest"), region: t("Lịch sử phụ đề, cuộn để xem lại", "Caption history, scroll to review"),
+            }} />
         </section>
       </main>
 
