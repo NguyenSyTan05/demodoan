@@ -12,7 +12,7 @@ import QAToast from '../../components/room/QAToast/QAToast';
 import Transcript from '../../components/room/Transcript/Transcript';
 import UserParticipant from '../../components/room/UserParticipant/UserParticipant';
 import BottomControles from '../../components/layout/BottomControles/BottomControles';
-import { aiFetch, aiWsUrl, currentSession } from '../../lib/ai';
+import { aiFetch, aiWsUrl, aiWebSocket, currentSession } from '../../lib/ai';
 
 // react-pdf dùng window/document nên chỉ được tải ở trình duyệt (không render phía server)
 const SlideViewer = dynamic(() => import('../../components/room/SlideViewer/SlideViewer'), { ssr: false });
@@ -142,7 +142,7 @@ export default function AIClassroomPage() {
       const url = base
         ? `${base}${base.includes('?') ? '&' : '?'}${new URLSearchParams({ ...(currentSession() ? { session: currentSession()! } : {}), ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) })}`
         : aiWsUrl("/api/v1/ws/live-translate", params);
-      ws = new WebSocket(url);
+      ws = aiWebSocket(url);
 
       ws.onopen = () => {
         if (isSubscribed) console.log("🟢 WebSocket Connected");
