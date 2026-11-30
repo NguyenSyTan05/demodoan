@@ -46,7 +46,7 @@ cd frontend; npm run build     # dùng để kiểm tra lỗi type
 
 **backend/routes**: chia theo vai trò: `admin/`, `giangvien/` (`classes/`, `classroom/`, `dashboard.py`), cùng các file cho sinh viên và đăng ký (`student_classes.py`, `register_account_student.py`, `login.py`, `chat.py`…). Dịch vụ dùng chung: `account_service.py`, `audit_service.py`, `verification_service.py`, `email_utils.py`.
 
-**ai-service/modules**: `live_translate/` (STT + dịch + WebSocket), `translate/`, `qa/`, `question_clustering/`, `slides/`. Mỗi module có `router.py`, `schema.py` và test cạnh code.
+**ai-service/modules**: `live_translate/` (STT + dịch + WebSocket), `translate/`, `qa/`, `question_clustering/`, `slides/`, `summary/` (tóm tắt bài học), `rag_chatbot/` (chatbot theo nội dung buổi học), `room_media.py`. Mỗi module có `router.py`, `schema.py` và test cạnh code. `core/`: `auth.py` (JWT, quyền phòng, xác thực WebSocket), `lifespan.py`, `batcher.py`, `governor.py`, `flask_sync.py`.
 
 ## Quy ước
 
@@ -54,6 +54,9 @@ cd frontend; npm run build     # dùng để kiểm tra lỗi type
 - Giao diện và thông báo cho người dùng viết bằng tiếng Việt.
 - Ba vai trò: sinh viên, giảng viên, quản trị. Mọi endpoint mới phải kiểm tra JWT và vai trò. Đừng chỉ ẩn ở frontend.
 - Thay đổi API: sửa backend, rồi `services/` ở frontend, rồi trang dùng nó. Không đổi hợp đồng API một phía.
+- WebSocket tới ai-service: mở bằng `aiWebSocket()` / `aiWsProtocols()` (`frontend/src/lib/ai.ts`) để gửi JWT qua subprotocol `classbridge.bearer.<jwt>`, không đặt token trong URL; vai trò giảng viên của live-translate lấy từ quyền phòng, không từ `?role=`. Test từ chối truy cập chỉ chạy ở `AI_AUTH_MODE=enforce` (ở `off` tự bỏ qua).
+- Route Flask mới phải qua `backend/tests/test_route_auth_coverage.py` (mọi route từ chối request không token, trừ danh sách công khai có chủ đích); route ai-service qua `ai-service/modules/test_route_auth_coverage.py`.
+- Mã đặt lại mật khẩu là 6 chữ số chỉ gửi qua email (`backend/routes/password_reset.py`), API không trả mã hay đáp án.
 
 ## Không được làm
 
@@ -70,5 +73,6 @@ cd frontend; npm run build     # dùng để kiểm tra lỗi type
 
 ## Việc tồn đọng đã biết
 
-- README công khai chứa mật khẩu tài khoản test và email thành viên. Cần giữ repo private.
-- Test backend mới chỉ phủ đăng nhập, phân quyền (đường bị từ chối) và cấu hình; chưa có test cho frontend.
+- README không còn mật khẩu tài khoản test nhưng mật khẩu cũ vẫn nằm trong lịch sử git và README còn email thành viên: giữ repo private và đổi mật khẩu tài khoản test.
+- Nhánh `merge-team` đã gộp ba nhánh của team (xem `docs/KE_HOACH_MERGE.md`); migration 006–009 chưa áp lên DB Neon dùng chung. Hỏi người dùng trước khi áp.
+- Test backend phủ đăng nhập, phân quyền, quên mật khẩu, schema/migration, thời khóa biểu, Q&A...; chưa có test cho frontend. CI (`.github/workflows/ci.yml`) mới viết, chưa chạy trên GitHub.

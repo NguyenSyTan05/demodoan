@@ -140,3 +140,48 @@ Cập nhật lần cuối: 2026-11-30
 
 ## Nhật ký đợt (ghi lại khi làm)
 _(Mỗi đợt xong: ngày, commit, file chọn từ nguồn nào, vấn đề phát sinh.)_
+
+| Đợt | Ngày | Commit | Nguồn chính | Vấn đề phát sinh |
+|---|---|---|---|---|
+| 0 | 2026-11-30 | 700a959, 69491f3 | — | `.venv` của ai-service trống nên test chạy bằng Python hệ thống; pytest ai-service mất ~10 phút |
+| 1 | 2026-11-30 | 5aa722f (+ 6c0e558, 4971b28) | tự viết | Test từ chối truy cập chỉ có nghĩa ở `enforce`, ở `off` bị treo → thêm skip; `password_reset` thiết kế lại (mã 6 số qua email) |
+| 2 | 2026-11-30 | 1dc4af2 | `diem` (db.sql), `myduyen` (006, 007, 009) | 008 bị thiếu = bảng roster; `db.sql` của finalDemo thiếu cột migration 001, 002 |
+| 3 | 2026-11-30 | 6c0e558 | `diem` | Test cũ của team lệch code mới; `/auth/admin/logs` trả 503 khi không token; `_attach_group_members` phải dùng SQL tĩnh |
+| 4 | 2026-11-30 | 484f49d, 122b1db | `diem`, `tanDepZai` (proxy) | `summary`/`rag_chatbot` của team gọi `allow_closed` và `summary_stores` chưa tồn tại → tự bổ sung; proxy phải chặn `..` |
+| 5 | 2026-11-30 | a79467e | `diem`, `tanDepZai` (eslint) | `RoomDrawer` cần `page/chat.tsx`; không lấy `ai.ts` của `tanDepZai` (cứng địa chỉ tunnel) |
+| 6 | 2026-11-30 | f52b2ea | `diem` | Trang quên mật khẩu phải sửa theo API mới; lỡ commit `room/page.tsx` của thành viên rồi đã gỡ ngay |
+| 7 | 2026-11-30 | 572a616 | `diem` | Giao diện mới bắt đầu phiên bằng hình thức đã lưu, lỗi "Buổi học chưa có hình thức" ở d3a515c |
+| 8 | 2026-11-30 | eb79978 | `diem` | `diem` chỉ gửi token cho `qa`, `room-media` → vá live-translate, slides |
+| 9 | 2026-11-30 | 864c11e | `diem`, `tanDepZai` | Playwright chỉ là mẫu; Qdrant của `tanDepZai` mở `0.0.0.0`; chưa chạy CI, chưa build Docker |
+| 10 | 2026-11-30 | (đang làm) | — | Ba agent review xong (xem mục dưới); chưa chạy 3 dịch vụ cùng lúc vì ghi vào Neon cần đồng ý |
+
+**Kết quả review Đợt 10 (đọc code, chưa chạy):**
+- Hợp đồng frontend ↔ backend: không lệch làm hỏng chức năng chính; hộp chatbot chung của sinh viên không gửi `classId`.
+- Backend: route `/learning/keywords` đăng ký trùng (bản trong `student_learning.py` không chạy); parse PDF/DOCX/PPTX ngay trong request chat của sinh viên (rủi ro zip bomb); sinh viên đã rời lớp vẫn thấy câu trả lời cũ.
+- ai-service (đã sửa): proxy chặn `..`, `/transcribe` giữ slot trước khi đọc body. **Chưa sửa:** WebSocket không kiểm lại quyền/hạn token sau khi kết nối; câu hỏi qua `/api/v1/questions` không che MSSV/email; tóm tắt AI và ngân sách token chatbot không giới hạn theo người dùng; Qdrant không có API key.
+
+**Xử lý danh sách lỗi bên dưới (cập nhật 2026-11-30):**
+- Đã làm: mục "Chính sách bảo mật chưa có nội dung" — thêm trang `/privacy` và `/terms` (bản nháp, cần nhóm duyệt), liên kết từ trang đăng ký.
+- Đã xác minh bằng đọc code, chưa tái hiện: "Không xóa được câu hỏi" — giao diện Q&A mới của `diem` (`LecturerQnaWorkspace`, `LecturerClassroomView`, `StudentQA`) **không có nút xóa**; chỉ trang cũ `app/dashboard/teacher` còn xóa chủ đề. Backend `DELETE /api/v1/questions/{id}` chỉ cho giảng viên; sinh viên xóa câu hỏi của mình **chưa có endpoint**. Cần quyết định nghiệp vụ.
+- Đã xác minh bằng đọc code, chưa tái hiện: "Poll sinh viên không xem được" — route `GET /auth/student/sessions/<id>/quick-questions` có, đã đăng ký, chỉ cần sinh viên là thành viên lớp và phiên LIVE; giảng viên đăng qua `LecturerQuickPoll`. Nguyên nhân còn nằm ở runtime (trạng thái phiên, thành viên lớp, hoặc `isLive` ở `LiveClassroomView`), cần thử trên môi trường chạy thật.
+- Chưa xử lý: STT (thank you / từ khóa), giao diện điện thoại nhỏ, kéo chỉnh độ rộng khung, đa ngôn ngữ trong lớp, OTP đăng ký chậm (gửi email đồng bộ trong request, còn cơ chế "chọn số" cũ), danh sách người trong lớp, kick/mute.
+
+Danh sách lỗi gọn để copy gửi team:
+1. AI Speech-to-Text
+ * Tự động nhảy chữ "thank you" / "cảm ơn" liên tục khi có tiếng ồn nền.
+ * Nhận diện sai từ khóa địa điểm và từ tiếng Anh (ví dụ: "Bà Nà Hills" bị đổi thành từ khác, "and" thành "amen").
+2. Slide & Giao diện Mobile
+ * Điện thoại màn hình nhỏ không vào được lớp (iPhone 14 Plus vào được nhưng các máy nhỏ hơn bị lỗi).
+ * Giao diện điện thoại bị đè/trùng nhau, không xem được phụ đề lời nói trực tiếp khi đang mở slide.
+ * Chưa hỗ trợ kéo chỉnh độ rộng linh hoạt giữa các khung/mục trên giao diện.
+3. Q&A, Câu hỏi nhanh & Ngôn ngữ
+ * Không thể xóa câu hỏi (cả giảng viên lẫn sinh viên đều không xóa được).
+ * Khung Question quá nhỏ, khó đọc và thao tác trả lời.
+ * Câu hỏi nhanh (Quick Quiz/Poll) giảng viên tạo nhưng sinh viên không xem được.
+ * Giao diện bên trong lớp học chưa chuyển được sang tiếng Anh (chỉ hiển thị bản tiếng Việt).
+4. Đăng ký & Xác thực
+ * Gửi mã OTP chậm và hay bị lỗi khi có nhiều người thao tác cùng lúc.
+ * Mục Chính sách bảo mật ở trang đăng ký chưa có nội dung.
+
+ giảng viên có biết ai ở trong lớp ko
+ Có thể kick sinh viên đối với role giảng viên hoặc mute           

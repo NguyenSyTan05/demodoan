@@ -7,7 +7,7 @@ File theo dõi tiến độ. **Quy ước cho người và AI:**
 - Việc mới phát sinh: thêm vào đúng giai đoạn, hoặc vào mục "Phát sinh" ở cuối file.
 - Đổi API theo thứ tự backend → `frontend/src/services` → trang. Đổi schema thì thêm migration mới và cập nhật `db.sql`.
 
-Cập nhật lần cuối: 2026-11-29
+Cập nhật lần cuối: 2026-11-30
 
 ---
 
@@ -26,11 +26,11 @@ Cập nhật lần cuối: 2026-11-29
 
 ### 1.1. Xác thực WebSocket của ai-service (rủi ro lớn nhất)
 Hiện `/api/v1/ws/live-translate` tin tham số `?role=lecturer`. Sinh viên biết `session_id` có thể đẩy âm thanh, tạo phụ đề giả được lưu DB. `/ws/qa` và `/ws/slides` cũng chưa xác thực.
-- [ ] Đưa `verify_ws_access` từ `DemoMidTerm-tanDepZai/ai-service/core/auth.py` vào `finalDemo/ai-service/core/auth.py`
-- [ ] `live-translate`: vai trò giảng viên lấy từ token và quyền phòng (Flask `/auth/sessions/<id>/access`), không lấy từ `?role=`
-- [ ] `ws/qa`, `ws/slides`: chỉ thành viên phòng được kết nối
-- [ ] Frontend gửi JWT khi mở WebSocket (`lib/ai.ts` → `aiWsUrl`), gồm cả `QAToast`, `Message`, `Classroom`, `SlideFollower`, `room/page.tsx`
-- [ ] Giữ `AI_AUTH_MODE=off` cho chạy local không cần token
+- [x] Đưa `verify_ws_access` từ `DemoMidTerm-tanDepZai/ai-service/core/auth.py` vào `finalDemo/ai-service/core/auth.py` — thay bằng `authenticate_ws` viết trong `core/auth.py` (tanDepZai không có hàm này) (2026-11-30, 5aa722f)
+- [x] `live-translate`: vai trò giảng viên lấy từ token và quyền phòng (Flask `/auth/sessions/<id>/access`), không lấy từ `?role=` (2026-11-30, 5aa722f)
+- [x] `ws/qa`, `ws/slides`: chỉ thành viên phòng được kết nối (2026-11-30, 5aa722f)
+- [x] Frontend gửi JWT khi mở WebSocket (`lib/ai.ts` → `aiWsUrl`), gồm cả `QAToast`, `Message`, `Classroom`, `SlideFollower`, `room/page.tsx` — `aiWebSocket()` / `aiWsProtocols()` ở `lib/ai.ts` (2026-11-30, 5aa722f, eb79978)
+- [x] Giữ `AI_AUTH_MODE=off` cho chạy local không cần token (2026-11-30)
 - [ ] Kiểm chứng: test WS — không token bị đóng (1008); sinh viên gửi `role=lecturer` vẫn chỉ là viewer, âm thanh bị bỏ qua; giảng viên lớp khác bị từ chối; toàn bộ pytest ai-service pass ở cả `enforce` và `off`
 
 ### 1.2. Áp migration 005 lên Neon
@@ -42,7 +42,7 @@ Hiện `/api/v1/ws/live-translate` tin tham số `?role=lecturer`. Sinh viên bi
 
 ### 1.3. Tài khoản và bí mật
 - [ ] Đặt repo GitHub ở chế độ private
-- [ ] Đổi mật khẩu tài khoản test đang ghi trong `README.md` (dòng ~175) hoặc xóa khỏi README
+- [x] Đổi mật khẩu tài khoản test đang ghi trong `README.md` (dòng ~175) hoặc xóa khỏi README — đã xóa khỏi README; **mật khẩu cũ vẫn nằm trong lịch sử git nên vẫn cần đổi mật khẩu thật của tài khoản đó** (2026-11-30, 864c11e)
 - [ ] Mỗi máy dùng `SECRET_KEY` ngẫu nhiên ≥ 32 ký tự, không dùng khóa đã từng dán vào chat
 - [ ] Kiểm chứng: `git grep -n "Teacher123"` không còn kết quả trên nhánh `master`
 
@@ -79,7 +79,7 @@ Kế hoạch chi tiết và các ô tích ở `docs/KE_HOACH_ADMIN.md`. Tích m�
 - [ ] Kiểm chứng: test segmenter với khoảng nghỉ 500 ms không cắt câu; thử giọng thật, log không còn đoạn 1 giây bị VAD bỏ hẳn
 
 ### 3.2. Tiêu đề phòng giảng viên
-- [ ] `frontend/src/app/room/page.tsx` dòng ~46 đang viết cứng "Phân tích Kiến trúc Hệ thống Phân tán & AI" → lấy tên lớp và phiên từ API chi tiết phiên
+- [x] `frontend/src/app/room/page.tsx` dòng ~46 đang viết cứng "Phân tích Kiến trúc Hệ thống Phân tán & AI" → lấy tên lớp và phiên từ API chi tiết phiên — bản `diem` không còn tiêu đề cứng; đã kiểm bằng grep, chưa mở hai phiên để xem (2026-11-30, eb79978)
 - [ ] Kiểm chứng: mở hai phiên khác nhau, tiêu đề đúng từng phiên
 
 ### 3.3. Dọn `localStorage` `room_questions`
@@ -104,12 +104,12 @@ Kế hoạch chi tiết và các ô tích ở `docs/KE_HOACH_ADMIN.md`. Tích m�
 - [ ] `check-health.ps1`: thêm kiểm tra CORS preflight
 - [ ] `backend/routes/internal_sync.py`: thống nhất cuối dòng (đang lẫn LF và CRLF)
 - [ ] Chạy lại toàn bộ test ai-service ở `AI_AUTH_MODE=off` sau các thay đổi STT
-- [ ] Thêm CI (`.github/workflows`): pytest backend, pytest ai-service (`enforce` và `off`), `tsc` + lint frontend
+- [ ] Thêm CI (`.github/workflows`): pytest backend, pytest ai-service (`enforce` và `off`), `tsc` + lint frontend — **đã viết `.github/workflows/ci.yml` (864c11e) nhưng chưa chạy trên GitHub**, chưa tích
 
 ---
 
 ## Phát sinh
 
-- [ ] Gộp 3 nhánh của team (`DemoMidTerm-diem`, `-myduyen`, `-tanDepZai`) vào finalDemo theo 11 đợt nhỏ — xem `docs/KE_HOACH_MERGE.md` (2026-11-30, review xong, chưa gộp)
+- [ ] Gộp 3 nhánh của team (`DemoMidTerm-diem`, `-myduyen`, `-tanDepZai`) vào finalDemo theo 11 đợt nhỏ — xem `docs/KE_HOACH_MERGE.md` (2026-11-30: Đợt 0–9 đã commit trên nhánh `merge-team`, Đợt 10 còn chờ chạy `off` và đóng "Cổng"; chưa push, chưa merge vào `master`)
 
 _(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_

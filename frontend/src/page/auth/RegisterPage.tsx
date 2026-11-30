@@ -768,8 +768,8 @@ export default function RegisterPage() {
                   />
                   <span>
                     {t.termsLead}{" "}
-                    <a href="#" className={styles.link}>{t.terms}</a> {t.and}{" "}
-                    <a href="#" className={styles.link}>{t.privacy}</a>
+                    <a href="/terms" target="_blank" rel="noopener noreferrer" className={styles.link}>{t.terms}</a> {t.and}{" "}
+                    <a href="/privacy" target="_blank" rel="noopener noreferrer" className={styles.link}>{t.privacy}</a>
                   </span>
                 </label>
               </>
