@@ -3,11 +3,12 @@
   Chạy từ thư mục gốc dự án:   powershell -ExecutionPolicy Bypass -File deploy\start-all.ps1
   Tuỳ chọn:  -SkipBuild   (bỏ qua `npm run build` khi frontend chưa đổi)
              -NoTunnel    (chỉ chạy dịch vụ, ví dụ để thử trên localhost)
+             -NoFrontend  (không build/chạy frontend trên PC: dùng khi frontend nằm trên Vercel, xem README mục 4)
 
   Điều kiện: đã làm xong deploy\README.md (cài cloudflared, tạo tunnel, backend\.env, frontend\.env.production.local).
   Script KHÔNG in giá trị bí mật. SECRET_KEY của ai-service được lấy từ backend\.env để hai bên luôn trùng nhau.
 #>
-param([switch]$SkipBuild, [switch]$NoTunnel)
+param([switch]$SkipBuild, [switch]$NoTunnel, [switch]$NoFrontend)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -49,12 +50,16 @@ Remove-Item Env:SECRET_KEY, Env:FLASK_API_URL, Env:AI_ALLOWED_ORIGINS -ErrorActi
 
 # 3) Frontend: bản build production (KHÔNG dùng npm run dev khi truy cập qua tên miền)
 $fe = Join-Path $root "frontend"
-if (-not $SkipBuild) {
-    Write-Host "Đang build frontend (có thể mất 1-3 phút)..."
-    Push-Location $fe; npm run build; $code = $LASTEXITCODE; Pop-Location
-    if ($code -ne 0) { throw "npm run build thất bại" }
+if ($NoFrontend) {
+    Write-Host "Bỏ qua frontend trên PC (-NoFrontend): frontend chạy trên Vercel."
+} else {
+    if (-not $SkipBuild) {
+        Write-Host "Đang build frontend (có thể mất 1-3 phút)..."
+        Push-Location $fe; npm run build; $code = $LASTEXITCODE; Pop-Location
+        if ($code -ne 0) { throw "npm run build thất bại" }
+    }
+    Start-Window "ClassBridge - Frontend :4000" $fe "npm start"
 }
-Start-Window "ClassBridge - Frontend :4000" $fe "npm start"
 
 # 4) Cloudflare Tunnel
 if (-not $NoTunnel) {

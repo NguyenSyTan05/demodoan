@@ -2,6 +2,7 @@
   Kiểm tra nhanh 3 dịch vụ, cả qua localhost lẫn qua tên miền.
   powershell -ExecutionPolicy Bypass -File deploy\check-health.ps1
 #>
+param([switch]$NoFrontend)   # frontend nằm trên Vercel: bỏ kiểm tra cổng 4000 trên PC
 $domain = "classbridgedtu.id.vn"
 $checks = @(
     @{ Name = "Flask (local)";    Url = "http://127.0.0.1:5000/" },
@@ -11,6 +12,7 @@ $checks = @(
     @{ Name = "AI (domain)";       Url = "https://ai.$domain/healthz" },
     @{ Name = "Frontend (domain)"; Url = "https://app.$domain/" }
 )
+if ($NoFrontend) { $checks = $checks | Where-Object { $_.Name -ne "Frontend (local)" } }
 $fail = 0
 foreach ($c in $checks) {
     try {

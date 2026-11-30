@@ -13,6 +13,7 @@ ingress:
     service: http_status:404
   - hostname: api.classbridgedtu.id.vn
     service: http://127.0.0.1:5000      # Flask (serve.py)
+  # Chỉ dùng khi frontend chạy trên PC. Nếu frontend ở Vercel (README mục 4) thì BỎ rule này và xóa bản ghi DNS `app` trỏ về tunnel.
   - hostname: app.classbridgedtu.id.vn
     service: http://127.0.0.1:4000      # Next.js (npm start)
   - hostname: ai.classbridgedtu.id.vn
