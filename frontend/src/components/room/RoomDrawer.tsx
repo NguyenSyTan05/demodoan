@@ -17,6 +17,8 @@ export default function RoomDrawer({sessionId,student,live,close}:{sessionId:str
   const [error,setError] = useState("");
   const [sending,setSending] = useState(false);
   const [revision,setRevision] = useState(0);
+  const [mine,setMine] = useState<string[]>([]);
+  const [removing,setRemoving] = useState("");
   useEffect(()=>{
     if(tab!=="qa" || !live) return;
     const controller=new AbortController();
@@ -25,16 +27,25 @@ export default function RoomDrawer({sessionId,student,live,close}:{sessionId:str
       if(pending)return;
       pending=true;
       try {
-        const [q,a]=await Promise.all(["questions","answers"].map(path=>aiFetch("/api/v1/"+path,{signal:controller.signal})));
+        const [q,a,m]=await Promise.all(["questions","answers","questions/mine"].map(path=>aiFetch("/api/v1/"+path,{signal:controller.signal})));
         if(!q.ok || !a.ok) throw Error();
-        const [list,replies]=await Promise.all([q.json(),a.json()]);
-        if(!controller.signal.aborted){setQuestions(list.questions);setAnswers(replies.answers);}
+        const [list,replies,own]=await Promise.all([q.json(),a.json(),m.ok?m.json():{ids:[]}]);
+        if(!controller.signal.aborted){setQuestions(list.questions);setAnswers(replies.answers);setMine(Array.isArray(own.ids)?own.ids:[]);}
       } catch { if(!controller.signal.aborted)setError("Không thể tải hỏi đáp."); }
       finally {pending=false;}
     }
     void load();const timer=setInterval(load,4000);
     return ()=>{controller.abort();clearInterval(timer);};
   },[tab,revision,live]);
+  async function removeMine(id:string){
+    if(removing || !window.confirm("Xóa câu hỏi này? Giảng viên sẽ không còn thấy câu hỏi."))return;
+    setRemoving(id);setError("");
+    try {
+      const response=await aiFetch("/api/v1/questions/"+encodeURIComponent(id),{method:"DELETE"});
+      if(!response.ok && response.status!==404)throw Error();
+      setQuestions(list=>list.filter(q=>q.id!==id));setMine(ids=>ids.filter(x=>x!==id));setRevision(r=>r+1);
+    } catch {setError("Chưa xóa được câu hỏi. Bạn có thể thử lại.");} finally{setRemoving("");}
+  }
   async function ask(){
     if(!draft.trim() || sending)return;
     setSending(true);setError("");
@@ -58,7 +69,7 @@ export default function RoomDrawer({sessionId,student,live,close}:{sessionId:str
       </form>{error&&<p role="alert">{error}</p>}
       <h3>Câu hỏi trong buổi học ({questions.length})</h3>
       {questions.length===0&&<p>Chưa có câu hỏi.</p>}
-      {questions.map(q=><article key={q.id}><strong>{q.text}</strong>{answers.find(a=>a.representative_id===q.id)?.answer_text && <p>{answers.find(a=>a.representative_id===q.id)?.answer_text}</p>}</article>)}
+      {questions.map(q=><article key={q.id}><strong>{q.text}</strong>{student&&mine.includes(q.id)&&<button type="button" onClick={()=>void removeMine(q.id)} disabled={removing===q.id} aria-label="Xóa câu hỏi của tôi" title="Xóa câu hỏi của tôi">{removing===q.id?"Đang xóa…":"Xóa câu hỏi của tôi"}</button>}{answers.find(a=>a.representative_id===q.id)?.answer_text && <p>{answers.find(a=>a.representative_id===q.id)?.answer_text}</p>}</article>)}
       {!!answers.filter(a=>!questions.some(q=>q.id===a.representative_id)).length && <h3>Giảng viên giải đáp</h3>}
       {answers.filter(a=>!questions.some(q=>q.id===a.representative_id)).map(a=><article key={a.representative_id}><strong>{a.representative_text}</strong><p>{a.answer_text}</p></article>)}
       {!student&&<Link href={"/dashboard/teacher?session="+sessionId} target="_blank">Trả lời trên bảng giảng viên ↗</Link>}

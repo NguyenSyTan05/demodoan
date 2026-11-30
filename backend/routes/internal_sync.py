@@ -714,7 +714,7 @@ def question_authors(session_id):
         rows = db.session.execute(
             text(
                 """
-                SELECT COALESCE(q.client_ref, CAST(q.question_id AS TEXT)) AS id, st.full_name
+                SELECT COALESCE(q.client_ref, CAST(q.question_id AS TEXT)) AS id, st.full_name, st.email
                 FROM questions q
                 JOIN student_sessions ss ON ss.student_session_id = q.student_session_id
                 JOIN students st ON st.student_id = ss.student_id
@@ -723,7 +723,11 @@ def question_authors(session_id):
             ),
             {"sid": sid},
         ).mappings().all()
-        return jsonify({"authors": {r["id"]: {"name": r["full_name"]} for r in rows}})
+        with_email = request.args.get("include") == "email"  # ai-service dùng để kiểm "câu hỏi của chính mình"
+        return jsonify({"authors": {
+            r["id"]: ({"name": r["full_name"], "email": r["email"]} if with_email else {"name": r["full_name"]})
+            for r in rows
+        }})
     except SQLAlchemyError:
         return _db_error("question_authors")
 

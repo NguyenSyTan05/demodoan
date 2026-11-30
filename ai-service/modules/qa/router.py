@@ -14,6 +14,7 @@ aggregator (modules.question_clustering) để nhất quán với /aggregate.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -66,6 +67,34 @@ def _sync(app) -> FlaskSync | None:
 # để câu hỏi từ MỌI thiết bị đều tới được /aggregate — không còn phụ thuộc
 # localStorage riêng của từng trình duyệt.
 
+# Chủ sở hữu câu hỏi (chỉ để sinh viên xóa câu hỏi CỦA MÌNH). Nằm trong RAM của ai-service, không bao giờ trả ra
+# ngoài; sau khi khởi động lại thì tra từ DB qua Flask. Giới hạn kích thước để không phình vô hạn.
+_OWNER_LIMIT = 20000
+_question_owners: "OrderedDict[tuple[str, str], str]" = OrderedDict()
+
+
+def _remember_owner(session: str, question_id: str, sub: str) -> None:
+    key = (session, question_id)
+    _question_owners[key] = sub.casefold()
+    _question_owners.move_to_end(key)
+    while len(_question_owners) > _OWNER_LIMIT:
+        _question_owners.popitem(last=False)
+
+
+async def _owned_question_ids(app, session: str, sub: str) -> set[str]:
+    """Id các câu hỏi do `sub` gửi, gộp RAM và DB (qua Flask)."""
+    me = sub.casefold()
+    owned = {qid for (sess, qid), owner in _question_owners.items() if sess == session and owner == me}
+    sync = _sync(app)
+    if sync is not None:
+        authors = await sync.question_authors(session, with_email=True)
+        owned |= {
+            qid for qid, info in authors.items()
+            if isinstance(info, dict) and str(info.get("email", "")).casefold() == me
+        }
+    return owned
+
+
 @router.post(
     "/api/v1/questions",
     response_model=QuestionInput,
@@ -98,9 +127,12 @@ async def submit_question(
         ):
             raise HTTPException(status_code=503, detail="Question persistence is unavailable")
         store.add(QuestionRecord(id=payload.id, text=payload.text, timestamp=payload.timestamp))
+        _remember_owner(session, payload.id, access.user.sub)
         return payload
 
     store.add(QuestionRecord(id=payload.id, text=payload.text, timestamp=payload.timestamp))
+    if access.access == "student":
+        _remember_owner(session, payload.id, access.user.sub)
 
     # Lưu bền (nền, không chặn): chuyển tiếp danh tính từ token đã xác thực để Flask tìm student_session.
     # Giảng viên chỉ thấy nội dung — API trả về không lộ người gửi.
@@ -129,6 +161,20 @@ async def list_questions(request: Request, session: str = Depends(session_param)
     )
 
 
+@router.get("/api/v1/questions/mine")
+async def my_questions(
+    request: Request, session: str = Depends(session_param),
+    access: RoomAccess = Depends(require_room_access(STUDENT_OR_LECTURER)),
+):
+    """Id các câu hỏi do CHÍNH người gọi gửi (để hiện nút xóa). Giảng viên nhận danh sách rỗng."""
+    if access.access != "student":
+        return {"ids": []}
+    await _hydrate(request.app, session)
+    store: QuestionStore = request.app.state.question_stores.get(session)
+    present = {r.id for r in store.list_all()}
+    return {"ids": sorted(await _owned_question_ids(request.app, session, access.user.sub) & present)}
+
+
 @router.get(
     "/api/v1/questions/authors",
     dependencies=[Depends(require_room_access(LECTURER_ONLY))],
@@ -138,20 +184,27 @@ async def question_authors(request: Request, session: str = Depends(session_para
     với nhau; tên không nằm trong RAM của ai-service mà lấy từ DB qua Flask mỗi lần."""
     sync = _sync(request.app)
     authors = await sync.question_authors(session) if sync is not None else {}
-    return {"authors": authors}
+    # Không bao giờ trả email ra ngoài: chỉ giữ tên.
+    return {"authors": {
+        qid: {k: v for k, v in info.items() if k != "email"}
+        for qid, info in authors.items() if isinstance(info, dict)
+    }}
 
 
-@router.delete(
-    "/api/v1/questions/{question_id}",
-    dependencies=[Depends(require_room_access(LECTURER_ONLY))],
-)
+@router.delete("/api/v1/questions/{question_id}")
 async def remove_question(
-    question_id: str, request: Request, session: str = Depends(session_param)
+    question_id: str, request: Request, session: str = Depends(session_param),
+    access: RoomAccess = Depends(require_room_access(STUDENT_OR_LECTURER)),
 ):
     """Dashboard gọi cái này khi xoá 1 topic — nếu không, câu hỏi đó vẫn
     còn trong QuestionStore và sẽ hồi sinh ở lần GET /api/v1/questions kế
     tiếp dù đã "xoá" khỏi localStorage cục bộ."""
     await _hydrate(request.app, session)
+    if access.access == "student" and question_id not in await _owned_question_ids(
+        request.app, session, access.user.sub
+    ):
+        # Sinh viên chỉ xóa được câu hỏi do chính mình gửi (giảng viên xóa được mọi câu).
+        raise HTTPException(status_code=403, detail={"code": "not_question_owner"})
     store: QuestionStore = request.app.state.question_stores.get(session)
     removed = store.remove(question_id)
     if not removed:

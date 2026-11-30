@@ -39,7 +39,7 @@ Cập nhật lần cuối: 2026-11-30
 - [x] Xác thực WebSocket `qa` bằng subprotocol `classbridge.bearer.<jwt>` (`authenticate_ws` trong `core/auth.py`); `room_media`, `reply_events`, `room_audio` của `diem` có xác thực riêng cùng giao thức, đã được bộ quét `test_route_auth_coverage.py` xác nhận từ chối khi không token (2026-11-30, 5aa722f, 484f49d)
 - [x] `live-translate` và `slides` WS: xác thực token + quyền phòng trước khi accept; vai trò giảng viên lấy từ quyền phòng, sinh viên/admin khai `?role=lecturer` bị đóng 1008; frontend gửi token qua `aiWebSocket()` (2026-11-30, 5aa722f)
 - [x] Chốt `CACHE_TTL_S` = 10 s (2026-11-30, 5aa722f)
-- [ ] Cổng: test WS (không token bị đóng 1008; sinh viên gửi `role=lecturer` chỉ là người xem), pytest ai-service pass ở `enforce` và `off`; test brute-force reset mật khẩu pass
+- [x] Cổng: test WS (không token bị đóng 1008; sinh viên gửi `role=lecturer` bị đóng, không đẩy được âm thanh; giảng viên lớp khác bị từ chối), pytest ai-service pass ở `enforce` (385 pass, 2 xfail) và `off` (339 pass, 57 skip vì test enforce-only, 2 xfail; 1 test thời gian `test_submitting_thousands_of_ops_is_instant_and_bounded` fail khi máy đang tải nặng và pass khi chạy riêng); test brute-force reset mật khẩu pass (2026-11-30)
 
 ## Đợt 2 — Schema và migration
 - [x] Lấy migration `myduyen` 006, 007, 009 (2026-11-30)
@@ -76,7 +76,7 @@ Cập nhật lần cuối: 2026-11-30
 - [x] `slides/pdf_extractor.py`, `translate/*`, `question_clustering/*`
 - [x] `live_translate/*`: so từng dòng; giữ bản sửa STT của finalDemo, chỉ thêm phần mới không phá chúng (`ai_service.py`, `tools/`)
 - [x] Lấy test ai-service của các nguồn (qa: `diem`; thêm `test_route_auth_coverage.py`, test `allow_closed`)
-- [ ] Cổng (CHƯA ĐỦ — còn chờ pytest ai-service đủ ở `enforce` và `off`; đã chạy riêng qa, slides, auth, route coverage đều pass; backend 643 pass): `cd ai-service; pytest` pass ở `AI_AUTH_MODE=enforce` và `off`; `test_stt_engine.py`, `test_text_filters.py` vẫn pass; `GET /docs` thấy endpoint `summaries` và `chatbot`
+- [x] Cổng (2026-11-30): ai-service `enforce` 385 pass, `off` 339 pass + 57 skip (một test thời gian chập chờn khi máy tải, pass khi chạy riêng); backend 645 pass; `GET /docs` có endpoint `summaries`, `chatbot` (bộ quét route `test_route_auth_coverage.py` thấy cả hai)
 
 **Ghi chú Đợt 4**
 - Module `summary` và `rag_chatbot` của `diem` chưa từng chạy được: gọi `require_room_access(..., allow_closed=True)` và `app.state.summary_stores` nhưng cả hai chưa tồn tại, router chưa đăng ký. Đã thêm `allow_closed` (Flask `GET /auth/sessions/<id>/access?allow_closed=1` và ai-service, có test), `SessionScoped(pass_key=True)`, `summary_stores`, batcher, RAG trong `core/lifespan.py`.
@@ -130,10 +130,10 @@ Cập nhật lần cuối: 2026-11-30
 - [ ] Cổng: CI chạy xanh trên nhánh `merge-team` — **chưa đạt**: cần push nhánh và xem GitHub Actions; yêu cầu bạn cho phép push
 
 ## Đợt 10 — Kiểm thử tổng và review
-- [ ] Chạy toàn bộ: pytest backend, pytest ai-service (enforce + off), `npm run lint`, `npm run build`
-- [ ] Chạy 3 dịch vụ cùng lúc, đi hết luồng: đăng ký → admin gán vai trò → giảng viên tạo lớp và phiên → sinh viên vào → nói và có phụ đề → hỏi đáp ẩn danh → kết thúc phiên
-- [ ] Agent review (đọc-only) trên diff theo từng đợt: phân quyền, SQL, secret, hợp đồng API
-- [ ] Cập nhật `docs/KE_HOACH.md` (tích các mục đã được phủ: 1.1, 1.3, 2, 3.2, 3.3, 4 nếu đã xong) và `CLAUDE.md`
+- [x] Chạy toàn bộ: pytest backend 645 pass, ai-service `enforce` và `off` như trên, `npm run lint` 0 lỗi, `npm run build` 40 trang (2026-11-30)
+- [ ] Chạy 3 dịch vụ cùng lúc, đi hết luồng: đăng ký → admin gán vai trò → giảng viên tạo lớp và phiên → sinh viên vào → nói và có phụ đề → hỏi đáp ẩn danh → kết thúc phiên — **người dùng báo đã tự test (2026-11-30), chưa ghi kết quả chi tiết**; lỗi gặp được ghi ở "Nhật ký đợt"
+- [x] Agent review (đọc-only) trên diff: bảo mật backend, ai-service, hợp đồng frontend ↔ backend; kết quả ở "Nhật ký đợt" (2026-11-30)
+- [x] Cập nhật `docs/KE_HOACH.md` và `CLAUDE.md` (2026-11-30, 4a76f59)
 - [ ] Cổng: mọi mục trên pass; người dùng đồng ý trước khi merge vào `master` và push
 
 ---
@@ -166,6 +166,7 @@ _(Mỗi đợt xong: ngày, commit, file chọn từ nguồn nào, vấn đề p
 - Đã xác minh bằng đọc code, chưa tái hiện: "Poll sinh viên không xem được" — route `GET /auth/student/sessions/<id>/quick-questions` có, đã đăng ký, chỉ cần sinh viên là thành viên lớp và phiên LIVE; giảng viên đăng qua `LecturerQuickPoll`. Nguyên nhân còn nằm ở runtime (trạng thái phiên, thành viên lớp, hoặc `isLive` ở `LiveClassroomView`), cần thử trên môi trường chạy thật.
 - Đã làm một phần: **"thank you"/"cảm ơn" nhảy liên tục trên nền ồn** — thêm `should_drop_filler` (text_filters.py): cụm xã giao bị bỏ khi đoạn âm thanh quá nhỏ (RMS dưới `STT_FILLER_MIN_RMS`, mặc định 0.02) hoặc vừa lặp lại trong 4 câu gần nhất; câu thật dài chứa "cảm ơn" không bị ảnh hưởng (có test). **Ngưỡng chưa được hiệu chỉnh bằng ghi âm thật**; cần thử ở lớp có tiếng ồn rồi chỉnh.
 - Đã làm một phần: **OTP đăng ký chậm khi nhiều người cùng lúc** — mỗi lần gửi giữ một luồng waitress cho cuộc gọi kiểm tra email + SMTP (tối đa vài chục giây) mà chỉ có 8 luồng. Tăng mặc định lên 24, chỉnh bằng `WAITRESS_THREADS`. Chưa đo lại với nhiều người thật. Hướng triệt để hơn (chưa làm): gửi email ở luồng nền và đổi OTP đăng ký sang mã 6 chữ số qua email như quên mật khẩu (cơ chế "chọn số" hiện trả `choices` cho client, yếu hơn); cần sửa `RegisterPage.tsx` và các test `test_registration`, `test_verification_delivery` của team.
+- Đã làm: **sinh viên xóa câu hỏi của chính mình** (theo yêu cầu: chỉ câu mình gửi) — `DELETE /api/v1/questions/{id}` nay cho sinh viên nếu là chủ câu hỏi (RAM; sau khi khởi động lại tra email từ DB qua Flask `question-authors?include=email`, không trả email ra ngoài), thêm `GET /api/v1/questions/mine`, nút "Xóa câu hỏi của tôi" ở `RoomDrawer`; giảng viên vẫn xóa được mọi câu. 7 test ai-service + 1 test Flask. **Chưa làm** nút ở `StudentQA` (trang tổng hợp nhiều lớp, dữ liệu qua Flask) và giao diện giảng viên mới chưa có nút xóa.
 - Chưa xử lý: nhận sai từ khóa địa điểm ("Bà Nà Hills") và "and" → "amen" (cần gợi ý từ vựng / `initial_prompt` cho Whisper và đo trên ghi âm thật), giao diện điện thoại nhỏ, kéo chỉnh độ rộng khung, đa ngôn ngữ trong lớp, nút xóa câu hỏi, poll sinh viên không thấy, danh sách người trong lớp, kick/mute.
 
 Danh sách lỗi gọn để copy gửi team:

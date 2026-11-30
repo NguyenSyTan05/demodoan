@@ -332,3 +332,100 @@ def test_question_authors_empty_when_flask_down(env):
     flask.network_down = True
     r = client.get(f"/api/v1/questions/authors?session={ROOM}", headers=authed("giang_vien"))
     assert r.status_code == 200 and r.json() == {"authors": {}}
+
+
+# ---------------------------------------------------------------- sinh viên xóa câu hỏi CỦA MÌNH
+
+from modules.qa import router as _qa_router  # noqa: E402
+
+SV_A = "sv-a@example.com"
+SV_B = "sv-b@example.com"
+
+needs_enforce = pytest.mark.skipif(not auth.settings.enabled, reason="cần AI_AUTH_MODE=enforce để phân biệt người dùng")
+
+
+@pytest.fixture(autouse=True)
+def _clear_owner_cache():
+    _qa_router._question_owners.clear()
+    yield
+    _qa_router._question_owners.clear()
+
+
+def _ids(client, who):
+    return client.get(f"/api/v1/questions/mine?session={ROOM}", headers=authed("sinh_vien", sub=who)).json()["ids"]
+
+
+def _listed(client):
+    r = client.get(f"/api/v1/questions?session={ROOM}", headers=authed("sinh_vien", sub=SV_A))
+    return [q["id"] for q in r.json()["questions"]]
+
+
+@needs_enforce
+def test_student_can_delete_own_question(env):
+    client, sync, flask = env
+    client.post(f"/api/v1/questions?session={ROOM}", json=question("q-own"), headers=authed("sinh_vien", sub=SV_A))
+    assert _ids(client, SV_A) == ["q-own"]
+    r = client.delete(f"/api/v1/questions/q-own?session={ROOM}", headers=authed("sinh_vien", sub=SV_A))
+    assert r.status_code == 200
+    assert _listed(client) == [] and _ids(client, SV_A) == []
+
+
+@needs_enforce
+def test_student_cannot_delete_someone_elses_question(env):
+    client, sync, flask = env
+    client.post(f"/api/v1/questions?session={ROOM}", json=question("q-a"), headers=authed("sinh_vien", sub=SV_A))
+    r = client.delete(f"/api/v1/questions/q-a?session={ROOM}", headers=authed("sinh_vien", sub=SV_B))
+    assert r.status_code == 403 and r.json()["detail"] == {"code": "not_question_owner"}
+    assert _listed(client) == ["q-a"]
+    assert _ids(client, SV_B) == []  # B không thấy câu của A là của mình
+
+
+@needs_enforce
+def test_student_cannot_delete_unknown_or_lecturer_question(env):
+    client, sync, flask = env
+    client.post(f"/api/v1/questions?session={ROOM}", json=question("q-gv"), headers=authed("giang_vien"))
+    assert client.delete(f"/api/v1/questions/q-gv?session={ROOM}", headers=authed("sinh_vien", sub=SV_A)).status_code == 403
+    assert client.delete(f"/api/v1/questions/nope?session={ROOM}", headers=authed("sinh_vien", sub=SV_A)).status_code == 403
+    assert _listed(client) == ["q-gv"]
+
+
+@needs_enforce
+def test_lecturer_can_still_delete_any_question(env):
+    client, sync, flask = env
+    client.post(f"/api/v1/questions?session={ROOM}", json=question("q-a"), headers=authed("sinh_vien", sub=SV_A))
+    assert client.delete(f"/api/v1/questions/q-a?session={ROOM}", headers=authed("giang_vien")).status_code == 200
+    assert _listed(client) == []
+
+
+@needs_enforce
+def test_mine_lists_only_own_questions_and_lecturer_gets_none(env):
+    client, sync, flask = env
+    client.post(f"/api/v1/questions?session={ROOM}", json=question("q-a"), headers=authed("sinh_vien", sub=SV_A))
+    client.post(f"/api/v1/questions?session={ROOM}", json=question("q-b"), headers=authed("sinh_vien", sub=SV_B))
+    assert _ids(client, SV_A) == ["q-a"] and _ids(client, SV_B) == ["q-b"]
+    r = client.get(f"/api/v1/questions/mine?session={ROOM}", headers=authed("giang_vien"))
+    assert r.json() == {"ids": []}
+
+
+@needs_enforce
+def test_ownership_survives_restart_via_flask_authors(env):
+    """Sau khi ai-service khởi động lại, RAM không còn chủ sở hữu: tra lại từ DB (Flask) bằng email."""
+    client, sync, flask = env
+    client.post(f"/api/v1/questions?session={ROOM}", json=question("q-old"), headers=authed("sinh_vien", sub=SV_A))
+    _qa_router._question_owners.clear()
+    flask.responses[("GET", "/question-authors")] = (
+        200, {"authors": {"q-old": {"name": "SV A", "email": SV_A}}}
+    )
+    assert _ids(client, SV_A) == ["q-old"]
+    assert client.delete(f"/api/v1/questions/q-old?session={ROOM}", headers=authed("sinh_vien", sub=SV_B)).status_code == 403
+    assert client.delete(f"/api/v1/questions/q-old?session={ROOM}", headers=authed("sinh_vien", sub=SV_A)).status_code == 200
+
+
+@needs_enforce
+def test_authors_endpoint_never_leaks_email_to_lecturer(env):
+    client, sync, flask = env
+    flask.responses[("GET", "/question-authors")] = (
+        200, {"authors": {"q-1": {"name": "SV Test", "email": SV_A}}}
+    )
+    r = client.get(f"/api/v1/questions/authors?session={ROOM}", headers=authed("giang_vien"))
+    assert r.json() == {"authors": {"q-1": {"name": "SV Test"}}} and SV_A not in r.text

@@ -372,11 +372,14 @@ class FlaskSync:
         failed_at = self._hydrate_failed_at.get(key)
         return failed_at is None or time.monotonic() - failed_at >= HYDRATE_RETRY_AFTER_S
 
-    async def question_authors(self, session: str) -> dict:
-        """{id câu hỏi: {name, code}} từ Flask (chỉ dùng cho giảng viên). Rỗng nếu tắt lưu bền / Flask lỗi."""
+    async def question_authors(self, session: str, with_email: bool = False) -> dict:
+        """{id câu hỏi: {name[, email]}} từ Flask. with_email chỉ để kiểm quyền sở hữu trong ai-service, KHÔNG trả ra ngoài.
+        Rỗng nếu tắt lưu bền / Flask lỗi."""
         if not self.enabled or not is_uuid(session):
             return {}
-        body = await self._get(self.session_path(session, "question-authors"))
+        body = await self._get(
+            self.session_path(session, "question-authors"), {"include": "email"} if with_email else None
+        )
         authors = body.get("authors") if isinstance(body, dict) else None
         return authors if isinstance(authors, dict) else {}
 

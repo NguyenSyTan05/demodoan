@@ -345,3 +345,12 @@ def test_question_authors_requires_service_token(client, make_token, seeded):
     assert client.get(f"/internal/sessions/{SID}/question-authors").status_code == 401
     assert client.get(f"/internal/sessions/{SID}/question-authors",
                       headers=make_token("giang_vien", "gv@example.com")).status_code == 403
+
+
+def test_question_authors_email_only_when_requested(client, svc, seeded):
+    """?include=email chỉ để ai-service kiểm quyền sở hữu (xóa câu hỏi của chính mình); mặc định không trả email."""
+    assert q(client, svc, "q-1").status_code == 201
+    plain = client.get(f"/internal/sessions/{SID}/question-authors", headers=svc).get_json()["authors"]
+    with_email = client.get(f"/internal/sessions/{SID}/question-authors?include=email", headers=svc).get_json()["authors"]
+    assert plain == {"q-1": {"name": "SV Test"}}
+    assert with_email == {"q-1": {"name": "SV Test", "email": "sv@example.com"}}
