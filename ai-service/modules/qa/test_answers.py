@@ -182,6 +182,7 @@ class TestAnswersWebSocketBroadcast:
             assert msg == {"type": "remove", "representative_id": "r1"}
 
 
+@pytest.mark.skipif(not __import__("core.auth", fromlist=["settings"]).settings.enabled, reason="cần AI_AUTH_MODE=enforce")
 def test_qa_websocket_rejects_missing_authentication(raw_client):
     with pytest.raises(WebSocketDisconnect):
         with raw_client.websocket_connect(
@@ -191,6 +192,7 @@ def test_qa_websocket_rejects_missing_authentication(raw_client):
             ws.receive_json()
 
 
+@pytest.mark.skipif(not __import__("core.auth", fromlist=["settings"]).settings.enabled, reason="cần AI_AUTH_MODE=enforce")
 def test_qa_websocket_rejects_non_membership(raw_client, fake_flask):
     session = sid("forbidden-room")
     fake_flask.respond(session, 403, {"code": "session_forbidden"})

@@ -75,12 +75,13 @@ _recording_slots = asyncio.Semaphore(2)
 @router.post("/api/v1/transcribe", dependencies=[Depends(require_user)])
 async def transcribe_recording(request: Request):
     """Transcribe a short recording for a private notes draft."""
-    audio_bytes = bytearray()
-    async for chunk in request.stream():
-        if len(audio_bytes) + len(chunk) > MAX_FRAME_BYTES:
-            raise HTTPException(413, "Recording is too large")
-        audio_bytes.extend(chunk)
+    # Giữ chỗ trước khi đọc body: nếu không, nhiều request song song cùng nằm trong RAM khi xếp hàng chờ 2 slot.
     async with _recording_slots:
+        audio_bytes = bytearray()
+        async for chunk in request.stream():
+            if len(audio_bytes) + len(chunk) > MAX_FRAME_BYTES:
+                raise HTTPException(413, "Recording is too large")
+            audio_bytes.extend(chunk)
         try:
             audio = await asyncio.to_thread(xuly_am_thanh, bytes(audio_bytes))
         except ValueError as exc:

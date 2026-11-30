@@ -46,7 +46,19 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+def _is_safe_path(target_path: str) -> bool:
+    """Từ chối `..` (kể cả dạng %2e%2e đã được giải mã) và dấu gạch ngược: httpx chuẩn hoá `/auth/../internal` thành `/internal`,
+    vượt qua cam kết "/internal không bao giờ được proxy"."""
+    from urllib.parse import unquote
+
+    decoded = unquote(unquote(target_path))
+    parts = decoded.replace("\\", "/").split("/")
+    return ".." not in parts and "." not in parts and "\x00" not in decoded
+
+
 async def forward_to_flask(target_path: str, request: Request) -> Response:
+    if not _is_safe_path(target_path):
+        return JSONResponse(status_code=400, content={"message": "Đường dẫn không hợp lệ."})
     flask_base = os.getenv("FLASK_API_URL", "http://127.0.0.1:5000").rstrip("/")
     query = f"?{request.url.query}" if request.url.query else ""
     target_url = f"{flask_base}/{target_path.lstrip('/')}{query}"
