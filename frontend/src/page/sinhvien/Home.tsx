@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { closeDialog, openDialog } from "@/lib/compat";
 import { isAxiosError } from "axios";
 import { useNavigate } from "@/lib/router-compat";
 import { classJoinCode } from "@/lib/class-join";
@@ -172,8 +173,8 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
   useEffect(() => {
     const dialog = joinDialog.current;
     if (!dialog) return;
-    if (joinScreen !== "none" && !dialog.open) dialog.showModal();
-    if (joinScreen === "none" && dialog.open) dialog.close();
+    if (joinScreen !== "none") openDialog(dialog);
+    if (joinScreen === "none") closeDialog(dialog);
   }, [joinScreen]);
 
   return (

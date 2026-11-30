@@ -1,6 +1,7 @@
 "use client";
 
 import CaptionScroll, { CaptionScrollBoth } from "@/components/room/CaptionScroll";
+import { last, timeoutSignal } from "@/lib/compat";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -240,7 +241,7 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
     try {
       const response = await aiFetch("/api/v1/questions?confirm=true", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft),
-        signal: AbortSignal.timeout(15_000),
+        signal: timeoutSignal(15_000),
       }, info.id);
       if (!response.ok) throw new Error("Question not confirmed");
       pending.current = null;
@@ -275,7 +276,7 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
           if (!speech.current?.open) return;
           setSpeechPhase("transcribing");
           const response = await aiFetch("/api/v1/transcribe", {
-            method: "POST", body: new Blob(chunks, { type: recorder.mimeType }), signal: AbortSignal.timeout(30_000),
+            method: "POST", body: new Blob(chunks, { type: recorder.mimeType }), signal: timeoutSignal(30_000),
           }, null);
           if (!response.ok) throw new Error("Transcription failed");
           const { text } = await response.json() as { text: string };
@@ -299,8 +300,8 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
   }
 
   const { showEn, showVi } = getVisibleCaptionTracks(captionLangMode);
-  const lastEn = enTrans.at(-1);
-  const lastVi = vnTrans.at(-1);
+  const lastEn = last(enTrans);
+  const lastVi = last(vnTrans);
   const initials = userName.trim().split(/\s+/).slice(-2).map(part => part[0]).join("").toLocaleUpperCase();
   const roomMessage = info.status === "SCHEDULED" ? t("Phòng chờ: giảng viên chưa bắt đầu buổi học.", "Waiting for the lecturer to start the lesson.")
     : t("Buổi học này không còn diễn ra.", "This lesson is no longer active.");

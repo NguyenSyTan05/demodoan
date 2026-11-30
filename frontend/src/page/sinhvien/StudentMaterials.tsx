@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { last } from "@/lib/compat";
 import Link from "next/link";
 import { Download, FileText, Mic, Sparkles } from "lucide-react";
 import api from "@/services/api";
@@ -243,11 +244,11 @@ export default function StudentMaterials({ language, filter }: { language: "vi" 
   }, [retry]);
   const classes = new Map((sessions ?? []).map(item => [item.classId, item]));
   const defaultSession = sessions?.find(item => item.id === pickedSession) ?? sessions?.find(item => item.status === "live")
-    ?? sessions?.find(item => item.status === "ended") ?? sessions?.at(-1);
+    ?? sessions?.find(item => item.status === "ended") ?? last(sessions);
   const classId = classes.has(pickedClass) ? pickedClass : defaultSession?.classId;
   const options = sessions?.filter(item => item.classId === classId) ?? [];
   const session = options.find(item => item.id === pickedSession) ?? options.find(item => item.status === "live") ??
-    options.find(item => item.status === "ended") ?? options.at(-1);
+    options.find(item => item.status === "ended") ?? last(options);
   const selector = <div className={styles.selects}>
     <label>{t("Môn học / Lớp", "Course / Class")}
       <select value={classId ?? ""} onChange={event => { setPickedClass(event.target.value); setPickedSession(""); }}>

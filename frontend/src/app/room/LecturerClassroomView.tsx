@@ -1,6 +1,7 @@
 "use client";
 
 import CaptionScroll, { CaptionScrollBoth } from "@/components/room/CaptionScroll";
+import { last } from "@/lib/compat";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -254,7 +255,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
 
   async function shareFile(file: File) {
     if (sharingFile) return;
-    const extension = file.name.split(".").at(-1)?.toLowerCase();
+    const extension = last(file.name.split("."))?.toLowerCase();
     if (!extension || !["pdf", "ppt", "pptx", "doc", "docx", "odt", "odp"].includes(extension) || file.size > 20 * 1024 * 1024) {
       setNotice("Chọn PDF, PowerPoint, Word, ODT hoặc ODP tối đa 20 MB.");
       return;
@@ -343,8 +344,8 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     finally { setMicBusy(false); }
   }
 
-  const lastEn = enTrans.at(-1);
-  const lastVi = vnTrans.at(-1);
+  const lastEn = last(enTrans);
+  const lastVi = last(vnTrans);
   const cameraOn = media.isPresenting && media.kind === "camera";
   const hasActiveShare = !!media.presenter;
   const participantCount = isOnline && media.ready ? media.studentCount : session.studentCount;

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { openDialog } from "@/lib/compat";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, Bell, BookOpen, Eye, CalendarDays, ChevronLeft, FileText, Tag, House, LogOut, Menu, MessageSquare, MoreHorizontal, Settings, X } from "lucide-react";
@@ -312,7 +313,7 @@ export default function StudentDashboard({
     setSelected(item);
   };
   useEffect(() => {
-    if (selected && dialog.current && !dialog.current.open) dialog.current.showModal();
+    if (selected) openDialog(dialog.current);
   }, [selected]);
   const openAlert = (alert: Alert) => {
     markRead([alert.id]);
@@ -356,7 +357,7 @@ export default function StudentDashboard({
   });
   const renderAccountActions = (desktop: boolean) => {
     const settings = <button key="settings" type="button" className={desktop ? sidebarStyles.navItem + " " + styles.studentNavItem : undefined}
-      title={sections.settings} aria-label={sections.settings} onClick={() => sectionDialog.current?.showModal()}>
+      title={sections.settings} aria-label={sections.settings} onClick={() => openDialog(sectionDialog.current)}>
       <Settings size={20} /><span className={desktop ? sidebarStyles.navLabel : undefined}>{sections.settings}</span>
     </button>;
     const logout = <button key="logout" type="button" className={desktop ? sidebarStyles.navItem + " " + sidebarStyles.navLogout + " " + styles.studentNavItem + " " + styles.studentNavLogout : undefined}

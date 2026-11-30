@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { openDialog } from "@/lib/compat";
 import { ArrowUpRight, Volume2, X } from "lucide-react";
 import api from "@/services/api";
 import styles from "./studentLearning.module.css";
@@ -37,7 +38,7 @@ export default function StudentKeywords({ language }: { language: "vi" | "en" })
   }, [retry]);
 
   useEffect(() => {
-    if (term && dialog.current && !dialog.current.open) dialog.current.showModal();
+    if (term) openDialog(dialog.current);
   }, [term]);
 
   const courseKey = (item: { courseId: string | null; classId: string }) => item.courseId ?? item.classId;

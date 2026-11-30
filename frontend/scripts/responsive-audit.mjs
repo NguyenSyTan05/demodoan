@@ -22,9 +22,26 @@ const viewports = [
   ["tablet-768x1024", 768, 1024], ["tablet-landscape-1024x768", 1024, 768], ["laptop-1366x768", 1366, 768],
   ["desktop-1920x1080", 1920, 1080],
 ];
+// Mỗi trang: [tên, đường dẫn, { auth, steps(page), ensure: [selector...] }]. `ensure` = phần tử phải thấy được, nằm trong khung nhìn
+// và bấm được (không bị phần tử khác che) sau khi chạy `steps`.
+const clickText = (page, selector, pattern) => page.locator(selector).filter({ hasText: pattern }).first().click({ timeout: 4000 });
 const pages = [
-  ["room-student", "/dev-preview?view=student"],
-  ["room-lecturer", "/dev-preview?view=lecturer"],
+  ["room-student", "/dev-preview?view=student", {}],
+  ["room-lecturer", "/dev-preview?view=lecturer", {}],
+  ["student-join-code", "/sinhvien", {
+    auth: "student",
+    steps: async (page) => { await clickText(page, "summary", /Nhập mã|Enter code/); await clickText(page, "details button", /Nhập mã lớp|Enter class code/); await page.waitForTimeout(300); },
+    ensure: ["dialog[open] input[aria-label='Mã lớp']", "dialog[open] button[type=submit]", "dialog[open] button[aria-label='Đóng']"],
+  }],
+  ["student-join-scan", "/sinhvien", {
+    auth: "student",
+    steps: async (page) => { await clickText(page, "summary", /Nhập mã|Enter code/); await clickText(page, "details button", /Quét mã QR|Scan QR/); await page.waitForTimeout(300); },
+    ensure: ["dialog[open] button[aria-label='Đóng']"],
+  }],
+  ["student-enter-room", "/room?session=00000000-0000-0000-0000-000000000001", {
+    auth: "student", ensure: ["button[aria-label='Gửi câu hỏi']", "summary, h2"],
+  }],
+  ["student-classes", "/sinhvien/my-class", { auth: "student", ensure: ["a:has-text('Vào phòng học'), button:has-text('Vào phòng học')"] }],
 ];
 
 const json = (body, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -32,7 +49,18 @@ function mockApi(url) {
   const path = new URL(url).pathname;
   if (/\/auth\/lecturer\/sessions\/[^/]+$/.test(path))
     return json({ session: { id: "s", title: "Buổi 5: Đồng bộ hóa", className: "Hệ điều hành", status: "live", deliveryMode: "ONLINE", studentCount: 24 } });
+  if (/\/auth\/student\/sessions\/[^/]+$/.test(path))
+    return json({ session: { id: "00000000-0000-0000-0000-000000000001", title: "Buổi 5: Đồng bộ hóa", status: "LIVE", startedAt: new Date().toISOString(),
+      class: { id: "c1", code: "CS201", name: "Hệ điều hành" }, lecturerName: "TS. Nguyễn Văn A" } });
+  if (/\/auth\/student\/sessions\/[^/]+\/(join|leave)$/.test(path)) return json({ ok: true });
   if (path.endsWith("/auth/student/classes/qa")) return json({ groups: [] });
+  if (path.endsWith("/auth/student/classes")) {
+    const soon = new Date(Date.now() + 3600_000).toISOString();
+    const session = (id, title) => ({ id, title, startTime: soon, endTime: soon, roomName: "B1.02", location: "Cơ sở 1", deliveryMode: "ONLINE" });
+    return json({ classes: [{ id: "c1", code: "CS201", name: "Hệ điều hành", lecturerId: "l1", lecturerName: "TS. Nguyễn Văn A", description: null,
+      semester: "HK1", academicYear: "2025-2026", courseName: "Hệ điều hành", courseCode: "CS201",
+      liveSession: { ...session("00000000-0000-0000-0000-000000000001", "Buổi 5: Đồng bộ hóa"), startedAt: soon }, nextSession: session("s2", "Buổi 6") }] });
+  }
   if (path.endsWith("/quick-questions")) return json({ question: null });
   if (path.includes("/api/v1/questions") && !path.includes("authors")) return json({ questions: [] });
   if (path.includes("/api/v1/answers")) return json({ answers: [] });
@@ -41,7 +69,7 @@ function mockApi(url) {
 }
 
 // Chạy trong trình duyệt: cuộn ngang, phần tử tràn khung ngoài vùng cuộn, vùng bị cắt, nút quá nhỏ.
-const measure = () => {
+const measure = (touch) => {
   const vw = document.documentElement.clientWidth;
   const doc = document.documentElement;
   const offenders = [];
@@ -62,12 +90,12 @@ const measure = () => {
   const srOnly = (el) => el.classList.contains("sr-only") || /sr-only/.test(String(el.className));
   const smallEls = [...document.querySelectorAll("button, a[href], input, select, textarea")].filter((el) => {
     const r = el.getBoundingClientRect();
-    return r.width && r.height && (r.width < 32 || r.height < 32) && getComputedStyle(el).visibility !== "hidden" && !devTool(el);
+    return touch && r.width && r.height && (r.width < 32 || r.height < 32) && getComputedStyle(el).visibility !== "hidden" && !devTool(el);
   });
   const small = smallEls.length;
   const cutEls = [...document.querySelectorAll("body *")].filter((el) => {
     const cs = getComputedStyle(el);
-    return cs.overflowY === "hidden" && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 4 && !el.closest("svg") && !devTool(el) && !srOnly(el);
+    return cs.overflowY === "hidden" && el.clientHeight > 2 && el.scrollHeight > el.clientHeight + 4 && !el.closest("svg") && !devTool(el) && !srOnly(el);
   });
   const cut = cutEls.length > 0;
   const wide = [...document.querySelectorAll("body *")].filter((el) => el.getBoundingClientRect().right > vw + 1 && !devTool(el)).sort((x, y) => y.getBoundingClientRect().right - x.getBoundingClientRect().right).slice(0, 4).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ").slice(0, 3).join(".")} →${Math.round(el.getBoundingClientRect().right)}`);
@@ -78,20 +106,53 @@ const measure = () => {
   };
 };
 
+// Phần tử phải thấy được, nằm hẳn trong khung nhìn và điểm giữa của nó phải bấm trúng chính nó (không bị che).
+async function usable(page, selector) {
+  const loc = page.locator(selector).first();
+  if (!(await loc.count())) return `không thấy: ${selector}`;
+  // Cuộn phần tử ra giữa khung nhìn như người dùng thật, để không báo oan khi nó chỉ nằm sát mép dưới sau thanh cố định.
+  await loc.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" })).catch(() => {});
+  await page.waitForTimeout(150);
+  const box = await loc.boundingBox();
+  if (!box) return `không hiện: ${selector}`;
+  const vp = page.viewportSize();
+  if (box.x < -1 || box.y < -1 || box.x + box.width > vp.width + 1 || box.y + box.height > vp.height + 1) {
+    return `ngoài khung nhìn: ${selector} [${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}x${Math.round(box.height)}] trong ${vp.width}x${vp.height}`;
+  }
+  const hit = await loc.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (top && (el === top || el.contains(top) || top.contains(el))) return "";
+    return top ? `${top.tagName.toLowerCase()}.${String(top.className).split(" ").slice(0, 3).join(".")}` : "(không có)";
+  });
+  return hit ? `bị che bởi ${hit}: ${selector}` : "";
+}
+
 const browser = await chromium.launch({ executablePath, headless: true });
 if (shots) mkdirSync(".responsive-shots", { recursive: true });
 const rows = [];
-for (const [pname, path] of pages) {
+for (const [pname, path, spec = {}] of pages) {
   if (filter && !pname.includes(filter)) continue;
   for (const [vname, w, h] of viewports) {
     const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 1024, isMobile: w < 768 });
     await context.route(/\/(auth|api)\//, (route) => route.fulfill(mockApi(route.request().url())));
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem("app_lang", "VI"));
+    await page.addInitScript((auth) => {
+      localStorage.setItem("app_lang", "VI");
+      if (auth === "student") {
+        localStorage.setItem("token", "audit-token");
+        localStorage.setItem("user", JSON.stringify({ role: "sinh_vien", full_name: "Sinh viên Test", email: "sv@example.com" }));
+      }
+    }, spec.auth ?? "");
     try {
       await page.goto(base + path, { waitUntil: "networkidle", timeout: 45000 });
       await page.waitForTimeout(600);
-      rows.push({ page: pname, viewport: vname, ...(await page.evaluate(measure)) });
+      const unusable = [];
+      if (spec.steps) {
+        try { await spec.steps(page); } catch (error) { unusable.push(`không thao tác được: ${String(error).split("\n")[0].slice(0, 90)}`); }
+      }
+      for (const selector of spec.ensure ?? []) { const msg = await usable(page, selector); if (msg) unusable.push(msg); }
+      rows.push({ page: pname, viewport: vname, unusable, ...(await page.evaluate(measure, w < 1024)) });
       if (shots) await page.screenshot({ path: `.responsive-shots/${pname}__${vname}.png` });
     } catch (error) {
       rows.push({ page: pname, viewport: vname, error: String(error).split("\n")[0] });
@@ -105,6 +166,7 @@ let bad = 0;
 for (const r of rows) {
   if (r.error) { bad++; console.log(`✗ ${r.page} @ ${r.viewport}: LỖI ${r.error}`); continue; }
   const problems = [];
+  if (r.unusable?.length) problems.push(`KHÔNG DÙNG ĐƯỢC: ${r.unusable.join("; ")}`);
   if (r.hScroll) problems.push(`cuộn ngang (${r.scrollWidth}>${r.vw}): ${r.wide.join("; ")}`);
   if (r.offenderCount) problems.push(`${r.offenderCount} phần tử tràn: ${r.offenders.join("; ")}`);
   if (r.contentCutOff) problems.push(`vùng bị cắt: ${r.cutList.join("; ")}`);

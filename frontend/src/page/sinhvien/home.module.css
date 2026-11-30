@@ -738,3 +738,8 @@
     font-size: 12px;
   }
 }
+
+/* Cảm ứng: ô nhập mã lớp đủ cao để chạm trúng (trước ~21px) */
+@media (pointer: coarse) {
+  .selectFieldInput { min-height: 40px; }
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { timeoutSignal } from "@/lib/compat";
 import { isAxiosError } from "axios";
 import { ChevronDown, ChevronRight, ChevronUp, Clock3, Languages, RotateCcw, ShieldCheck } from "lucide-react";
 import { useNavigate } from "@/lib/router-compat";
@@ -269,7 +270,7 @@ export default function StudentQA({ initialClassId = "", initialSessionId = "" }
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: draft.id, text: draft.text, timestamp: draft.timestamp }),
-        signal: AbortSignal.timeout(15_000),
+        signal: timeoutSignal(15_000),
       }, draft.session);
       if (!response.ok) {
         setSendState(response.status === 403 ? "forbidden" : response.status === 422 ? "invalid" : "error");
@@ -306,7 +307,7 @@ export default function StudentQA({ initialClassId = "", initialSessionId = "" }
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: questionText.trim(), source_lang: translationSource }),
-        signal: AbortSignal.timeout(60_000),
+        signal: timeoutSignal(60_000),
       }, null);
       if (!response.ok) {
         setTranslationError("service");

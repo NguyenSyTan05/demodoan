@@ -275,3 +275,13 @@
 .joinDialog p { margin: .6rem 0 1rem; }
 .joinDialog p[role="alert"] { color: #b91c1c; font-weight: 600; }
 .joinDialogClose { position: absolute; top: .8rem; right: .8rem; display: flex; padding: .35rem; border: 0; background: #eef3ff; color: #1746ac; }
+
+/* Cảm ứng: nút đóng hộp thoại và liên kết điều hướng đủ lớn */
+@media (pointer: coarse) {
+  .joinDialogClose { min-width: 40px; min-height: 40px; align-items: center; justify-content: center; }
+  .main a[href] { min-height: 40px; display: inline-flex; align-items: center; }
+}
+
+@media (pointer: coarse) {
+  .studentSidebarHeader button { min-width: 40px; min-height: 40px; }
+}

@@ -104,3 +104,15 @@
   .search { grid-column: 1 / -1; }
   .card { padding: 12px; }
 }
+
+/* Cảm ứng: nút lọc thời gian và ô tìm kiếm đủ lớn */
+@media (pointer: coarse) {
+  .periods button { min-height: 40px; padding-inline: 12px; }
+  .search { min-height: 40px; }
+  .search input { min-height: 36px; }
+}
+
+@media (pointer: coarse) {
+  .actions button { min-height: 40px; }
+  .page h2 button { min-height: 40px; }
+}

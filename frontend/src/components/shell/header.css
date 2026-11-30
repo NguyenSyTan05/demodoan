@@ -295,3 +295,10 @@
     font-size: 11px;
   }
 }
+/* Màn hình cảm ứng: nút chọn ngôn ngữ đủ lớn để bấm (trước chỉ ~28x26px) */
+@media (pointer: coarse) {
+  .app-header-language button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
