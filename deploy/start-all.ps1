@@ -31,8 +31,18 @@ function Start-Window($title, $workdir, $command) {
 
 $venvB = Join-Path $root "backend\.venv\Scripts\Activate.ps1"
 $venvA = Join-Path $root "ai-service\.venv\Scripts\Activate.ps1"
-$actB = if (Test-Path $venvB) { "& '$venvB'; " } else { "" }
-$actA = if (Test-Path $venvA) { "& '$venvA'; " } else { "" }
+# Chỉ kích hoạt venv khi nó thật sự có thư viện (venv rỗng/chưa cài làm dịch vụ không khởi động được: dùng Python hệ thống).
+function Test-Venv($activate, $module) {
+    if (-not (Test-Path $activate)) { return $false }
+    $py = Join-Path (Split-Path -Parent $activate) "python.exe"
+    if (-not (Test-Path $py)) { return $false }
+    & $py -c "import $module" 2>$null
+    return ($LASTEXITCODE -eq 0)
+}
+$actB = if (Test-Venv $venvB "waitress") { "& '$venvB'; " } else { "" }
+$actA = if (Test-Venv $venvA "uvicorn") { "& '$venvA'; " } else { "" }
+if (-not $actA) { Write-Host "ai-service: venv trống hoặc không có -> dùng Python hệ thống." }
+if (-not $actB) { Write-Host "backend: venv trống hoặc không có -> dùng Python hệ thống." }
 
 # 1) Flask: đứng sau tunnel nên TRUST_PROXY=1; chỉ nghe localhost
 Start-Window "ClassBridge - Flask :5000" (Join-Path $root "backend") `
@@ -63,10 +73,14 @@ if ($NoFrontend) {
 
 # 4) Cloudflare Tunnel
 if (-not $NoTunnel) {
-    if (-not (Get-Command cloudflared -ErrorAction SilentlyContinue)) {
-        throw "Chưa cài cloudflared (xem deploy\README.md bước 1)"
+    $cf = (Get-Command cloudflared -ErrorAction SilentlyContinue).Source
+    if (-not $cf) {
+        foreach ($candidate in @("C:\Program Files (x86)\cloudflared\cloudflared.exe", "C:\Program Files\cloudflared\cloudflared.exe")) {
+            if (Test-Path $candidate) { $cf = $candidate; break }
+        }
     }
-    Start-Window "ClassBridge - Tunnel" $root "cloudflared tunnel run classbridge"
+    if (-not $cf) { throw "Chưa cài cloudflared (xem deploy\README.md bước 1)" }
+    Start-Window "ClassBridge - Tunnel" $root "& '$cf' tunnel run classbridge"
 }
 
 Write-Host ""
