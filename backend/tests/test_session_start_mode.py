@@ -61,11 +61,8 @@ def test_start_uses_scheduled_mode(client, make_token, setup_session, mode):
     assert db_session.committed
 
 
-@pytest.mark.parametrize("saved_mode", ["OFFLINE", None])
-def test_start_rejects_stale_or_missing_schedule_mode(
-    client, make_token, setup_session, saved_mode
-):
-    db_session = setup_session(saved_mode)
+def test_start_rejects_stale_schedule_mode(client, make_token, setup_session):
+    db_session = setup_session("OFFLINE")
     response = client.post(
         f"/auth/lecturer/sessions/{SESSION_ID}/start",
         headers=make_token("giang_vien"),
@@ -75,3 +72,30 @@ def test_start_rejects_stale_or_missing_schedule_mode(
     assert response.json["message"]
     assert db_session.rolled_back
     assert not db_session.calls
+
+
+@pytest.mark.parametrize("chosen", ["ONLINE", "OFFLINE"])
+def test_start_without_saved_mode_uses_the_lecturer_choice(client, make_token, setup_session, chosen):
+    """Lớp tạo bằng giao diện cũ chưa đặt hình thức cho lịch: không bắt sửa lịch, nhận lựa chọn lúc bắt đầu."""
+    db_session = setup_session(None)
+    response = client.post(
+        f"/auth/lecturer/sessions/{SESSION_ID}/start",
+        headers=make_token("giang_vien"),
+        json={"deliveryMode": chosen},
+    )
+    assert response.status_code == 200
+    assert response.json["session"]["deliveryMode"] == chosen
+    assert response.json["session"]["status"] == "live"
+    assert db_session.committed
+    assert db_session.calls[-1][1]["delivery_mode"] == chosen
+
+
+def test_start_without_any_mode_is_rejected(client, make_token, setup_session):
+    db_session = setup_session(None)
+    response = client.post(
+        f"/auth/lecturer/sessions/{SESSION_ID}/start",
+        headers=make_token("giang_vien"),
+        json={"deliveryMode": "HYBRID"},
+    )
+    assert response.status_code == 400
+    assert not db_session.committed

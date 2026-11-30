@@ -587,12 +587,11 @@ def _change_session_status(session_id, target_status, delivery_mode=None):
             if delivery_mode not in {"ONLINE", "OFFLINE"}:
                 db.session.rollback()
                 return jsonify({"message": "Vui lòng chọn học online hoặc học offline."}), 400
-            if session["deliveryMode"] not in {"ONLINE", "OFFLINE"}:
-                db.session.rollback()
-                return jsonify({
-                    "message": "Buổi học chưa có hình thức. Vui lòng chỉnh sửa lịch học trước khi vào lớp."
-                }), 409
-            if delivery_mode != session["deliveryMode"]:
+            # Lịch học mới đặt sẵn hình thức cho từng buổi. Nếu đã đặt mà giảng viên chọn khác thì từ chối;
+            # buổi chưa có hình thức (lớp tạo bằng giao diện cũ, chưa chọn Online/Offline cho lịch) thì nhận
+            # hình thức giảng viên chọn lúc bắt đầu và lưu lại — không bắt sửa lịch mới vào được lớp.
+            saved_mode = session["deliveryMode"]
+            if saved_mode in {"ONLINE", "OFFLINE"} and delivery_mode != saved_mode:
                 db.session.rollback()
                 return jsonify({
                     "message": "Hình thức buổi học đã thay đổi. Vui lòng tải lại trang và thử lại."
@@ -602,11 +601,12 @@ def _change_session_status(session_id, target_status, delivery_mode=None):
                     """
                     UPDATE sessions
                     SET status = 'LIVE',
-                        started_at = COALESCE(started_at, CURRENT_TIMESTAMP)
+                        started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
+                        delivery_mode = COALESCE(delivery_mode, :delivery_mode)
                     WHERE session_id = CAST(:session_id AS uuid)
                     """
                 ),
-                {"session_id": normalized_id},
+                {"session_id": normalized_id, "delivery_mode": delivery_mode},
             )
         else:
             if current_status == "ENDED":
