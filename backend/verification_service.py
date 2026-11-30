@@ -24,7 +24,33 @@ class EmailValidationServiceError(Exception):
         super().__init__(code)
 
 
+# Khi nhà cung cấp kiểm tra email báo hết hạn mức / sai khóa / giới hạn tần suất, KHÔNG gọi lại cho từng yêu cầu đăng ký:
+# mỗi lần gọi tốn 1-10 giây chặn một luồng máy chủ rồi vẫn thất bại. Nhớ lỗi trong một khoảng rồi bỏ qua nhanh
+# (luồng gửi mã vẫn tiếp tục như khi kết quả "unknown").
+_provider_block_seconds = {
+    "email_validation_quota_exceeded": 900,
+    "email_validation_configuration_error": 900,
+    "email_validation_rate_limited": 120,
+}
+_provider_blocked = {"until": 0.0, "code": ""}
+
+
 def validate_email_deliverability(email):
+    """Kiểm tra địa chỉ trước khi gửi mã; bọc `_validate_remote` bằng bộ ngắt khi nhà cung cấp đang lỗi."""
+    now = time.monotonic()
+    if now < _provider_blocked["until"]:
+        raise EmailValidationServiceError(_provider_blocked["code"])
+    try:
+        return _validate_remote(email)
+    except EmailValidationServiceError as error:
+        seconds = _provider_block_seconds.get(error.code)
+        if seconds:
+            _provider_blocked["until"] = time.monotonic() + seconds
+            _provider_blocked["code"] = error.code
+        raise
+
+
+def _validate_remote(email):
     """Validate one address with Abstract before sending a verification code."""
     now = time.monotonic()
     for cached_email, (cached_at, _) in list(email_validation_cache.items()):
