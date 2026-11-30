@@ -36,8 +36,12 @@ function Test-Venv($activate, $module) {
     if (-not (Test-Path $activate)) { return $false }
     $py = Join-Path (Split-Path -Parent $activate) "python.exe"
     if (-not (Test-Path $py)) { return $false }
-    & $py -c "import $module" 2>$null
-    return ($LASTEXITCODE -eq 0)
+    # PowerShell 5.1 + $ErrorActionPreference=Stop biến stderr của python (khi import lỗi) thành lỗi dừng script: tạm đặt Continue.
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $ok = $false
+    try { & $py -c "import $module" *> $null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false } finally { $ErrorActionPreference = $prev }
+    return $ok
 }
 $actB = if (Test-Venv $venvB "waitress") { "& '$venvB'; " } else { "" }
 $actA = if (Test-Venv $venvA "uvicorn") { "& '$venvA'; " } else { "" }
