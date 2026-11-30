@@ -166,6 +166,9 @@ Kiểm tra nhanh:
 
 ---
 
+## Triển khai qua tên miền (Cloudflare Tunnel)
+Hướng dẫn đầy đủ từng bước (thêm tên miền vào Cloudflare, tạo tunnel, cấu hình `.env`, chạy `deploy\start-all.ps1`, kiểm tra): xem [`deploy/README.md`](deploy/README.md).
+
 ## 6. Tài khoản test
 
 ### 6.1. Giảng viên (dùng chung để test)

@@ -14,7 +14,10 @@ PC ở nhà chạy cả 3 dịch vụ; Cloudflare Tunnel đưa ra internet bằn
 1. Cloudflare → **Add a site** → nhập `classbridgedtu.id.vn` → gói **Free**.
 2. Cloudflare cho 2 nameserver. Vào trang quản lý tên miền ở **inet.vn** → đổi nameserver sang 2 địa chỉ đó. Chờ từ vài phút đến vài giờ cho đến khi Cloudflare báo **Active**.
 
+Chưa thấy **Active** thì **chưa** chạy các lệnh `tunnel route dns` ở mục 1.2: chúng cần tên miền đã nằm trong Cloudflare.
+
 ### 1.2. Cài cloudflared và tạo tunnel
+Sau khi cài bằng `winget`, **đóng rồi mở lại PowerShell** để lệnh `cloudflared` nhận được (kiểm tra bằng `cloudflared --version`).
 ```powershell
 winget install --id Cloudflare.cloudflared
 cloudflared tunnel login                       # mở trình duyệt, chọn classbridgedtu.id.vn
@@ -24,6 +27,9 @@ cloudflared tunnel route dns classbridge api.classbridgedtu.id.vn
 cloudflared tunnel route dns classbridge ai.classbridgedtu.id.vn
 ```
 Sao chép `deploy\cloudflared\config.example.yml` thành `%USERPROFILE%\.cloudflared\config.yml`, điền `<TUNNEL_ID>` và đường dẫn credentials.
+
+> **Bí mật:** file `<TUNNEL_ID>.json` và `cert.pem` trong `%USERPROFILE%\.cloudflared\` cho phép điều khiển tunnel của bạn. Không commit, không dán vào chat hay gửi người khác.
+> Chỉ `<TUNNEL_ID>` (chuỗi UUID) là an toàn để chia sẻ khi cần nhờ kiểm tra cấu hình.
 
 ### 1.3. Cấu hình `backend\.env` (không commit)
 Giữ `DATABASE_URL`, `SMTP_*`... như hiện tại; đổi/thêm:
