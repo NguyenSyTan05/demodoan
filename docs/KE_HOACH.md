@@ -112,4 +112,6 @@ Kế hoạch chi tiết và các ô tích ở `docs/KE_HOACH_ADMIN.md`. Tích m�
 
 - [ ] Gộp 3 nhánh của team (`DemoMidTerm-diem`, `-myduyen`, `-tanDepZai`) vào finalDemo theo 11 đợt nhỏ — xem `docs/KE_HOACH_MERGE.md` (2026-11-30: Đợt 0–9 đã commit trên nhánh `merge-team`, Đợt 10 còn chờ chạy `off` và đóng "Cổng"; chưa push, chưa merge vào `master`)
 
+- [ ] Giao diện co giãn theo từng màn hình và thiết bị (flex/responsive): xem `docs/KE_HOACH_GIAO_DIEN.md` (2026-11-30, mới có kế hoạch, chưa sửa CSS)
+
 _(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_
