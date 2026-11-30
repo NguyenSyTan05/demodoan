@@ -12,7 +12,7 @@ export interface QuestionCluster {
   sessionId: string;
   title: string;
   questionCount: number;
-  questions: { id: string; text: string }[];
+  questions: { id: string; text: string; isOwn?: boolean }[];
   answer: { vi: string; en: string } | null;
   escalatedFromClassBot?: boolean;
 }

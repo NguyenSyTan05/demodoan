@@ -37,9 +37,11 @@ const lecturerKey = (item: { lecturerId?: string; lecturerName: string }) => ite
 const dateValue = (value: string | null) => value ? Date.parse(value) || 0 : 0;
 const searchable = (value: string) => value.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
 
-function QuestionCard({ group, en, t, formatDate }: {
+function QuestionCard({ group, en, t, formatDate, onRemove }: {
   group: Group; en: boolean; t: Text; formatDate: (value: string | null, timeOnly?: boolean) => string;
+  onRemove: (group: Group, questionId: string) => Promise<void>;
 }) {
+  const [removing, setRemoving] = useState("");
   const [open, setOpen] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const bodyId = useId();
@@ -83,6 +85,9 @@ function QuestionCard({ group, en, t, formatDate }: {
               <p><span aria-hidden="true">Q: </span>{question.text}</p>
               <div className={styles.questionMeta}>
                 <span>{question.isOwn ? t("Câu hỏi của bạn", "Your question") : t("Ẩn danh", "Anonymous")}</span>
+                {question.isOwn && <button type="button" disabled={removing === question.id}
+                  onClick={async () => { setRemoving(question.id); try { await onRemove(group, question.id); } finally { setRemoving(""); } }}
+                  aria-label={t("Xóa câu hỏi của tôi", "Delete my question")}>{removing === question.id ? t("Đang xóa…", "Deleting…") : t("Xóa", "Delete")}</button>}
                 <time dateTime={question.createdAt ?? undefined} title={formatDate(question.createdAt)}>
                   {formatDate(question.createdAt, true)}
                 </time>
@@ -511,7 +516,13 @@ export default function StudentQA({ initialClassId = "", initialSessionId = "" }
                         {classGroups[0].classCode} · {classGroups[0].className}
                       </h3>
                       <div className={styles.cards}>
-                        {classGroups.map(group => <QuestionCard key={group.id} group={group} t={t} en={en} formatDate={formatDate} />)}
+                        {classGroups.map(group => <QuestionCard key={group.id} group={group} t={t} en={en} formatDate={formatDate}
+                          onRemove={async (target, questionId) => {
+                            if (!window.confirm(t("Xóa câu hỏi này? Giảng viên sẽ không còn thấy câu hỏi.", "Delete this question? The lecturer will no longer see it."))) return;
+                            const response = await aiFetch("/api/v1/questions/" + encodeURIComponent(questionId), { method: "DELETE" }, target.sessionId);
+                            if (response.ok || response.status === 404) void loadFeed(true);
+                            else window.alert(t("Chưa xóa được câu hỏi. Bạn có thể thử lại.", "Could not delete the question. Please retry."));
+                          }} />)}
                       </div>
                     </section>
                   ))}

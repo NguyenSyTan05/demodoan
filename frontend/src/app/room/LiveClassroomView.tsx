@@ -157,6 +157,8 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
   const [refresh, setRefresh] = useState(0);
   const [question, setQuestion] = useState("");
   const [sendState, setSendState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [removingId, setRemovingId] = useState("");
+  const [removeError, setRemoveError] = useState(false);
   const pending = useRef<{ id: string; text: string; timestamp: string } | null>(null);
   const speech = useRef<HTMLDialogElement>(null);
   const [speechDraft, setSpeechDraft] = useState("");
@@ -206,6 +208,26 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
     const timer = window.setInterval(loadPoll, 4000);
     return () => { request.abort(); window.clearInterval(timer); };
   }, [isLive, quickPath]);
+
+  /** Sinh viên xóa câu hỏi do chính mình gửi (ai-service chỉ cho xóa nếu đúng chủ câu hỏi). */
+  async function removeOwnQuestion(id: string) {
+    if (removingId) return;
+    if (!window.confirm(t("Xóa câu hỏi này? Giảng viên sẽ không còn thấy câu hỏi.", "Delete this question? The lecturer will no longer see it."))) return;
+    setRemovingId(id);
+    setRemoveError(false);
+    try {
+      const response = await aiFetch("/api/v1/questions/" + encodeURIComponent(id), { method: "DELETE" }, info.id);
+      if (!response.ok && response.status !== 404) throw new Error("delete failed");
+      setGroups(current => current
+        .map(group => ({ ...group, questions: group.questions.filter(item => item.id !== id) }))
+        .filter(group => group.questions.length > 0));
+      setRefresh(value => value + 1);
+    } catch {
+      setRemoveError(true);
+    } finally {
+      setRemovingId("");
+    }
+  }
 
   async function submitQuestion(event: FormEvent) {
     event.preventDefault();
@@ -368,13 +390,18 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
           <h3 className="mb-2 text-sm font-semibold">{t("Câu hỏi trong buổi học", "Lesson questions")} ({groups.length})</h3>
           {feedError && <p role="alert" className="text-sm text-red-700">{t("Không tải được câu hỏi.", "Could not load questions.")}{" "}
             <button className="cursor-pointer underline" type="button" onClick={() => setRefresh(value => value + 1)}>{t("Thử lại", "Retry")}</button></p>}
+          {removeError && <p role="alert" className="mb-2 text-sm text-red-700">{t("Chưa xóa được câu hỏi. Bạn có thể thử lại.", "Could not delete the question. Please retry.")}</p>}
           {!feedError && !groups.length && <p className="text-sm text-slate-500">{t("Chưa có câu hỏi trong buổi học.", "No questions in this lesson yet.")}</p>}
           {groups.map(group => <details key={group.id} className="mb-2 rounded-2xl bg-slate-100 px-3.5 py-2.5 text-sm">
             <summary className="cursor-pointer list-none">
               <strong className="block font-semibold">{group.title}</strong>
               <span className="text-slate-500">{t("Người gửi: Ẩn danh", "Sender: Anonymous")} · {group.questionCount} {t("câu hỏi", "questions")}</span>
             </summary>
-            <ul className="mt-2 list-disc space-y-1 pl-4">{group.questions.map(item => <li key={item.id}>{item.text}</li>)}</ul>
+            <ul className="mt-2 list-disc space-y-1 pl-4">{group.questions.map(item => <li key={item.id}>{item.text}
+              {item.isOwn && <button type="button" disabled={removingId === item.id} onClick={() => void removeOwnQuestion(item.id)}
+                className="ml-2 cursor-pointer text-xs font-semibold text-red-700 underline disabled:opacity-50"
+                aria-label={t("Xóa câu hỏi của tôi", "Delete my question")}>{removingId === item.id ? t("Đang xóa…", "Deleting…") : t("Xóa", "Delete")}</button>}
+            </li>)}</ul>
             {group.answer && <p className="mt-2 rounded-lg bg-blue-50 p-2 text-blue-900">{(language === "vi" ? group.answer.vi || group.answer.en : group.answer.en || group.answer.vi)}</p>}
           </details>)}
         </section>
