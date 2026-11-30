@@ -14,6 +14,7 @@ Nguồn gốc (ghi rõ theo CLAUDE.md):
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import re
 import unicodedata
 
@@ -313,6 +314,26 @@ def is_hallucination(
     if low_confidence and any(a in normalized for a in _WEAK_ARTIFACTS):
         return True
     return False
+
+
+def _bare(text: str) -> str:
+    return re.sub(r"[^\w\s]", "", normalize_text(text).casefold()).strip()
+
+
+def is_filler_phrase(text: str) -> bool:
+    """Câu chỉ gồm một cụm "xã giao" Whisper hay bịa khi có tiếng ồn ("thank you", "cảm ơn", "bye"...)."""
+    return _bare(text) in _SILENCE_PHRASES
+
+
+def should_drop_filler(text: str, *, rms: float, recent_texts: Iterable[str] = (), min_rms: float = 0.02) -> bool:
+    """Chặn cụm xã giao khi (a) đoạn âm thanh quá nhỏ để là lời nói thật, hoặc (b) đúng cụm đó vừa xuất hiện
+    gần đây (Whisper lặp "thank you" liên tục trên nền ồn). Câu giảng dài chứa "cảm ơn" không bị ảnh hưởng."""
+    if not is_filler_phrase(text):
+        return False
+    if rms < min_rms:
+        return True
+    bare = _bare(text)
+    return any(_bare(previous) == bare for previous in recent_texts)
 
 
 _EN_STOPWORDS = {

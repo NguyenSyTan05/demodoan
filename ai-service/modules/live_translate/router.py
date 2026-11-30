@@ -59,6 +59,7 @@ from modules.live_translate.text_filters import (
     finalize_text,
     is_decoder_loop,
     is_hallucination,
+    should_drop_filler,
     remove_repeated_phrases,
 )
 
@@ -97,6 +98,14 @@ async def transcribe_recording(request: Request):
 # (ghi nối đuôi nên chi phí tuyến tính; mở bằng Audacity: Import > Raw, signed 16-bit, 16000 Hz, mono).
 _seg_counter = itertools.count(1)  # time_ns trên Windows có độ phân giải thô -> có thể trùng tên
 _RECORDINGS_DIR = Path(__file__).resolve().parents[2] / "transcripts" / "recordings"
+
+
+def _filler_min_rms() -> float:
+    """Ngưỡng RMS (0..1) dưới đó một cụm xã giao bị coi là ảo giác. Chỉnh bằng STT_FILLER_MIN_RMS."""
+    try:
+        return max(0.0, float(os.getenv("STT_FILLER_MIN_RMS", "0.02")))
+    except ValueError:
+        return 0.02
 
 
 def _save_audio_enabled() -> bool:
@@ -189,6 +198,16 @@ async def _process_utterance(
         forced_lang=forced_lang,
         detected_lang=result.language,
     ):
+        return
+    # "thank you"/"cảm ơn" nhảy liên tục trên nền ồn: chặn khi âm thanh quá nhỏ hoặc vừa lặp lại gần đây.
+    room_recent = rooms.room(scope).history
+    if should_drop_filler(
+        text,
+        rms=float(numpy.sqrt(numpy.mean(numpy.square(audio)))) if getattr(audio, "size", 0) else 0.0,
+        recent_texts=[item.get("original_text", "") for item in list(room_recent)[-4:]],
+        min_rms=_filler_min_rms(),
+    ):
+        logger.info("Bỏ cụm xã giao nghi ảo giác trên nền ồn: %r", text)
         return
 
     # Sửa dấu thanh tiếng Việt (underthesea nếu đã cài; chạy ngoài event loop)

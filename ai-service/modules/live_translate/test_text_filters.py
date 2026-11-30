@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from modules.live_translate.text_filters import (
     clean_transcript_text,
     decide_language,
@@ -102,3 +104,28 @@ class TestRegressionFalsePositives:
     def test_finalize_keeps_trailing_media_word_of_real_sentence(self):
         assert finalize_text("We process an image").lower().endswith("image")
         assert finalize_text("Explain the cloud architecture. Picture.") == "Explain the cloud architecture."
+
+
+class TestFillerOnNoise:
+    """"thank you"/"cảm ơn" nhảy liên tục trên nền ồn (lỗi báo từ lớp học thật)."""
+
+    from modules.live_translate.text_filters import should_drop_filler
+
+    _drop = staticmethod(should_drop_filler)
+
+    @pytest.mark.parametrize("text", ["Thank you.", "thank you", "Cảm ơn.", "Cảm ơn các bạn.", "Bye bye!"])
+    def test_quiet_audio_drops_filler(self, text):
+        assert self._drop(text, rms=0.003)
+
+    def test_repeat_of_recent_filler_dropped_even_if_loud(self):
+        assert self._drop("Thank you.", rms=0.2, recent_texts=["Hello class", "thank you"])
+
+    def test_first_filler_on_normal_audio_kept(self):
+        assert not self._drop("Thank you.", rms=0.2, recent_texts=["Today we cover deadlocks"])
+
+    @pytest.mark.parametrize("text", [
+        "Cảm ơn em đã hỏi về deadlock", "Thank you for the question about mutexes",
+        "Today we study the Bà Nà Hills dataset", "Cảm ơn các bạn đã nộp bài tập tuần trước",
+    ])
+    def test_real_sentences_never_dropped(self, text):
+        assert not self._drop(text, rms=0.001, recent_texts=[text])
