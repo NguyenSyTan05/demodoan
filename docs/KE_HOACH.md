@@ -74,8 +74,8 @@ Kế hoạch chi tiết và các ô tích ở `docs/KE_HOACH_ADMIN.md`. Tích m�
 ## Giai đoạn 3 — Chất lượng demo
 
 ### 3.1. Câu bị cắt vụn khi nói chậm
-- [ ] Thêm biến `STT_SILENCE_MS` vào `ai-service/modules/live_translate/segmenter.py` (mặc định khoảng 700 ms, hiện cố định 400 ms)
-- [ ] Ghi vào `ai-service/.env.example`
+- [x] Thêm `STT_SILENCE_MS` (mặc định 400, như cũ) và `STT_MAX_UTTERANCE_S` (mặc định 4.0, trước cố định 7.5 gây trễ ~6 s) vào `segmenter.py` (2026-11-30)
+- [x] Ghi vào `ai-service/.env.example` (2026-11-30)
 - [ ] Kiểm chứng: test segmenter với khoảng nghỉ 500 ms không cắt câu; thử giọng thật, log không còn đoạn 1 giây bị VAD bỏ hẳn
 
 ### 3.2. Tiêu đề phòng giảng viên

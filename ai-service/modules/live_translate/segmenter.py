@@ -14,6 +14,7 @@ Ngưỡng RMS là giả định cho micro thông thường, cần hiệu chỉnh
 
 from __future__ import annotations
 
+import os
 import numpy as np
 
 try:
@@ -31,13 +32,35 @@ SAMPLE_RATE = 16_000
 FRAME_SAMPLES = 1_600  # 100 ms
 
 
+def _env_float(name: str, default: float, low: float, high: float) -> float:
+    try:
+        return min(high, max(low, float(os.getenv(name, default))))
+    except ValueError:
+        return default
+
+
+def default_max_utterance_s() -> float:
+    """Nói liên tục quá ngần này giây thì cắt (độ trễ tối đa của một đoạn). STT_MAX_UTTERANCE_S, mặc định 4.0.
+    Trước đây cố định 7.5 s nên người nói liền hơi dài phải chờ ~6 s mới thấy phụ đề."""
+    return _env_float("STT_MAX_UTTERANCE_S", 4.0, 1.5, 15.0)
+
+
+def default_silence_frames() -> int:
+    """Số khung 100 ms im lặng để kết thúc câu. STT_SILENCE_MS (mặc định 400; tăng để bớt cắt vụn khi nói chậm)."""
+    return int(round(_env_float("STT_SILENCE_MS", 400.0, 200.0, 1500.0) / 100.0))
+
+
 class UtteranceSegmenter:
     def __init__(
         self,
-        max_utterance_s: float = 7.5,
+        max_utterance_s: float | None = None,
         pre_roll_frames: int = 4,
         min_samples: int = 3_200,  # giữ cả câu/từ ngắn >= 0.20 s
+        silence_frames: int | None = None,
     ) -> None:
+        if max_utterance_s is None:
+            max_utterance_s = default_max_utterance_s()
+        self.silence_frames = silence_frames if silence_frames is not None else default_silence_frames()
         self.max_utterance_s = max_utterance_s   # expose for tests & logging
         self.max_samples = int(SAMPLE_RATE * max_utterance_s)
         self.pre_roll_frames = pre_roll_frames
@@ -135,13 +158,14 @@ class UtteranceSegmenter:
             self._silence += 1
 
         total = len(self._frames) * FRAME_SAMPLES
-        if self._speech >= 3 and self._silence >= 4:        # nói >= 300 ms rồi nghỉ 400 ms -> ngắt câu trọn vẹn
+        n = self.silence_frames
+        if self._speech >= 3 and self._silence >= n:        # nói >= 300 ms rồi nghỉ (mặc định 400 ms) -> ngắt câu trọn vẹn
             return self._emit_all()
-        if self._speech >= 2 and self._silence >= 5:        # từ ngắn ("dạ", "vâng", "ok") + nghỉ 500 ms
+        if self._speech >= 2 and self._silence >= n + 1:    # từ ngắn ("dạ", "vâng", "ok") + nghỉ thêm 100 ms
             return self._emit_all()
-        if self._silence >= 6:                              # lặng 600 ms: nếu đã có >= 2 khung nói thì vẫn xuất
+        if self._silence >= n + 2:                          # lặng lâu: nếu đã có >= 2 khung nói thì vẫn xuất
             return self._emit_all() if self._speech >= 2 else self._drop()
-        if total >= self.max_samples:                       # nói liên tục >= 6.0 s -> cắt tại khe năng lượng thấp nhất
+        if total >= self.max_samples:                       # nói liên tục quá max_utterance_s -> cắt tại khe năng lượng thấp nhất
             return self._split_at_dip()
         return None
 

@@ -62,3 +62,38 @@ class TestSegmenter:
         tail = seg.flush()
         assert tail is not None and len(tail) >= SAMPLE_RATE * 0.9
         assert seg.flush() is None
+
+
+class TestLatencyKnobs:
+    """Độ trễ phụ đề: nói liền hơi dài không còn phải đợi ~6 s mới thấy chữ."""
+
+    def test_default_max_utterance_is_short(self):
+        assert UtteranceSegmenter().max_utterance_s <= 4.5
+
+    def test_continuous_speech_emits_within_default_limit(self):
+        seg = UtteranceSegmenter()
+        emitted_at = None
+        chunk = FRAME_SAMPLES
+        audio = np.concatenate([silence(0.3), speech(10.0)])
+        for i in range(0, len(audio), chunk):
+            if seg.feed(audio[i : i + chunk]):
+                emitted_at = (i + chunk) / SAMPLE_RATE
+                break
+        assert emitted_at is not None and emitted_at <= 5.0, emitted_at
+
+    def test_env_overrides_and_is_clamped(self, monkeypatch):
+        monkeypatch.setenv("STT_MAX_UTTERANCE_S", "2.5")
+        monkeypatch.setenv("STT_SILENCE_MS", "700")
+        seg = UtteranceSegmenter()
+        assert seg.max_utterance_s == 2.5 and seg.silence_frames == 7
+        monkeypatch.setenv("STT_MAX_UTTERANCE_S", "999")
+        monkeypatch.setenv("STT_SILENCE_MS", "abc")
+        seg = UtteranceSegmenter()
+        assert seg.max_utterance_s == 15.0 and seg.silence_frames == 4
+
+    def test_longer_silence_setting_keeps_slow_speech_in_one_sentence(self, monkeypatch):
+        monkeypatch.setenv("STT_SILENCE_MS", "800")
+        audio = np.concatenate([silence(0.3), speech(1.0), silence(0.5), speech(1.0), silence(1.2)])
+        assert len(feed_all(UtteranceSegmenter(), audio)) == 1
+        monkeypatch.setenv("STT_SILENCE_MS", "400")
+        assert len(feed_all(UtteranceSegmenter(), audio)) == 2
