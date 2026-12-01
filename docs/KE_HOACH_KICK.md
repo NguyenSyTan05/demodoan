@@ -11,7 +11,7 @@ Cập nhật lần cuối: 2026-12-01 · Trạng thái: **mới là kế hoạch
 - ai-service nhớ quyền phòng 10 giây (`core/auth.py`, `CACHE_TTL_S`). WebSocket `qa`, `slides`, `live-translate` chỉ kiểm quyền **lúc kết nối**; `room_media` và `room_audio` có kiểm lại định kỳ. `room_media` đã biết mỗi kết nối thuộc người nào (`user.sub`).
 - ai-service chưa nhận lệnh nào từ Flask (chiều ngược lại `ai-service → Flask /internal` thì đã có).
 
-## Quyết định thiết kế (mặc định đề xuất — cần nhóm xác nhận)
+## Quyết định thiết kế (người dùng đã xác nhận cả 4 mục 1–4, 2026-12-01)
 1. **Phạm vi:** chỉ mời ra khỏi **buổi học đang diễn ra**; sinh viên **vẫn là thành viên lớp** và vào được các buổi sau. Xóa khỏi lớp là chức năng khác (danh sách lớp), ngoài phạm vi.
 2. **Không cho vào lại buổi đó** cho đến khi giảng viên bấm "Cho vào lại".
 3. **Lý do** (tùy chọn, tối đa 200 ký tự) hiện cho sinh viên bị mời ra; không hiện cho sinh viên khác.

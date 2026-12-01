@@ -122,7 +122,7 @@ Kế hoạch chi tiết và các ô tích ở `docs/KE_HOACH_ADMIN.md`. Tích m�
 
 - [ ] Giao diện co giãn theo từng màn hình và thiết bị (flex/responsive): xem `docs/KE_HOACH_GIAO_DIEN.md` (2026-11-30, mới có kế hoạch, chưa sửa CSS)
 
-- [ ] Giảng viên mời sinh viên ra khỏi buổi học (kick): xem `docs/KE_HOACH_KICK.md` (2026-12-01, chờ nhóm xác nhận 4 quyết định mặc định rồi mới code)
+- [ ] Giảng viên mời sinh viên ra khỏi buổi học (kick): xem `docs/KE_HOACH_KICK.md` (2026-12-01: đã xác nhận 4 quyết định mặc định; chưa code, chờ người dùng cho bắt đầu)
 
 ### Số xác minh đăng ký là số nguyên 0 < n < 100 (yêu cầu 2026-12-01, CHƯA code — chờ người dùng đồng ý)
 Hiện trạng: số đúng và 3 số nhiễu lấy trong khoảng **-100..100** (có số âm và 0); đoạn tạo số lặp lại ở `backend/routes/send_verification.py` (gửi mã) và `backend/routes/verify_verification.py` (chọn sai thì tạo mã mới).
