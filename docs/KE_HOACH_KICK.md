@@ -2,7 +2,7 @@
 
 Thuộc `docs/KE_HOACH.md` (Giai đoạn 2 — tính năng phòng học). Cùng quy ước tích: xong việc (code + test pass) thì đổi `- [ ]` thành `- [x]` kèm ngày và mã commit. Chưa thử tay trên phòng học thật thì không tích mục "Kiểm chứng".
 
-Cập nhật lần cuối: 2026-12-01 · Trạng thái: **mới là kế hoạch, chưa code**
+Cập nhật lần cuối: 2026-12-01 · Trạng thái: **Bước 1–4 đã code (a78834d, 2fd7ad0 + ai-service); còn áp migration 010 lên Neon và thử tay (Bước 5)**
 
 ## Hiện trạng (đã đọc code)
 - Phòng giảng viên (`frontend/src/app/room/LecturerClassroomView.tsx`) có nút "Tham gia (n)" mở hộp thoại **chỉ hiện số người**, không có danh sách tên → chưa có chỗ để chọn ai mà mời ra. Việc "danh sách người tham gia: tên + avatar" của Giai đoạn 2 vì vậy là điều kiện trước.
@@ -22,17 +22,17 @@ Cập nhật lần cuối: 2026-12-01 · Trạng thái: **mới là kế hoạch
 ---
 
 ## Bước 1 — DB (migration 010)
-- [ ] `student_sessions` thêm `kicked_at TIMESTAMPTZ NULL`, `kicked_by_lecturer_id UUID NULL REFERENCES lecturers(lecturer_id) ON DELETE SET NULL`, `kick_reason VARCHAR(200) NULL`
-- [ ] Cập nhật `db.sql`; `schema_features.OPTIONAL_SCHEMA` thêm cột này (code vẫn chạy khi chưa áp migration, tính năng tự ẩn)
-- [ ] Kiểm chứng: `test_schema_migrations.py` pass; hỏi người dùng trước khi áp lên Neon
+- [x] (2026-12-01, a78834d) `student_sessions` thêm `kicked_at TIMESTAMPTZ NULL`, `kicked_by_lecturer_id UUID NULL REFERENCES lecturers(lecturer_id) ON DELETE SET NULL`, `kick_reason VARCHAR(200) NULL`
+- [x] (2026-12-01, a78834d) Cập nhật `db.sql`; `schema_features.OPTIONAL_SCHEMA` thêm cột này (code vẫn chạy khi chưa áp migration, tính năng tự ẩn)
+- [x] Kiểm chứng: `test_schema_migrations.py` pass (a78834d). **Chưa áp migration 010 lên Neon — cần hỏi người dùng trước; tới khi áp thì nút "Mời ra" tự tắt (API trả 503 `kick_unavailable`, không chặn ai).**
 
 ## Bước 2 — Flask
-- [ ] `GET /auth/lecturer/sessions/<sid>/participants`: danh sách sinh viên của buổi (họ tên, mã SV, avatar, vào lúc, đang online, bị mời ra lúc/lý do). Chỉ giảng viên sở hữu buổi
-- [ ] `POST /auth/lecturer/sessions/<sid>/participants/<student_id>/kick` `{reason?}` và `.../readmit`
-- [ ] `POST /auth/student/sessions/<sid>/join` và `GET /auth/sessions/<sid>/access`: sinh viên bị mời ra → **403 `{"code": "session_kicked", "reason": ...}`**; các route sinh viên trong buổi (câu hỏi nhanh, chat buổi học…) cũng từ chối
-- [ ] Sau khi mời ra: gọi ai-service `POST /internal/sessions/<sid>/kick` (token dịch vụ ký bằng `SECRET_KEY`, chạy nền, lỗi không chặn thao tác)
-- [ ] Ghi nhật ký kick/readmit
-- [ ] Kiểm chứng: test quyền (giảng viên lớp khác, sinh viên, không token → 401/403), kick rồi join/access → 403 `session_kicked`, readmit → vào lại được, `test_route_auth_coverage.py` pass
+- [x] (2026-12-01, a78834d) `GET /auth/lecturer/sessions/<sid>/participants`: danh sách sinh viên của buổi (họ tên, mã SV, avatar, vào lúc, đang online, bị mời ra lúc/lý do). Chỉ giảng viên sở hữu buổi
+- [x] (2026-12-01, a78834d) `POST /auth/lecturer/sessions/<sid>/participants/<student_id>/kick` `{reason?}` và `.../readmit`
+- [x] (2026-12-01, a78834d) `POST /auth/student/sessions/<sid>/join` và `GET /auth/sessions/<sid>/access`: sinh viên bị mời ra → **403 `{"code": "session_kicked", "reason": ...}`**; các route sinh viên trong buổi (câu hỏi nhanh, chat buổi học…) cũng từ chối
+- [x] (2026-12-01, a78834d) Sau khi mời ra: gọi ai-service `POST /internal/sessions/<sid>/kick` (token dịch vụ ký bằng `SECRET_KEY`, chạy nền, lỗi không chặn thao tác)
+- [x] (2026-12-01, a78834d) Ghi nhật ký kick/readmit
+- [x] Kiểm chứng (backend 666 pass, `test_session_kick.py` 9 test): test quyền (giảng viên lớp khác, sinh viên, không token → 401/403), kick rồi join/access → 403 `session_kicked`, readmit → vào lại được, `test_route_auth_coverage.py` pass
 
 ## Bước 3 — ai-service
 - [ ] `POST /internal/sessions/<sid>/kick {sub}`: chỉ nhận token dịch vụ; xóa cache quyền của người đó cho phiên đó

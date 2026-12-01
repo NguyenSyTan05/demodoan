@@ -14,7 +14,9 @@ Chỉ làm hai việc dưới đây, theo thứ tự; **mọi giai đoạn và v
 1. **Số xác minh đăng ký là số nguyên 0 < n < 100** — kế hoạch ở mục "Phát sinh" bên dưới (việc nhỏ, làm trước).
 2. **Giảng viên mời sinh viên ra khỏi buổi học (kick)** — kế hoạch ở `docs/KE_HOACH_KICK.md` (gồm cả danh sách người tham gia là điều kiện trước).
 
-Trạng thái: đã có kế hoạch, **chưa code**; bắt đầu khi người dùng đồng ý.
+3. **Giao diện danh sách người tham gia trong lớp (tên + avatar, khung và ảnh profile mặc định)** — kế hoạch ở `docs/KE_HOACH_THAM_GIA.md` (2026-12-01, mới có kế hoạch, chờ xác nhận 3 quyết định).
+
+Trạng thái: việc 1 đã xong (0edfb73); việc 2 đã code Bước 1–4, còn áp migration 010 và thử tay; việc 3 mới có kế hoạch, **chưa code**.
 
 ---
 
