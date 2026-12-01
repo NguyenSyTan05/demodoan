@@ -25,6 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from auth_utils import STUDENT_ROLES, role_denied, role_required
 from extensions import db
 from session_expiry import expire_sessions
+from session_kick import kicked_by_student, kicked_response
 from request_limits import request_limit_exceeded
 
 
@@ -898,6 +899,9 @@ def get_session(session_id):
         closed = _closed_session_response(row)
         if closed:
             return closed
+        kicked, reason = kicked_by_student(normalized, student["id"])
+        if kicked:
+            return kicked_response(reason)
         return jsonify({"session": _session_payload(row)})
     except SQLAlchemyError:
         db.session.rollback()
@@ -930,6 +934,9 @@ def join_session(session_id):
             return closed
         if str(row["status"]).upper() != "LIVE":
             return jsonify({"message": "Buổi học chưa diễn ra.", "session": _session_payload(row)}), 409
+        kicked, reason = kicked_by_student(normalized, student["id"])
+        if kicked:
+            return kicked_response(reason)
 
         db.session.execute(
             text(

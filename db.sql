@@ -228,6 +228,9 @@ CREATE TABLE student_sessions (
     last_active_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     left_at TIMESTAMPTZ,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    kicked_at TIMESTAMPTZ,  -- migration 010: giảng viên mời ra khỏi buổi này
+    kicked_by_lecturer_id UUID REFERENCES lecturers(lecturer_id) ON DELETE SET NULL,  -- migration 010
+    kick_reason VARCHAR(200),  -- migration 010
     CHECK (left_at IS NULL OR left_at >= joined_at),
     UNIQUE (student_id, session_id)
 );

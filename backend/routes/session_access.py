@@ -27,6 +27,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from auth_utils import ADMIN_ROLE, LECTURER_ROLE, STUDENT_ROLES
 from extensions import db
 from session_expiry import expire_sessions
+from session_kick import kicked_by_email, kicked_response
 
 
 session_access_bp = Blueprint(
@@ -124,6 +125,16 @@ def get_session_access(session_id):
     closed = str(session_row[0] or "").upper() in CLOSED_STATUSES
     if closed and access != "admin" and request.args.get("allow_closed") != "1":
         return _error("session_closed", 403)
+    # Sinh viên bị giảng viên mời ra khỏi buổi này (kể cả khi xem lại sau buổi).
+    if access == "student":
+        try:
+            kicked, reason = kicked_by_email(normalized_id, email)
+        except SQLAlchemyError:
+            db.session.rollback()
+            current_app.logger.exception("Session kick lookup failed")
+            return _error("session_access_unavailable", 503)
+        if kicked:
+            return kicked_response(reason)
 
     return jsonify({
         "session_id": normalized_id,

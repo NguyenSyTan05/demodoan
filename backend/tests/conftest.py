@@ -43,7 +43,7 @@ assert app_module.app.config["SQLALCHEMY_DATABASE_URI"] == "sqlite://", "tests m
 
 SCHEMA = [
     """CREATE TABLE students (student_id INTEGER PRIMARY KEY, full_name TEXT, email TEXT,
-       password_hash TEXT, is_active BOOLEAN, student_code TEXT)""",
+       password_hash TEXT, is_active BOOLEAN, student_code TEXT, avatar_url TEXT)""",
     """CREATE TABLE lecturers (lecturer_id INTEGER PRIMARY KEY, full_name TEXT, email TEXT,
        password_hash TEXT, is_active BOOLEAN)""",
     """CREATE TABLE admins (admin_id INTEGER PRIMARY KEY, full_name TEXT, email TEXT,
@@ -66,7 +66,8 @@ SCHEMA = [
     """CREATE TABLE student_sessions (student_session_id INTEGER PRIMARY KEY, student_id INTEGER,
        session_id TEXT NOT NULL, joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
        last_active_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, left_at TEXT,
-       is_active BOOLEAN NOT NULL DEFAULT 1, UNIQUE (student_id, session_id))""",
+       is_active BOOLEAN NOT NULL DEFAULT 1, kicked_at TEXT, kicked_by_lecturer_id INTEGER,
+       kick_reason TEXT, UNIQUE (student_id, session_id))""",
 ]
 TABLES = ("students", "lecturers", "admins", "classes", "class_members", "sessions", "student_sessions", "class_schedules")
 

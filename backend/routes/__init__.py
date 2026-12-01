@@ -14,6 +14,7 @@ from routes.admin.lop import admin_classes_bp
 from routes.admin.tuongtac import admin_engagement_bp
 from routes.giangvien.classroom.classroom import lecturer_classroom_bp
 from routes.giangvien.classroom.chitiet import lecturer_session_detail_bp
+from routes.giangvien.classroom.participants import lecturer_session_participants_bp
 from routes.giangvien.classroom.cauhoi import lecturer_quick_questions_bp, student_room_questions_bp
 from routes.giangvien.dashboard import giangvien_dashboard_bp
 from routes.giangvien.lichhoc import lecturer_schedule_bp, student_schedule_bp
@@ -47,6 +48,7 @@ route_blueprints = (
     admin_logs_bp,
     lecturer_classroom_bp,
     lecturer_session_detail_bp,
+    lecturer_session_participants_bp,
     lecturer_quick_questions_bp,
     giangvien_dashboard_bp,
     lecturer_schedule_bp,

@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from extensions import db
+from session_kick import kicked_by_student, kicked_response
 
 
 chat_bp = Blueprint("session_chat", __name__, url_prefix="/auth/sessions")
@@ -120,6 +121,10 @@ def list_session_chat(session_id):
         session = _accessible_session(normalized_id, actor)
         if not session:
             return jsonify({"message": "Không tìm thấy phiên học."}), 404
+        if actor["role"] == "STUDENT":
+            kicked, reason = kicked_by_student(normalized_id, actor["id"])
+            if kicked:
+                return kicked_response(reason)
 
         rows = db.session.execute(
             text(
@@ -181,6 +186,10 @@ def send_session_chat(session_id):
         session = _accessible_session(normalized_id, actor)
         if not session:
             return jsonify({"message": "Không tìm thấy phiên học."}), 404
+        if actor["role"] == "STUDENT":
+            kicked, reason = kicked_by_student(normalized_id, actor["id"])
+            if kicked:
+                return kicked_response(reason)
         if session["status"].upper() != "LIVE":
             return jsonify({"message": "Chat chỉ mở khi buổi học đang diễn ra."}), 409
 

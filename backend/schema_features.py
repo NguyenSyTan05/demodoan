@@ -28,6 +28,7 @@ OPTIONAL_SCHEMA = {
     ("class_roster_fields", None): "008_class_roster",
     ("class_roster_students", None): "008_class_roster",
     ("assessment_contents", None): "009_assessment_content",
+    ("student_sessions", "kicked_at"): "010_student_session_kick",
 }
 
 _present = set()           # đã thấy có: nhớ mãi
