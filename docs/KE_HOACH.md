@@ -7,7 +7,7 @@ File theo dõi tiến độ. **Quy ước cho người và AI:**
 - Việc mới phát sinh: thêm vào đúng giai đoạn, hoặc vào mục "Phát sinh" ở cuối file.
 - Đổi API theo thứ tự backend → `frontend/src/services` → trang. Đổi schema thì thêm migration mới và cập nhật `db.sql`.
 
-Cập nhật lần cuối: 2026-11-30
+Cập nhật lần cuối: 2026-12-01
 
 ---
 
@@ -111,8 +111,47 @@ Kế hoạch chi tiết và các ô tích ở `docs/KE_HOACH_ADMIN.md`. Tích m�
 
 ## Phát sinh
 
-- [ ] Gộp 3 nhánh của team (`DemoMidTerm-diem`, `-myduyen`, `-tanDepZai`) vào finalDemo theo 11 đợt nhỏ — xem `docs/KE_HOACH_MERGE.md` (2026-11-30: Đợt 0–9 đã commit trên nhánh `merge-team`, Đợt 10 còn chờ chạy `off` và đóng "Cổng"; chưa push, chưa merge vào `master`)
+- [ ] Gộp 3 nhánh của team vào finalDemo — xem `docs/KE_HOACH_MERGE.md` (2026-12-01: Đợt 0–9 xong, đã merge vào `master` và push; Đợt 10 còn mục thử tay đủ luồng và "Cổng"; CI trên GitHub chưa xem kết quả)
 
 - [ ] Giao diện co giãn theo từng màn hình và thiết bị (flex/responsive): xem `docs/KE_HOACH_GIAO_DIEN.md` (2026-11-30, mới có kế hoạch, chưa sửa CSS)
+
+- [ ] Giảng viên mời sinh viên ra khỏi buổi học (kick): xem `docs/KE_HOACH_KICK.md` (2026-12-01, chờ nhóm xác nhận 4 quyết định mặc định rồi mới code)
+
+### Số xác minh đăng ký là số nguyên 0 < n < 100 (yêu cầu 2026-12-01, CHƯA code — chờ người dùng đồng ý)
+Hiện trạng: số đúng và 3 số nhiễu lấy trong khoảng **-100..100** (có số âm và 0); đoạn tạo số lặp lại ở `backend/routes/send_verification.py` (gửi mã) và `backend/routes/verify_verification.py` (chọn sai thì tạo mã mới).
+- [ ] Hàm dùng chung trong `backend/verification_service.py`: trả số đúng + 4 lựa chọn **khác nhau**, tất cả là số nguyên **1..99**
+- [ ] Thay hai đoạn tạo số ở `send_verification.py` và `verify_verification.py` bằng hàm đó (giao diện `RegisterPage.tsx` không cần sửa)
+- [ ] Test: chạy hàm nhiều lần, mọi số trong 1..99, đủ 4 số khác nhau, có chứa số đúng; chạy lại toàn bộ test backend
+- [ ] Khởi động lại Flask trên máy đang deploy
+- Ghi chú: đoán bừa vẫn đúng 1/4 mỗi lần; hướng an toàn hơn (chưa làm) là đổi sang mã 6 chữ số nhập tay như quên mật khẩu, cần sửa cả giao diện đăng ký.
+
+### Triển khai trên tên miền classbridgedtu.id.vn (theo dõi sau khi deploy 2026-11-30)
+- [ ] Cloudflare: bật **SSL/TLS → Edge Certificates → Always Use HTTPS** (hiện `http://app…` trả 200; frontend đã tự chuyển sang https từ commit 2e72f5a nhưng nên chặn ở Cloudflare)
+- [ ] Xác nhận lỗi "Không kết nối được máy chủ" trên Safari iPhone đã hết: người bị lỗi mở `https://app.classbridgedtu.id.vn/diagnose`, gửi ảnh chụp (dòng Origin, giao thức, kết quả AI GET và WebSocket)
+- [ ] Nếu vẫn lỗi: kiểm tra Cloudflare **Security → Events**, tắt **Bot Fight Mode**, thử tắt **HTTP/3 (QUIC)**
+- [ ] `EMAIL_VALIDATION_API_KEY` đã hết hạn mức (API trả 422): đổi khóa còn hạn mức, hoặc chấp nhận bỏ qua kiểm tra (đã có bộ ngắt nên không còn chậm)
+- [ ] Đổi mật khẩu tài khoản test cũ (còn trong lịch sử git) và giữ repo GitHub ở chế độ riêng tư
+- [ ] Xem kết quả CI lần đầu trên GitHub (tab Actions); sửa job đỏ nếu có (gitleaks có thể báo do lịch sử git)
+- [ ] Chạy lại `deploy\start-all.ps1` từ đầu để cả 4 cửa sổ có chế độ tự khởi động lại (commit 0d45b19)
+- [ ] (Tùy chọn) Chạy dịch vụ ngầm khi Windows khởi động bằng Task Scheduler để không phải giữ cửa sổ mở (cần quyền quản trị, chưa làm)
+- [ ] Mỗi thành viên kéo `master` mới: cài lại thư viện; Flask cần commit a58c432 (ép driver psycopg2) nếu không sẽ lỗi `No module named 'psycopg'`
+
+### Lỗi nhóm đã báo còn mở (chi tiết ở `docs/KE_HOACH_MERGE.md` mục "Nhật ký đợt")
+- [ ] STT nhận sai từ khóa/địa danh ("Bà Nà Hills", "and" → "amen"): cần gợi ý từ vựng cho Whisper và ghi âm thật để đo
+- [ ] Câu hỏi nhanh / poll: sinh viên không thấy câu hỏi giảng viên tạo (backend có route, cần thử trên phiên thật để tìm nguyên nhân)
+- [ ] Giao diện trong lớp chưa chuyển được sang tiếng Anh
+- [ ] Kéo chỉnh độ rộng giữa các khung (A5 trong `docs/KE_HOACH_GIAO_DIEN.md`); khung Question quá nhỏ (A4)
+- [ ] Máy nhỏ không vào được lớp (A3): chưa tìm ra nguyên nhân gốc, cần mẫu máy, phiên bản iOS/Android, trình duyệt và ảnh lỗi
+- [ ] Giao diện giảng viên mới chưa có nút xóa câu hỏi (backend đã cho phép)
+- [ ] Danh sách người tham gia trong lớp (tên + avatar) — điều kiện trước của tính năng kick
+- [ ] Mute sinh viên (sau kick, dùng chung cơ chế đóng kết nối theo người dùng)
+
+### Rủi ro từ review (chưa sửa)
+- [ ] WebSocket `qa`, `slides`, `live-translate` chỉ kiểm quyền lúc kết nối, không kiểm lại khi token hết hạn hoặc người dùng bị gỡ khỏi lớp
+- [ ] Câu hỏi qua `/api/v1/questions` không che MSSV/email trước khi hiện trong tóm tắt cho cả lớp
+- [ ] Tóm tắt AI và ngân sách token chatbot chưa giới hạn theo từng người dùng; Qdrant chưa có API key
+- [ ] `backend/routes/student_learning.py` và `lesson_materials.py` cùng đăng ký `GET /learning/keywords` (bản trong `student_learning.py` không bao giờ chạy)
+- [ ] Đọc PDF/DOCX/PPTX ngay trong yêu cầu chat của sinh viên (rủi ro file nén độc làm treo máy chủ): chuyển sang lúc tải lên hoặc chạy nền
+- [ ] OTP đăng ký vẫn dùng cơ chế "chọn 1 trong 4 số" (xem mục số xác minh ở trên)
 
 _(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_
