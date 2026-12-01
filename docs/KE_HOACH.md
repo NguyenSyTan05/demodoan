@@ -60,6 +60,7 @@ Hiện `/api/v1/ws/live-translate` tin tham số `?role=lecturer`. Sinh viên bi
 - [ ] End call: kết thúc phiên, sinh viên thấy "Buổi học đã kết thúc"
 - [ ] Invite: mã lớp, link, QR
 - [ ] Xử lý các nút không còn tác dụng: Cam, Stop All Cameras, Mute All, menu từng người
+- [ ] Giảng viên mời sinh viên ra khỏi buổi học (kick) — kế hoạch chi tiết: `docs/KE_HOACH_KICK.md` (2026-12-01, mới có kế hoạch)
 - [ ] Kiểm chứng: test backend cho endpoint mới (đúng giảng viên của lớp, sai vai trò bị từ chối); `npm run build` pass
 
 ---
