@@ -28,6 +28,10 @@ const clickText = (page, selector, pattern) => page.locator(selector).filter({ h
 const pages = [
   ["room-student", "/dev-preview?view=student", {}],
   ["room-lecturer", "/dev-preview?view=lecturer", {}],
+  ["lecturer-participants", "/dev-preview?view=lecturer", {
+    steps: async (page) => { await clickText(page, "footer button", /Tham gia/); await page.waitForTimeout(400); },
+    ensure: ["dialog[open] button[aria-label='Đóng']", "dialog[open] button:has-text('Mời ra')", "dialog[open] button:has-text('Cho vào lại')"],
+  }],
   ["student-join-code", "/sinhvien", {
     auth: "student",
     steps: async (page) => { await clickText(page, "summary", /Nhập mã|Enter code/); await clickText(page, "details button", /Nhập mã lớp|Enter class code/); await page.waitForTimeout(300); },
@@ -47,6 +51,11 @@ const pages = [
 const json = (body, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 function mockApi(url) {
   const path = new URL(url).pathname;
+  if (/\/auth\/lecturer\/sessions\/[^/]+\/participants$/.test(path))
+    return json({ kickSupported: true, participants: [
+      { id: "1", fullName: "Nguyễn Văn An", studentCode: "SV001", avatarUrl: null, inRoom: true, kicked: false, joinedAt: null, lastActiveAt: null, kickedAt: null, kickReason: null },
+      { id: "2", fullName: "Trần Thị Bình Minh Khuê Nguyên", studentCode: "SV002", avatarUrl: null, inRoom: false, kicked: true, joinedAt: null, lastActiveAt: null, kickedAt: "2026-12-01T10:00:00Z", kickReason: "Làm ảnh hưởng buổi học" },
+    ] });
   if (/\/auth\/lecturer\/sessions\/[^/]+$/.test(path))
     return json({ session: { id: "s", title: "Buổi 5: Đồng bộ hóa", className: "Hệ điều hành", status: "live", deliveryMode: "ONLINE", studentCount: 24 } });
   if (/\/auth\/student\/sessions\/[^/]+$/.test(path))

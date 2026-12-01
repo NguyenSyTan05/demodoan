@@ -291,6 +291,13 @@ export default function AIClassroomPage() {
   // ---------------- Giao diện SINH VIÊN (máy tính) ----------------
   if (role === 'student') {
     if (!sessionId) return centered('Hãy vào phòng học từ trang chủ sinh viên (nhập mã lớp).', '#94a3b8', true);
+    if (student.kicked) {
+      return centered(
+        'Bạn đã được giảng viên mời ra khỏi buổi học này.' + (student.kicked.reason ? ' Lý do: ' + student.kicked.reason : ''),
+        '#fca5a5',
+        true,
+      );
+    }
     if (student.loading) return centered('Đang vào lớp học...');
     if (student.error || !student.info) return centered(student.error || 'Không tìm thấy phiên học.', '#fca5a5', true);
 

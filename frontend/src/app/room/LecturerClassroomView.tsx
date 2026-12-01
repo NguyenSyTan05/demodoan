@@ -12,6 +12,7 @@ import type { TranScript } from "@/types";
 import { control, primary, SlideAnnotation, StageVideo } from "./LiveClassroomView";
 import { LecturerPollStage, LecturerQuickPoll, type LecturerPoll } from "./LecturerQuickPoll";
 import { useRoomMedia } from "./useRoomMedia";
+import { ParticipantsDialog } from "./ParticipantsDialog";
 
 const SlideFollower = dynamic(() => import("@/components/room/SlideFollower/SlideFollower"), { ssr: false });
 
@@ -112,6 +113,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   const [qaReload, setQaReload] = useState(0);
   const quickDialog = useRef<HTMLDialogElement>(null);
   const participants = useRef<HTMLDialogElement>(null);
+  const [participantsOpen, setParticipantsOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const syncedMaterial = useRef<string | null>(null);
   const onPageChange = useCallback((page: number, total: number) => setSlides({ page, total }), []);
@@ -459,7 +461,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
       </div>
       <div className="flex min-w-max flex-1 items-center justify-end gap-1.5">
         <button type="button" title="Mic STT" className={control + " " + compactControl + " aria-pressed:bg-emerald-700"} aria-pressed={mic} disabled={micBusy} onClick={() => void toggleMic()}><Mic size={15} /><span className={compactLabel}>Mic STT {mic ? "Bật" : "Tắt"}</span></button>
-        <button type="button" title="Sinh viên tham gia" className={control + " " + compactControl} onClick={() => participants.current?.showModal()}><Users size={16} /><span className={compactLabel}>Tham gia ({participantCount})</span></button>
+        <button type="button" title="Sinh viên tham gia" className={control + " " + compactControl} onClick={() => { setParticipantsOpen(true); participants.current?.showModal(); }}><Users size={16} /><span className={compactLabel}>Tham gia ({participantCount})</span></button>
         {isOnline && <>
           <button type="button" title="Camera" className={primary + " " + compactControl} aria-pressed={cameraOn} disabled={!media.ready || (hasActiveShare && !cameraOn)} onClick={() => cameraOn ? media.stop() : void media.start("camera")}><Camera size={16} /><span className={compactLabel}>Camera</span></button>
           <button type="button" title={media.allowStudents ? "Tắt quyền sinh viên chia sẻ" : "Cho phép sinh viên chia sẻ"} className={control + " " + compactControl + " bg-orange-600! hover:bg-orange-700!"} disabled={!media.ready}
@@ -479,13 +481,11 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     </footer>
     <LecturerQuickPoll dialog={quickDialog} endpoint={quickPath}
       onPublish={() => { setPollReload(value => value + 1); setNotice("Đã phát câu hỏi nhanh."); }} />
-    <dialog ref={participants} aria-labelledby="participants-title" className="m-auto w-[min(90vw,420px)] rounded-2xl bg-white p-5 text-slate-900 backdrop:bg-slate-950/65">
-      <div className="mb-3 flex items-center justify-between"><h2 id="participants-title" className="font-bold">Sinh viên tham gia</h2>
-        <button type="button" aria-label="Đóng" onClick={() => participants.current?.close()}><X size={18} /></button></div>
-      <p>{isOnline
+    <ParticipantsDialog dialog={participants} open={participantsOpen} onClosed={() => setParticipantsOpen(false)}
+      sessionId={sid} live={session.status === "live"}
+      summary={isOnline
         ? (media.ready ? participantCount + " sinh viên đang kết nối trong room." : "Đang kết nối room để nhận số người tham gia.")
-        : participantCount + " sinh viên đã được ghi nhận trong buổi học trực tiếp."}</p>
-      <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " mt-4"}>Xem chi tiết buổi học</Link>
-    </dialog>
+        : participantCount + " sinh viên đã được ghi nhận trong buổi học trực tiếp."}
+      detailHref={"/giangvien/classroom/" + encodeURIComponent(sid)} />
   </div>;
 }

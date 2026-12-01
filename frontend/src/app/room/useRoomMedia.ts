@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { aiWsProtocols, aiWsUrl } from "@/lib/ai";
+import { aiWsProtocols, aiWsUrl, watchKick } from "@/lib/ai";
 
 type Kind = "screen" | "camera";
 type Stage = { allowStudents: boolean; presenter: string | null; kind: Kind | null; studentCount: number };
@@ -122,7 +122,7 @@ export function useRoomMedia(enabled: boolean) {
 
     function connect() {
       if (closed) return;
-      const ws = new WebSocket(aiWsUrl("/api/v1/ws/room-media"), aiWsProtocols());
+      const ws = watchKick(new WebSocket(aiWsUrl("/api/v1/ws/room-media"), aiWsProtocols()));
       socket.current = ws;
       ws.onmessage = message => {
         handling = handling.then(async () => {

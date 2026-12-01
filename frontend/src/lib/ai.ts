@@ -57,6 +57,7 @@ const AI_ACCESS_MESSAGES = {
   missingSession: "Thiếu phiên học — hãy vào phòng từ lớp học.",
   invalidSession: "Mã phiên học không hợp lệ — hãy vào phòng từ lớp học.",
   sessionClosed: "Phiên học đã kết thúc hoặc bị huỷ.",
+  sessionKicked: "Bạn đã được giảng viên mời ra khỏi buổi học này.",
   sessionNotFound: "Không tìm thấy phiên học.",
   sessionForbidden: "Bạn không có quyền vào phòng này.",
   roleForbidden: "Bạn không có quyền thực hiện thao tác này trong phòng học.",
@@ -116,8 +117,11 @@ async function reportAiAccessError(path: string, res: Response): Promise<void> {
   const code = detail && typeof detail === "object" ? (detail as { code?: unknown }).code : undefined;
 
   if (res.status === 403) {
+    if (code === "session_kicked") notifyKicked();
     setAiAccessMessage(
-      code === "session_closed"
+      code === "session_kicked"
+        ? AI_ACCESS_MESSAGES.sessionKicked
+        : code === "session_closed"
         ? AI_ACCESS_MESSAGES.sessionClosed
         : code === "role_forbidden"
           ? AI_ACCESS_MESSAGES.roleForbidden
@@ -177,5 +181,32 @@ export function aiWebSocket(url: string): WebSocket {
     const token = window.localStorage.getItem("token");
     if (token) protocols.push(`classbridge.bearer.${token}`);
   }
-  return new WebSocket(url, protocols);
+  return watchKick(new WebSocket(url, protocols));
+}
+
+// ---- Giảng viên mời sinh viên ra khỏi buổi học (docs/KE_HOACH_KICK.md) ----
+
+/** Mã đóng WebSocket mà ai-service dùng khi sinh viên bị mời ra. */
+export const WS_CLOSE_KICKED = 4003;
+const KICK_EVENT = "classbridge:kicked";
+
+/** Báo cho cả trang biết sinh viên vừa bị mời ra (từ WebSocket đóng 4003 hoặc REST 403 session_kicked). */
+export function notifyKicked(reason: string | null = null): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<{ reason: string | null }>(KICK_EVENT, { detail: { reason } }));
+}
+
+export function subscribeKicked(listener: (reason: string | null) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handler = (event: Event) => listener((event as CustomEvent<{ reason: string | null }>).detail?.reason ?? null);
+  window.addEventListener(KICK_EVENT, handler);
+  return () => window.removeEventListener(KICK_EVENT, handler);
+}
+
+/** Gắn vào mọi WebSocket tới ai-service: đóng với mã 4003 nghĩa là bị mời ra khỏi buổi học. */
+export function watchKick<T extends WebSocket>(socket: T): T {
+  socket.addEventListener("close", (event) => {
+    if (event.code === WS_CLOSE_KICKED) notifyKicked();
+  });
+  return socket;
 }

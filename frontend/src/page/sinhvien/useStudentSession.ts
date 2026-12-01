@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import studentService from "../../services/student.service";
+import { subscribeKicked } from "../../lib/ai";
 
 export interface SessionInfo {
   id: string;
@@ -22,7 +23,14 @@ export function useStudentSession(sessionId: string | null, enabled: boolean) {
   const [info, setInfo] = useState<SessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Giảng viên đã mời sinh viên ra khỏi buổi học này (reason: lý do giảng viên ghi, có thể rỗng).
+  const [kicked, setKicked] = useState<{ reason: string | null } | null>(null);
   const joinedRef = useRef(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    return subscribeKicked((reason) => setKicked((previous) => previous ?? { reason }));
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled || !sessionId) {
@@ -41,7 +49,9 @@ export function useStudentSession(sessionId: string | null, enabled: boolean) {
           joinedRef.current = true;
         }
       } catch (err: any) {
-        if (!cancelled) {
+        if (!cancelled && err.response?.data?.code === "session_kicked") {
+          setKicked({ reason: err.response.data.reason ?? null });
+        } else if (!cancelled) {
           setError(
             err.response?.data?.message ||
               (err.response ? "Không thể tải phiên học." : "Không kết nối được máy chủ."),
@@ -74,18 +84,20 @@ export function useStudentSession(sessionId: string | null, enabled: boolean) {
         }
       } catch (err) {
         // Phiên bị huỷ trong lúc chờ -> báo lỗi; lỗi khác: thử lại ở lượt sau
-        const data = (err as { response?: { data?: { code?: string; message?: string } } }).response?.data;
-        if (!stopped && data?.code === "session_closed") {
+        const data = (err as { response?: { data?: { code?: string; message?: string; reason?: string | null } } }).response?.data;
+        if (!stopped && data?.code === "session_kicked") {
+          setKicked({ reason: data.reason ?? null });
+        } else if (!stopped && data?.code === "session_closed") {
           setError(data.message || "Phiên học đã kết thúc hoặc bị huỷ.");
           setInfo(previous => previous ? { ...previous, status: "ENDED" } : previous);
         }
       }
-    }, 8000);
+    }, info?.status === "LIVE" ? 5000 : 8000);
     return () => {
       stopped = true;
       window.clearInterval(timer);
     };
   }, [sessionId, enabled, info?.status]);
 
-  return { info, loading, error };
+  return { info, loading, error, kicked };
 }
