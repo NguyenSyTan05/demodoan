@@ -10,13 +10,13 @@ Yêu cầu: danh sách sinh viên trong buổi học hiển thị **tên + avata
 - `components/room/UserParticipant/UserParticipant.tsx` là bản mock cũ (Mute/Camera/Remove giả), không được import ở đâu: không dùng lại, chỉ dọn khi được đồng ý.
 - Quy tắc ẩn danh của dự án: giảng viên thấy tên; sinh viên **không** thấy ai gửi câu hỏi.
 
-## Quyết định cần bạn xác nhận (đề xuất mặc định ở đầu mỗi mục)
-1. **Ai xem được danh sách có tên + avatar?** Đề xuất: **chỉ giảng viên**. Sinh viên chỉ thấy số lượng ("24 bạn đang trong phòng") để không phá nguyên tắc ẩn danh. Phương án khác: sinh viên cũng thấy tên + avatar của nhau (kiểu lớp học trực tuyến thông thường) — cần sửa quy tắc ẩn danh và thêm API cho sinh viên.
-2. **Ảnh profile mặc định:** đề xuất một hình **người (silhouette) đồng nhất** trong khung tròn, màu khung theo trạng thái (xanh: trong phòng, xám: đã rời, đỏ: bị mời ra). Phương án khác: chữ cái đầu như hiện tại, hoặc màu nền sinh theo tên.
-3. **Có làm chức năng tải ảnh đại diện lên không?** Đề xuất: **chưa** trong đợt này (cần lưu trữ file, kiểm tra loại/kích thước, quyền riêng tư). Đợt này chỉ hiển thị đúng `avatar_url` nếu đã có và dùng ảnh mặc định khi không có/lỗi. Tải ảnh lên ghi vào mục "Ngoài phạm vi".
+## Quyết định (người dùng đã chốt 2026-12-01)
+1. **Chỉ giảng viên thấy tên + avatar.** Sinh viên chỉ thấy **số lượng** người trong phòng (đúng nguyên tắc ẩn danh). Không làm API danh sách cho sinh viên.
+2. **Ảnh profile mặc định:** một hình người (silhouette) **đồng nhất** cho mọi người, đặt trong khung tròn; **một bảng màu duy nhất** dùng chung cho cả danh sách (khung, nhãn trạng thái, nút) lấy từ các biến màu của giao diện hiện có, không mỗi chỗ một màu.
+3. **Chưa làm chức năng chỉnh sửa hồ sơ / tải ảnh đại diện.** Chỉ hiển thị `avatar_url` nếu đã có sẵn trong DB, ngược lại dùng ảnh mặc định.
 
 ## Bước 1 — Thành phần Avatar dùng chung
-- [ ] `frontend/src/components/room/Avatar.tsx`: props `name`, `src?`, `size`, `status?` (`in-room` | `left` | `kicked`); khung tròn có viền màu theo trạng thái; ảnh mặc định là SVG `frontend/public/avatars/default-profile.svg` (tự vẽ, không dùng ảnh bên ngoài)
+- [ ] `frontend/src/components/room/Avatar.tsx`: props `name`, `src?`, `size`, `status?` (`in-room` | `left` | `kicked`); khung tròn, viền màu theo trạng thái lấy từ cùng một bộ biến màu; ảnh mặc định là SVG `frontend/public/avatars/default-profile.svg` (tự vẽ, không dùng ảnh bên ngoài)
 - [ ] Ảnh lỗi/không tải được (`onError`) tự đổi sang ảnh mặc định; `alt` là tên người; trạng thái luôn có **chữ** đi kèm (không chỉ dựa vào màu)
 - [ ] Dùng thẻ `<img>` với `referrerPolicy="no-referrer"`, `loading="lazy"`, `decoding="async"`, kích thước cố định (không nhảy bố cục)
 - [ ] Kiểm chứng: `tsc`, lint
@@ -33,16 +33,14 @@ Yêu cầu: danh sách sinh viên trong buổi học hiển thị **tên + avata
 - [ ] Trạng thái rỗng, đang tải, lỗi giữ nguyên như bản hiện tại
 - [ ] Kiểm chứng: `tsc`, lint, build; `npm run audit:responsive` với mock 100 sinh viên (có người không ảnh, có URL ảnh hỏng) ở 11 cỡ màn hình
 
-## Bước 4 — (Chỉ khi chọn phương án sinh viên cũng thấy danh sách) phía sinh viên
-- [ ] API cho sinh viên trong buổi (kiểm vai trò + là thành viên buổi), chỉ trả tên hiển thị + `avatarUrl`, không mã SV, không email
-- [ ] Hộp thoại phía sinh viên dùng `Avatar`; bản mặc định (phương án 1) chỉ hiện số lượng và không cần bước này
-- [ ] Cập nhật quy tắc ẩn danh trong `CLAUDE.md` nếu đổi
+## Bước 4 — Phía sinh viên (đã chốt: không làm danh sách)
+- [ ] Hộp thoại/phần hiển thị phía sinh viên chỉ có **con số** "N bạn đang trong phòng"; kiểm tra không có tên/avatar/mã SV của người khác trong bất kỳ phản hồi API nào dành cho sinh viên
 
 ## Bước 5 — Thử tay
 - [ ] Giảng viên mở danh sách khi có sinh viên có ảnh, không ảnh, ảnh hỏng; kiểm tra hiển thị trên điện thoại thật (Safari iPhone, Chrome Android)
 - [ ] Sinh viên rời/bị mời ra → trạng thái đổi trong ≤ 5 giây
 
 ## Ngoài phạm vi (ghi lại để làm sau)
-- Tải ảnh đại diện lên (hồ sơ sinh viên/giảng viên), cắt/nén ảnh, lưu trữ file.
+- Chỉnh sửa hồ sơ và tải ảnh đại diện lên (hồ sơ sinh viên/giảng viên), cắt/nén ảnh, lưu trữ file — đã chốt để sau.
 - Hiện avatar ở các nơi khác (Q&A, chat) — Q&A phải giữ ẩn danh với sinh viên.
 - Dọn `UserParticipant.tsx` (mock cũ) khi nhóm đồng ý.
