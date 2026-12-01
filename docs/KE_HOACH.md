@@ -9,6 +9,13 @@ File theo dõi tiến độ. **Quy ước cho người và AI:**
 
 Cập nhật lần cuối: 2026-12-01
 
+## ƯU TIÊN HIỆN TẠI (2026-12-01)
+Chỉ làm hai việc dưới đây, theo thứ tự; **mọi giai đoạn và việc khác tạm hoãn** cho đến khi hai việc này xong:
+1. **Số xác minh đăng ký là số nguyên 0 < n < 100** — kế hoạch ở mục "Phát sinh" bên dưới (việc nhỏ, làm trước).
+2. **Giảng viên mời sinh viên ra khỏi buổi học (kick)** — kế hoạch ở `docs/KE_HOACH_KICK.md` (gồm cả danh sách người tham gia là điều kiện trước).
+
+Trạng thái: đã có kế hoạch, **chưa code**; bắt đầu khi người dùng đồng ý.
+
 ---
 
 ## Giai đoạn 0 — Đã hoàn thành ✅
