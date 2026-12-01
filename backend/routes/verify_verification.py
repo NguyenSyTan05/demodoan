@@ -1,11 +1,11 @@
 import smtplib
-import secrets
 import time
 
 from flask import Blueprint, current_app, jsonify, request
 
 from verification_service import (
     challenge_ttl_seconds,
+    new_verification_code_and_choices,
     send_verification_email,
     verification_challenges,
 )
@@ -40,13 +40,7 @@ def verify_email_code():
         return jsonify({"verified": True}), 200
 
     if selected_number != challenge["code"]:
-        new_code = secrets.randbelow(201) - 100
-        new_choices = [new_code]
-        while len(new_choices) < 4:
-            choice = secrets.randbelow(201) - 100
-            if choice not in new_choices:
-                new_choices.append(choice)
-        secrets.SystemRandom().shuffle(new_choices)
+        new_code, new_choices = new_verification_code_and_choices()
 
         try:
             send_verification_email(challenge["email"], new_code)

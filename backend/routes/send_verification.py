@@ -10,6 +10,7 @@ from extensions import db
 from verification_service import (
     challenge_ttl_seconds,
     EmailValidationServiceError,
+    new_verification_code_and_choices,
     send_cooldown_seconds,
     send_verification_email,
     validate_email_deliverability,
@@ -81,13 +82,7 @@ def send_email_verification():
             "retryAfter": retry_after,
         }), 429
 
-    code = secrets.randbelow(201) - 100
-    choices = [code]
-    while len(choices) < 4:
-        choice = secrets.randbelow(201) - 100
-        if choice not in choices:
-            choices.append(choice)
-    secrets.SystemRandom().shuffle(choices)
+    code, choices = new_verification_code_and_choices()
 
     try:
         send_verification_email(email, code)

@@ -1,4 +1,5 @@
 import json
+import secrets
 import smtplib
 import ssl
 import time
@@ -16,6 +17,21 @@ challenge_ttl_seconds = 300
 send_cooldown_seconds = 60
 email_validation_cache = {}
 email_validation_cache_ttl_seconds = 300
+
+
+# Số xác minh khi đăng ký: số nguyên dương 1..99 (0 < n < 100), kèm 3 số nhiễu khác nhau cùng khoảng để chọn.
+VERIFICATION_CODE_MIN = 1
+VERIFICATION_CODE_MAX = 99
+VERIFICATION_CHOICE_COUNT = 4
+
+
+def new_verification_code_and_choices():
+    """Trả (mã đúng, danh sách 4 số đã xáo trộn có chứa mã đúng); mọi số nằm trong 1..99 và khác nhau."""
+    rng = secrets.SystemRandom()
+    numbers = rng.sample(range(VERIFICATION_CODE_MIN, VERIFICATION_CODE_MAX + 1), VERIFICATION_CHOICE_COUNT)
+    code = numbers[0]
+    rng.shuffle(numbers)
+    return code, numbers
 
 
 class EmailValidationServiceError(Exception):

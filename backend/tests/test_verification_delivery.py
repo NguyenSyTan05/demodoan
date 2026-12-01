@@ -76,3 +76,35 @@ def test_registration_code_send_continues_if_email_validation_provider_is_unavai
     verification_challenges.clear()
     verification_send_times.clear()
     email_validation_cache.clear()
+
+
+def test_registration_code_and_choices_are_between_1_and_99():
+    """Số xác minh đăng ký: số nguyên 0 < n < 100; 4 lựa chọn khác nhau, có chứa số đúng."""
+    from verification_service import new_verification_code_and_choices
+
+    seen = set()
+    for _ in range(2000):
+        code, choices = new_verification_code_and_choices()
+        assert isinstance(code, int) and 1 <= code <= 99
+        assert len(choices) == 4 and len(set(choices)) == 4
+        assert code in choices
+        assert all(isinstance(n, int) and 1 <= n <= 99 for n in choices)
+        seen.update(choices)
+    assert 0 not in seen and min(seen) >= 1 and max(seen) <= 99
+
+
+def test_send_endpoint_returns_choices_between_1_and_99(client, monkeypatch):
+    """Qua API gửi mã: các số trả về cho trang đăng ký đều trong 1..99 và số trong email là một trong số đó."""
+    import routes.send_verification as sv
+
+    sent = {}
+    monkeypatch.setattr(sv, "send_verification_email", lambda email, code: sent.update(email=email, code=code))
+    monkeypatch.setattr(sv, "validate_email_deliverability", lambda email: "valid")
+    monkeypatch.setattr(sv, "account_email_exists", lambda email: False)
+    sv.verification_send_times.clear()
+    response = client.post("/auth/verification/send", json={"email": "range-test@example.com"})
+    assert response.status_code == 200, response.get_json()
+    choices = response.get_json()["choices"]
+    assert len(choices) == 4 and all(1 <= n <= 99 for n in choices)
+    assert 1 <= sent["code"] <= 99 and sent["code"] in choices
+

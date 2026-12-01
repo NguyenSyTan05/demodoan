@@ -124,11 +124,11 @@ Kế hoạch chi tiết và các ô tích ở `docs/KE_HOACH_ADMIN.md`. Tích m�
 
 - [ ] Giảng viên mời sinh viên ra khỏi buổi học (kick): xem `docs/KE_HOACH_KICK.md` (2026-12-01: đã xác nhận 4 quyết định mặc định; chưa code, chờ người dùng cho bắt đầu)
 
-### Số xác minh đăng ký là số nguyên 0 < n < 100 (yêu cầu 2026-12-01, CHƯA code — chờ người dùng đồng ý)
+### Số xác minh đăng ký là số nguyên 0 < n < 100 (yêu cầu 2026-12-01)
 Hiện trạng: số đúng và 3 số nhiễu lấy trong khoảng **-100..100** (có số âm và 0); đoạn tạo số lặp lại ở `backend/routes/send_verification.py` (gửi mã) và `backend/routes/verify_verification.py` (chọn sai thì tạo mã mới).
-- [ ] Hàm dùng chung trong `backend/verification_service.py`: trả số đúng + 4 lựa chọn **khác nhau**, tất cả là số nguyên **1..99**
-- [ ] Thay hai đoạn tạo số ở `send_verification.py` và `verify_verification.py` bằng hàm đó (giao diện `RegisterPage.tsx` không cần sửa)
-- [ ] Test: chạy hàm nhiều lần, mọi số trong 1..99, đủ 4 số khác nhau, có chứa số đúng; chạy lại toàn bộ test backend
+- [x] Hàm dùng chung trong `backend/verification_service.py`: trả số đúng + 4 lựa chọn **khác nhau**, tất cả là số nguyên **1..99** (2026-12-01, COMMIT)
+- [x] Thay hai đoạn tạo số ở `send_verification.py` và `verify_verification.py` bằng hàm đó (giao diện `RegisterPage.tsx` không cần sửa) (2026-12-01, COMMIT)
+- [x] Test: hàm (2000 lần) và API gửi mã đều cho số trong 1..99, 4 số khác nhau, có số đúng; toàn bộ backend 652 pass (2026-12-01, COMMIT)
 - [ ] Khởi động lại Flask trên máy đang deploy
 - Ghi chú: đoán bừa vẫn đúng 1/4 mỗi lần; hướng an toàn hơn (chưa làm) là đổi sang mã 6 chữ số nhập tay như quên mật khẩu, cần sửa cả giao diện đăng ký.
 
