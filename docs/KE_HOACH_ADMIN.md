@@ -33,26 +33,44 @@ Lỗ hổng phải vá trước khi cho dùng rộng:
 - **Không có lịch sử đổi vai trò:** vì đổi vai trò = đổi ID (chuyển sang bảng khác) và `audit_logs` chỉ khóa ngoại tới ID hiện tại, dấu vết về tài khoản cũ sẽ mất nếu không lưu riêng.
 - Nhãn trong giao diện còn là `Admin / Editor / User` (xem Bước 3).
 
-## Quyết định thiết kế bổ sung (mặc định, cần nhóm xác nhận)
-1. **Xóa:** chỉ xóa cứng khi tài khoản **chưa có dữ liệu** (và không phải chính mình / admin cuối cùng). Có dữ liệu → từ chối 409 kèm lý do và gợi ý **"Vô hiệu hóa"**. (Phương án khác: xóa mềm bằng cột `deleted_at` — phức tạp hơn vì ba bảng và các truy vấn danh sách.)
-2. **Vô hiệu hóa / xóa có hiệu lực ngay:** thêm cột `token_version` ở ba bảng, đưa vào JWT lúc đăng nhập và kiểm ở mỗi request (hoặc kiểm `is_active` + `token_version` trong một truy vấn cache vài giây). Đổi vai trò, đổi mật khẩu, vô hiệu hóa → tăng `token_version`, mọi phiên cũ bị 401. (Phương án nhẹ hơn: chỉ kiểm `is_active`, chấp nhận token cũ còn sống tới khi hết hạn.)
-3. **Quy tắc bắt buộc:** không xóa/vô hiệu hóa/hạ vai trò **chính mình**; không để hệ thống **không còn admin hoạt động**.
-4. **Gán vai trò admin cho người khác:** mặc định **không** làm qua giao diện (rủi ro leo thang quyền); chỉ giảng viên ↔ sinh viên. Nếu cần admin mới thì tạo bằng chức năng "Thêm tài khoản" (có mật khẩu) như hiện tại.
+## Quyết định thiết kế bổ sung
+**Người dùng đã chốt 2026-12-01 (mục 1, 3, 4); mục 2 chưa trả lời → tạm dùng mặc định.**
+
+1. **Xóa hai bước (đã chốt):**
+   - **Bước 1 — bấm "Xóa" ở tài khoản đang hoạt động:** hộp thoại **hiện trước dữ liệu của tài khoản**, ví dụ giảng viên: "Giảng viên này hiện đã có 3 lớp học, 12 buổi học, 5 tài liệu"; sinh viên: "đang ở 2 lớp, đã tham gia 7 buổi học, đã gửi 15 câu hỏi". Nếu đồng ý thì tài khoản bị **vô hiệu hóa** (không đăng nhập được, dữ liệu vẫn giữ nguyên, khôi phục được bằng "Kích hoạt lại").
+   - **Bước 2 — bấm "Xóa" lần nữa ở tài khoản đã vô hiệu hóa (nằm trong mục/cột "Đã vô hiệu hóa"):** **xóa vĩnh viễn toàn bộ dữ liệu của tài khoản đó trong hệ thống** và **giải phóng email** (cùng số điện thoại, mã sinh viên/giảng viên) để có thể tạo tài khoản mới bằng email đó. Không hoàn tác được nên cần xác nhận mạnh (gõ lại email của tài khoản).
+2. **Hiệu lực ngay khi vô hiệu hóa (chưa trả lời, tạm dùng mặc định):** thêm cột `token_version` ở ba bảng, đưa vào JWT lúc đăng nhập và kiểm ở mỗi request. Đổi vai trò, đổi mật khẩu, vô hiệu hóa → tăng `token_version`, mọi phiên cũ bị 401. (Phương án nhẹ hơn: chỉ kiểm `is_active`, chấp nhận token cũ còn sống tới khi hết hạn.)
+3. **Quy tắc bắt buộc (đã chốt):** không cho **tự xóa / vô hiệu hóa / hạ vai trò chính mình**; không cho xóa hoặc vô hiệu hóa **admin** qua chức năng này và luôn còn ít nhất một admin hoạt động.
+4. **Vai trò (đã chốt):** chỉ đổi giữa **giảng viên ↔ sinh viên**. Không gán/bỏ vai trò admin qua giao diện; admin mới tạo bằng "Thêm tài khoản" như hiện tại.
 5. Email là duy nhất **trên cả ba bảng** (kiểm trong cùng transaction, khóa tư vấn theo email để tránh đua).
+6. **Nhật ký (`audit_logs`) khi xóa vĩnh viễn:** mặc định **giữ** các dòng nhật ký (khóa ngoại tự về NULL) nhưng **xóa email/tên khỏi `actor_email`, `entity_name`, `details`** của những dòng liên quan tài khoản đó, và ghi một dòng "xóa vĩnh viễn tài khoản <mã ẩn>" do admin thực hiện. (Cần nhóm xác nhận nếu muốn giữ nguyên email trong nhật ký.)
 
 ## Bước 0 — Cập nhật DB (migration 011) — làm đầu tiên
 - [ ] `backend/migrations/011_account_admin.sql` (cập nhật cả `db.sql`, `schema_features.OPTIONAL_SCHEMA`):
   - bảng **`account_role_changes`**: `change_id`, `old_role`, `new_role`, `old_account_id UUID`, `new_account_id UUID`, `email`, `full_name`, `changed_by_admin_id` (FK `ON DELETE SET NULL`), `reason`, `created_at`; chỉ thêm, không sửa
   - cột **`token_version INTEGER NOT NULL DEFAULT 0`** ở `admins`, `lecturers`, `students` (nếu chọn quyết định bổ sung số 2)
+  - cột **`deactivated_at TIMESTAMPTZ`** và **`deactivated_by_admin_id UUID`** (FK `ON DELETE SET NULL`) ở ba bảng: hiện "vô hiệu hóa lúc nào, bởi ai" trong mục Đã vô hiệu hóa; kích hoạt lại thì đặt về NULL
   - (tùy chọn) chỉ mục `lower(email)` trên từng bảng để kiểm trùng email nhanh
 - [ ] Mã chạy được khi chưa áp migration (kiểm bằng `schema_features`): đổi vai trò / xóa an toàn trả 503 `account_admin_unavailable`, các chức năng cũ vẫn chạy
 - [ ] Kiểm chứng: `test_schema_migrations.py` pass trên SQLite; **áp lên DB Neon dùng chung chỉ sau khi hỏi người dùng** (migration 010 cũng đang chờ áp)
 
-## Bước 0b — Vá thêm / sửa / xóa hiện có
-- [ ] `DELETE`: chặn xóa chính mình và admin hoạt động cuối cùng (409/403 có mã lỗi rõ); chặn khi có dữ liệu (liệt kê loại dữ liệu: lớp, thành viên lớp, buổi học…) và gợi ý vô hiệu hóa; ghi nhật ký
-- [ ] `PATCH`/`POST`: kiểm email duy nhất trên cả ba bảng trong transaction (khóa tư vấn theo email); ghi nhật ký mọi thay đổi trạng thái/mật khẩu/email
-- [ ] Vô hiệu hóa / đặt lại mật khẩu → tăng `token_version`; `get_jwt` kiểm `token_version` (và `is_active`) → 401 `session_revoked`; ai-service vẫn dựa vào `/auth/sessions/<sid>/access` nên cũng bị chặn
-- [ ] Test: không tự xóa mình; không xóa admin cuối; xóa tài khoản có dữ liệu → 409; vô hiệu hóa → token cũ bị 401; email trùng chéo bảng → 409; `test_route_auth_coverage.py` pass
+## Bước 0b — Vá thêm / sửa và luồng xóa hai bước (backend)
+- [ ] `GET /auth/admin/accounts/<id>/deletion-preview` (chỉ admin): trả **số lượng dữ liệu** của tài khoản — giảng viên: lớp học, buổi học, tài liệu, câu hỏi nhanh, tóm tắt…; sinh viên: lớp đang tham gia, buổi đã tham gia, câu hỏi đã gửi, tin nhắn chatbot, tài liệu đã tải… (chỉ đếm, không trả nội dung/email người khác)
+- [ ] `POST /auth/admin/accounts/<id>/deactivate` và `/reactivate`: đặt `is_active`, `deactivated_at/by`, tăng `token_version`; từ chối tài khoản admin và chính mình (409 `cannot_modify_self_or_admin`); ghi nhật ký
+- [ ] `DELETE /auth/admin/accounts/<id>` đổi thành **xóa vĩnh viễn chỉ khi tài khoản đã vô hiệu hóa** (đang hoạt động → 409 `must_deactivate_first`); body phải có `confirmEmail` trùng email tài khoản
+- [ ] Xóa vĩnh viễn chạy trong **một transaction**, theo thứ tự đúng với khóa ngoại: dữ liệu phụ thuộc → tài khoản (giảng viên: lớp → buổi học → câu hỏi/tài liệu/tóm tắt… vì nhiều bảng `ON DELETE RESTRICT`); xóa các bản ghi gắn với email (`otp_verifications`, mã đặt lại mật khẩu); xử lý nhật ký theo quyết định 6; lỗi ở bất kỳ bước nào → rollback, không mất dở dang
+- [ ] Sau commit, **best-effort** dọn dữ liệu ngoài DB: file bài giảng trên đĩa, chỉ mục RAG/Qdrant, dữ liệu phòng trong RAM của ai-service (lỗi chỉ ghi log, không làm hỏng thao tác)
+- [ ] Sau khi xóa vĩnh viễn: email/SĐT/mã đó đăng ký hoặc tạo mới lại được ngay (có test)
+- [ ] `PATCH`/`POST`: kiểm email duy nhất trên cả ba bảng trong transaction (khóa tư vấn theo email); ghi nhật ký thay đổi trạng thái/mật khẩu/email
+- [ ] Mọi request có JWT kiểm `token_version` và `is_active` → 401 `session_revoked` khi đã bị vô hiệu hóa/đổi vai trò; ai-service vẫn dựa vào `/auth/sessions/<sid>/access` nên cũng bị chặn
+- [ ] **Bộ test bắt buộc:** không tự xóa/vô hiệu hóa mình; không động tới admin; xóa khi chưa vô hiệu hóa → 409; `confirmEmail` sai → 400; xóa vĩnh viễn giảng viên có lớp + buổi + dữ liệu → hết sạch và email tạo lại được; xóa sinh viên có câu hỏi/tham gia buổi → hết sạch; token cũ sau vô hiệu hóa → 401; **test tự động duyệt mọi khóa ngoại trỏ tới `students`/`lecturers` trong `db.sql` và đảm bảo luồng xóa vĩnh viễn đã xử lý bảng đó** (thêm bảng mới mà quên xử lý thì test đỏ); `test_route_auth_coverage.py` pass
+
+## Bước 0c — Giao diện xóa hai bước (`page/admin/account.tsx`)
+- [ ] Bấm "Xóa" ở tài khoản đang hoạt động → gọi `deletion-preview`, hiện hộp thoại tiếng Việt nêu rõ dữ liệu (ví dụ "Giảng viên này hiện đã có N lớp học…") và nút **"Vô hiệu hóa tài khoản"** / Hủy; không có nút xóa thẳng
+- [ ] Thêm mục/cột **"Đã vô hiệu hóa"** (bộ lọc trạng thái hiện có hoặc tab riêng): hiện thời điểm vô hiệu hóa, nút **"Kích hoạt lại"** và **"Xóa vĩnh viễn"**
+- [ ] "Xóa vĩnh viễn": hộp thoại cảnh báo màu đỏ ("Xóa toàn bộ dữ liệu của tài khoản này khỏi hệ thống, không thể hoàn tác; email … sẽ được giải phóng để tạo tài khoản mới"), buộc gõ lại email; hiện lỗi 409/400 từ backend bằng tiếng Việt
+- [ ] Ẩn/khóa các nút trên chính tài khoản đang đăng nhập và trên tài khoản admin (kèm lời giải thích)
+- [ ] Kiểm chứng: `tsc`, lint, build, `npm run audit:responsive` cho các hộp thoại mới; thử tay vô hiệu hóa → đăng nhập bị chặn → kích hoạt lại → vô hiệu hóa → xóa vĩnh viễn → tạo lại tài khoản bằng cùng email
 
 ---
 
