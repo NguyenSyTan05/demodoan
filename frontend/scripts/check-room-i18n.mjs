@@ -10,6 +10,7 @@ const files = [
   "src/components/room/StageControls.tsx",
   "src/components/room/FloatingPanel.tsx",
   "src/components/room/PenLayer.tsx",
+  "src/components/room/RoomHost.tsx",
 ];
 const vietnamese = /[À-ỹ]/;
 let missing = 0;

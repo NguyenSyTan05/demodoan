@@ -56,6 +56,7 @@ cd frontend; npm run build     # dùng để kiểm tra lỗi type
 - Thay đổi API: sửa backend, rồi `services/` ở frontend, rồi trang dùng nó. Không đổi hợp đồng API một phía.
 - WebSocket tới ai-service: mở bằng `aiWebSocket()` / `aiWsProtocols()` (`frontend/src/lib/ai.ts`) để gửi JWT qua subprotocol `classbridge.bearer.<jwt>`, không đặt token trong URL; vai trò giảng viên của live-translate lấy từ quyền phòng, không từ `?role=`. Test từ chối truy cập chỉ chạy ở `AI_AUTH_MODE=enforce` (ở `off` tự bỏ qua).
 - Route Flask mới phải qua `backend/tests/test_route_auth_coverage.py` (mọi route từ chối request không token, trừ danh sách công khai có chủ đích); route ai-service qua `ai-service/modules/test_route_auth_coverage.py`.
+- Phòng học của **giảng viên** chạy trong một iframe ở layout gốc (`components/room/RoomHost.tsx`, địa chỉ `/room?session=<id>&embed=1`) để giữ micro/phụ đề/slide khi sang trang khác; trang `/room` của trang chính không vẽ gì. Trong phòng, mọi điều hướng ra ngoài phải đi qua `postToHost` (`lib/room-bridge.ts`), đừng `router.push` trực tiếp. Sinh viên chạy phòng trực tiếp. Tắt bằng `NEXT_PUBLIC_ROOM_MINIMIZE=0`.
 - Mã đặt lại mật khẩu là 6 chữ số chỉ gửi qua email (`backend/routes/password_reset.py`), API không trả mã hay đáp án.
 
 ## Không được làm

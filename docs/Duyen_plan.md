@@ -2,7 +2,7 @@
 
 Bản chỉnh sửa được của `docs/Duyen_plan.docx` (nguồn: `Duyen_test.docx`). Quy ước tích như các kế hoạch khác: làm xong và test pass thì đổi `- [ ]` thành `- [x]` kèm ngày và mã commit.
 
-Cập nhật: 2026-12-02 · Trạng thái: **Nhóm A (mục 3, 4, 5, 6) và nhóm B (mục 7, 8) đã code và commit 2026-12-02; migration 011 đã áp lên Neon; còn: người dùng thử tay nhóm A + B, chạy test ai-service đầy đủ; chưa làm nhóm C (mục 20)**
+Cập nhật: 2026-12-02 · Trạng thái: **Cả 3 nhóm (mục 3–8 và 20) đã code và commit 2026-12-02; migration 011 đã áp lên Neon; người dùng đã thử tay nhóm A + B; còn: thử tay mục 20 (micro/phụ đề khi thu nhỏ, điện thoại), chạy test ai-service đầy đủ**
 
 ## Cách dùng file này
 Bạn ghi thông tin vào các ô **"Trả lời / ghi chú"** ở mục 1 và dưới từng mục; mình đọc file này rồi mới bắt đầu code. Chỗ nào để trống mình sẽ dùng **mặc định** ghi bên cạnh (hoặc hỏi lại nếu là thông tin không đoán được như mục 3).
@@ -111,9 +111,9 @@ mình đồng ý khi giảng viên muốn share định dạng khác nên đổi
 
 **Mục 20 · Thu nhỏ room như Zoom** · cỡ L (rủi ro cao nhất, làm sau cùng) · Q3: chọn **A** (cửa sổ nhỏ nổi trong trang web)
 - Hiện trạng: room là trang riêng (`/room`); rời trang là mất kết nối micro, phụ đề và kênh slide.
-- [ ] Nâng trạng thái room (WebSocket, micro, phụ đề) lên mức toàn ứng dụng; sang trang khác thì room thu thành cửa sổ nhỏ nổi (slide, trạng thái micro, nút Mở lại / Thoát), kéo được như mục 8
-- [ ] Chỉ một room tại một thời điểm; cảnh báo khi đóng tab lúc đang có buổi; có cờ cấu hình để tắt
-- [ ] Kiểm chứng: rời room, đi qua 3 trang khác, quay lại; micro và phụ đề không đứt
+- [x] (2026-12-02, COMMIT) Giữ room sống khi sang trang khác — **làm bằng iframe ở layout gốc** thay vì nâng trạng thái lên toàn ứng dụng (ít rủi ro hơn, không viết lại phòng): đang ở /room khung phủ kín; ở trang khác thu thành cửa sổ nhỏ nổi (xem trước slide, trạng thái mic, nút Mở lại / Thoát), kéo được, nhớ vị trí
+- [x] (2026-12-02, COMMIT) Chỉ một room tại một thời điểm (vào buổi khác thì hỏi xác nhận); cảnh báo khi đóng tab/tải lại lúc đang có buổi; buổi kết thúc thì tự đóng; cờ tắt `NEXT_PUBLIC_ROOM_MINIMIZE=0`
+- [ ] Kiểm chứng: đã kiểm bằng trình duyệt thật (vào phòng → bấm liên kết sang trang khác → thu nhỏ, **cùng một tài liệu iframe, không tải lại**, hộp thoại vẫn mở khi mở lại; kéo; mở lại; thoát; đổi buổi có xác nhận; buổi kết thúc tự đóng). **Chưa thử micro/phụ đề thật khi đang thu nhỏ và trên iPhone/Android — người dùng cần thử tay**
 
 ---
 

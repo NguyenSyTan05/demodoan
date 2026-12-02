@@ -4,6 +4,8 @@ import ActivityTracker from "../components/shell/ActivityTracker";
 import ReplyNotice from "@/components/chatbot/ReplyNotice";
 import AiAccessNotice from "../components/shell/AiAccessNotice";
 import SiteShell from "../components/shell/site-shell";
+import EmbedGate from "../components/shell/EmbedGate";
+import { RoomHostProvider } from "../components/room/RoomHost";
 
 export const metadata: Metadata = {
   title: "ClassBridge - AI Classroom",
@@ -39,10 +41,15 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-[#0b1120] text-slate-200 antialiased">
-        <ActivityTracker />
-        <ReplyNotice />
+        {/* Phòng học trong khung (embed=1) dùng chung phiên đăng nhập với trang chính: không chạy lại các bộ theo dõi này lần hai. */}
+        <EmbedGate>
+          <ActivityTracker />
+          <ReplyNotice />
+        </EmbedGate>
         <AiAccessNotice />
-        <SiteShell>{children}</SiteShell>
+        <RoomHostProvider>
+          <SiteShell>{children}</SiteShell>
+        </RoomHostProvider>
       </body>
     </html>
   );

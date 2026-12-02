@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import authService from '../../services/auth.service';
 import { useStudentSession } from '../../page/sinhvien/useStudentSession';
 import { useAppLanguage } from '../../lib/language';
+import { useRoomHost } from '../../components/room/RoomHost';
+import { isEmbeddedRoom, postToHost, ROOM_MINIMIZE_ENABLED, safeAppHref } from '../../lib/room-bridge';
 /*
 import {BookOpen, Captions, MessageSquare, Mic, MicOff, PhoneOff, Volume2, VolumeX} from "lucide-react";
 import RoomDrawer from "@/components/room/RoomDrawer";
@@ -40,7 +42,7 @@ interface HistoryMsg { type: 'history'; items: ResultMsg[] }
 
 const PENDING = '…';
 
-export default function AIClassroomPage() {
+function RoomApp({ embedded }: { embedded: boolean }) {
 /*
   const [chatOpen, setChatOpen] = useState(false);
   const [captions,setCaptions] = useState(true);
@@ -221,10 +223,38 @@ export default function AIClassroomPage() {
   const handleMicToggle = async (isMuted: boolean): Promise<boolean> => {
     if (isMuted) {
       stopRecording();
+      if (embedded) postToHost({ type: 'mic', on: false });
       return true;
     }
-    return startRecording();
+    const started = await startRecording();
+    if (started && embedded) postToHost({ type: 'mic', on: true });
+    return started;
   };
+
+  // Buổi học kết thúc (ví dụ giảng viên bấm Kết thúc ở trang chi tiết): báo trang chính để đóng phòng, tắt mic.
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (lecturerRoomActive) wasActive.current = true;
+    else if (wasActive.current && embedded) { wasActive.current = false; stopRecording(); postToHost({ type: 'ended' }); }
+  }, [lecturerRoomActive, embedded]);
+
+  // Phòng chạy trong khung của trang chính: liên kết trong phòng (chi tiết buổi học, bảng giảng viên…) phải mở ở TRANG CHÍNH
+  // (phòng thu nhỏ lại và vẫn chạy) chứ không tải trang đó bên trong khung.
+  useEffect(() => {
+    if (!embedded) return;
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!anchor || (anchor.target && anchor.target !== '_self')) return;
+      const href = safeAppHref(anchor.getAttribute('href'));
+      if (!href) return;
+      event.preventDefault();
+      event.stopPropagation();
+      postToHost({ type: 'navigate', href });
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [embedded]);
 
   const changeSpeechLang = (value: SpeechLang) => {
     setSpeechLang(value);
@@ -308,13 +338,40 @@ export default function AIClassroomPage() {
       onExit={() => router.push('/sinhvien')} />;
   }
 
-  const exitLecturerRoom = () => router.push('/giangvien/classroom');
+  // Trong khung của trang chính: thoát buổi thì nhờ trang chính đóng phòng rồi chuyển trang.
+  const exitLecturerRoom = () => embedded ? postToHost({ type: 'exit', href: '/giangvien/classroom' }) : router.push('/giangvien/classroom');
   if (!sessionId) return <main className="grid min-h-dvh place-items-center bg-slate-950 p-8 text-center text-white">
-    <div><p>H?y ch?n bu?i h?c ?? m? ph?ng gi?ng vi?n.</p>
-      <button className="mt-3 rounded-lg bg-blue-600 px-4 py-2" type="button" onClick={exitLecturerRoom}>V? danh s?ch bu?i h?c</button>
+    <div><p>{t('Hãy chọn một buổi học để mở phòng giảng viên.', 'Pick a session to open the lecturer classroom.')}</p>
+      <button className="mt-3 rounded-lg bg-blue-600 px-4 py-2" type="button" onClick={exitLecturerRoom}>{t('Về danh sách buổi học', 'Back to sessions')}</button>
     </div>
   </main>;
 
   return <LecturerClassroomView key={sessionId} sessionId={sessionId} enTrans={enTrans} vnTrans={vnTrans}
     speechLang={speechLang} onSpeechLang={changeSpeechLang} onMic={handleMicToggle} onRoomStatus={setLecturerRoomActive} onExit={exitLecturerRoom} />;
+}
+
+/**
+ * Điểm vào của /room. Giảng viên: phòng chạy trong khung ở layout gốc (RoomHostProvider) để giữ sống khi sang trang khác,
+ * nên trang này chỉ báo cho khung mở đúng buổi và không vẽ gì. Trong khung (embed=1) và với sinh viên (hoặc khi tắt
+ * NEXT_PUBLIC_ROOM_MINIMIZE) thì chạy phòng trực tiếp như cũ.
+ */
+export default function RoomEntry() {
+  const host = useRoomHost();
+  const [mode, setMode] = useState<'pending' | 'embed' | 'host' | 'direct'>('pending');
+
+  useEffect(() => {
+    if (isEmbeddedRoom()) { setMode('embed'); return; }
+    const user = authService.getCurrentUser();
+    const session = currentSession();
+    if (ROOM_MINIMIZE_ENABLED && user && !isStudentRole(user.role) && session) {
+      host.open(session);
+      setMode('host');
+    } else {
+      setMode('direct');
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (mode === 'pending' || mode === 'host') return null;
+  return <RoomApp embedded={mode === 'embed'} />;
 }
