@@ -1,18 +1,23 @@
 "use client";
 
 import CaptionScroll, { CaptionScrollBoth } from "@/components/room/CaptionScroll";
+import { PEN_COLORS, PenDisplay, PenDrawLayer, PenToolbar, type Stroke } from "@/components/room/PenLayer";
+import { StageControls, useStageView } from "@/components/room/StageControls";
+import { useAppLanguage } from "@/lib/language";
+import { uploadSessionFile } from "@/services/session-files.service";
 import { last } from "@/lib/compat";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { Camera, ChevronLeft, ChevronRight, FileUp, ListChecks, Lock, MessageSquare, Mic, MonitorUp, PenTool, Sparkles, Users, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, FileUp, ListChecks, Lock, MessageSquare, Mic, MonitorUp, PenTool, Presentation, Sparkles, Users, X } from "lucide-react";
 import { aiFetch } from "@/lib/ai";
 import api from "@/services/api";
 import type { TranScript } from "@/types";
-import { control, primary, SlideAnnotation, StageVideo } from "./LiveClassroomView";
+import { control, primary, StageVideo } from "./LiveClassroomView";
 import { LecturerPollStage, LecturerQuickPoll, type LecturerPoll } from "./LecturerQuickPoll";
 import { useRoomMedia } from "./useRoomMedia";
 import { ParticipantsDialog } from "./ParticipantsDialog";
+import { PresentFilesDialog } from "./PresentFilesDialog";
 
 const SlideFollower = dynamic(() => import("@/components/room/SlideFollower/SlideFollower"), { ssr: false });
 
@@ -48,6 +53,8 @@ const compactControl = "max-[1280px]:size-9 max-[1280px]:gap-0 max-[1280px]:px-0
 const compactLabel = "max-[1280px]:sr-only";
 
 export default function LecturerClassroomView(props: Props) {
+  const language = useAppLanguage();
+  const t = (vi: string, en: string) => language === "vi" ? vi : en;
   const [session, setSession] = useState<Session>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -72,16 +79,25 @@ export default function LecturerClassroomView(props: Props) {
     return () => { request.abort(); window.clearInterval(timer); props.onRoomStatus(false); };
   }, [props.sessionId, props.onRoomStatus, retry]);
 
-  if (!session || session.status !== "live") return <main className="grid min-h-dvh place-items-center bg-[#0b132b] px-6 text-center text-white">
-    <div>
-      <p role={error ? "alert" : "status"}>{error ? "Không tải được phòng học hoặc bạn không phụ trách buổi này." :
-        session ? "Buổi học chưa bắt đầu hoặc đã kết thúc." : "Đang vào phòng học…"}</p>
-      <div className="mt-3 flex justify-center gap-2">
-        {error && <button className={primary} type="button" onClick={() => { setError(false); setRetry(value => value + 1); }}>Thử lại</button>}
-        <button className={control} type="button" onClick={props.onExit}>Về danh sách buổi học</button>
+  if (!session || session.status !== "live") {
+    // Nói rõ vì sao chưa vào được phòng (thay cho một câu chung): buổi trực tiếp (offline), chưa bắt đầu, hoặc đã kết thúc.
+    const offline = session?.deliveryMode?.toUpperCase() === "OFFLINE";
+    const reason = !session ? t("Đang vào phòng học…", "Joining the classroom…")
+      : session.status === "ended" ? t("Buổi học đã kết thúc.", "This session has ended.")
+        : offline ? t("Buổi học này được lên lịch học trực tiếp (offline) nên không mở phòng học trực tuyến. Hãy đổi hình thức học sang Online trong lịch học rồi bắt đầu lại.",
+          "This session is scheduled as in-person (offline), so the online classroom is not available. Change the delivery mode to Online in the schedule, then start it again.")
+          : t("Buổi học chưa bắt đầu. Hãy bấm “Bắt đầu buổi học” ở trang chi tiết buổi học.", "The session has not started. Press “Start session” on the session details page.");
+    return <main className="grid min-h-dvh place-items-center bg-[#0b132b] px-6 text-center text-white">
+      <div className="max-w-md">
+        <p role={error ? "alert" : "status"}>{error ? t("Không tải được phòng học hoặc bạn không phụ trách buổi này.", "Could not load the classroom, or you are not in charge of this session.") : reason}</p>
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          {error && <button className={primary} type="button" onClick={() => { setError(false); setRetry(value => value + 1); }}>{t("Thử lại", "Retry")}</button>}
+          {session && !error && session.status !== "ended" && <Link href={"/giangvien/classroom/" + encodeURIComponent(session.id)} className={primary}>{t("Mở chi tiết buổi học", "Open session details")}</Link>}
+          <button className={control} type="button" onClick={props.onExit}>{t("Về danh sách buổi học", "Back to sessions")}</button>
+        </div>
       </div>
-    </div>
-  </main>;
+    </main>;
+  }
   return <LecturerRoom {...props} session={session} />;
 }
 
@@ -90,12 +106,22 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   const path = apiRoot + encodeURIComponent(sid);
   const quickPath = path + "/quick-questions";
   const isOnline = session.deliveryMode?.toUpperCase() === "ONLINE";
+  const language = useAppLanguage();
+  const t = (vi: string, en: string) => language === "vi" ? vi : en;
   const media = useRoomMedia(isOnline);
   const [chat, setChat] = useState(false);
   const [pen, setPen] = useState(false);
   const [mic, setMic] = useState(false);
   const [micBusy, setMicBusy] = useState(false);
   const [slides, setSlides] = useState({ page: 1, total: 0 });
+  const { attach: attachStage, view: stageView } = useStageView(direction => void changeSlide(slides.page + direction));
+  const [penPages, setPenPages] = useState<Record<number, Stroke[]>>({});  // nét bút của giảng viên theo trang
+  const [penColor, setPenColor] = useState<string>(PEN_COLORS.blue);
+  const penTimer = useRef<number | undefined>(undefined);
+  const penLatest = useRef<{ page: number; strokes: Stroke[] } | null>(null);
+  const [materialReload, setMaterialReload] = useState(0);
+  const presentDialog = useRef<HTMLDialogElement>(null);
+  const [presentOpen, setPresentOpen] = useState(false);
   const [material, setMaterial] = useState<SessionMaterial | null>(null);
   const [preview, setPreview] = useState({ fileId: "", src: "" });
   const [sharingFile, setSharingFile] = useState(false);
@@ -135,7 +161,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     void load();
     const timer = window.setInterval(load, 30_000);
     return () => { request.abort(); window.clearInterval(timer); };
-  }, [path]);
+  }, [path, materialReload]);
 
   useEffect(() => {
     let active = true;
@@ -255,50 +281,67 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     return () => { request.abort(); window.clearInterval(timer); };
   }, [chat, qaReload, sid]);
 
-  async function shareFile(file: File) {
+  /** "Học liệu": chỉ lưu file vào học liệu của buổi (PDF, Word, PowerPoint, ODT, ODP), KHÔNG đổi slide đang chiếu. */
+  async function saveMaterial(file: File) {
     if (sharingFile) return;
     const extension = last(file.name.split("."))?.toLowerCase();
     if (!extension || !["pdf", "ppt", "pptx", "doc", "docx", "odt", "odp"].includes(extension) || file.size > 20 * 1024 * 1024) {
-      setNotice("Chọn PDF, PowerPoint, Word, ODT hoặc ODP tối đa 20 MB.");
+      setNotice(t("Chọn PDF, PowerPoint, Word, ODT hoặc ODP tối đa 20 MB.", "Choose a PDF, PowerPoint, Word, ODT or ODP file up to 20 MB."));
       return;
     }
     setSharingFile(true);
-    setNotice("Đang chia sẻ file…");
+    setNotice(t("Đang lưu file…", "Saving the file…"));
     try {
-      const form = new FormData();
-      form.append("file", file);
-      // `api` has a JSON default header. Explicit multipart is required here so
-      // Axios preserves the FormData instead of serializing it as JSON.
-      const { data } = await api.post<{ material: SessionMaterial }>(path + "/materials", form, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      setMaterial(data.material);
-      if (extension === "pdf") {
-        const response = await aiFetch("/api/v1/slides/file", {
-          method: "POST",
-          headers: { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(file.name) },
-          body: file,
-        }, sid);
-        if (!response.ok) {
-          let detail = "";
-          try {
-            const payload = await response.json() as { detail?: string };
-            detail = typeof payload.detail === "string" ? payload.detail : "";
-          } catch {
-            // The persistent copy is already available even if the realtime service has no JSON error body.
-          }
-          setNotice("Đã lưu file, nhưng chưa phát được slide cho lớp" + (detail ? `: ${detail}` : "."));
-          return;
-        }
-        syncedMaterial.current = data.material.fileId;
-      }
-      setNotice(extension === "pdf" ? "Đã chia sẻ file cho cả phòng." : "Đã lưu file vào học liệu của buổi học.");
+      await uploadSessionFile(sid, file, false);
+      setMaterialReload(value => value + 1);
+      setNotice(t("Đã lưu “" + file.name + "” vào học liệu (không thay đổi slide đang chiếu). Muốn chiếu, bấm “Trình chiếu”.",
+        "Saved “" + file.name + "” to the session materials (the presented slide is unchanged). To present it, press “Present”."));
     } catch {
-      setNotice("Không thể chia sẻ file. Vui lòng thử lại.");
+      setNotice(t("Không thể lưu file. Vui lòng thử lại.", "Could not save the file. Please try again."));
     } finally {
       setSharingFile(false);
     }
   }
+
+  /** Đã chiếu xong một file cho cả phòng: về trang 1, xóa nét bút cũ, nhớ file đã đồng bộ. */
+  const onPresented = useCallback((fileId: string, fileName: string) => {
+    syncedMaterial.current = fileId;
+    setPenPages({});
+    setSlides(previous => ({ ...previous, page: 1 }));
+    setMaterialReload(value => value + 1);
+    setNotice((language === "vi" ? "Đang chiếu: " : "Now presenting: ") + fileName);
+  }, [language]);
+
+  function flushPen() {
+    const latest = penLatest.current;
+    penLatest.current = null;
+    if (!latest) return;
+    void aiFetch("/api/v1/slides/pen", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ page: latest.page, strokes: latest.strokes }) }, sid)
+      .then(response => { if (!response.ok) setNotice(t("Không gửi được nét bút cho sinh viên.", "Could not send the pen marks to students.")); })
+      .catch(() => setNotice(t("Không gửi được nét bút cho sinh viên.", "Could not send the pen marks to students.")));
+  }
+
+  /** Cập nhật nét của trang hiện tại và gửi cho sinh viên (gộp tối đa ~7 lần/giây khi đang vẽ, gửi ngay khi nhấc bút). */
+  function updatePen(next: Stroke[], final: boolean) {
+    const page = slides.page;
+    setPenPages(previous => ({ ...previous, [page]: next }));
+    penLatest.current = { page, strokes: next };
+    if (final) {
+      window.clearTimeout(penTimer.current);
+      penTimer.current = undefined;
+      flushPen();
+    } else if (penTimer.current === undefined) {
+      penTimer.current = window.setTimeout(() => { penTimer.current = undefined; flushPen(); }, 150);
+    }
+  }
+
+  // Nét bút từ máy chủ: chỉ nhận khi vào phòng/đổi trang (tin "pen" là bản gửi lại chính nét của mình nên bỏ qua).
+  const onPen = useCallback((strokes: Stroke[], page: number, source: "state" | "page" | "pen") => {
+    if (source === "pen") return;
+    setPenPages(previous => ({ ...previous, [page]: strokes }));
+  }, []);
+  useEffect(() => () => window.clearTimeout(penTimer.current), []);
 
   async function changeSlide(page: number) {
     if (page < 1 || page > slides.total) return;
@@ -365,10 +408,14 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
       <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden p-3 max-lg:overflow-y-auto max-lg:landscape:flex-row max-lg:landscape:overflow-hidden">
         <div className={"grid flex-1 items-center gap-4 rounded-[20px] bg-white p-4 shadow-xl lg:min-h-0 " +
           (poll ? "lg:grid-cols-[minmax(0,3fr)_minmax(215px,2fr)]" : "")}>
-          <div className="relative h-full min-h-[200px] min-w-0 overflow-hidden rounded-xl max-lg:h-[34dvh] max-lg:max-h-[420px] max-lg:landscape:h-full max-lg:landscape:max-h-none lg:min-h-0">
+          <div ref={attachStage} className={"relative h-full min-h-[200px] min-w-0 overflow-hidden rounded-xl max-lg:h-[34dvh] max-lg:max-h-[420px] max-lg:landscape:h-full max-lg:landscape:max-h-none lg:min-h-0 " + stageView.frameClass}>
             <SlideFollower onPageChange={onPageChange}
               emptyTitle={isOnline ? "Giảng viên chưa chia sẻ slide" : "Buổi học trực tiếp chưa có slide"}
-              emptyDescription="Slide sẽ tự hiện và chuyển trang theo giảng viên." />
+              emptyDescription="Slide sẽ tự hiện và chuyển trang theo giảng viên."
+              zoom={stageView.zoom} onPen={onPen}
+              overlay={pen && !media.stream
+                ? <PenDrawLayer strokes={penPages[slides.page] ?? []} onStrokes={updatePen} color={penColor} label={t("Lớp vẽ trên slide", "Slide drawing layer")} />
+                : <PenDisplay strokes={penPages[slides.page] ?? []} label={t("Nét bút trên slide", "Pen marks on the slide")} />} />
             {showingImportedMaterial && <div className="absolute inset-0 z-10 grid place-items-center overflow-hidden bg-white p-4 text-center text-slate-800">
               {material.firstSlide?.imageUrl ? <div role="img" aria-label={material.firstSlide.title || "Slide bài giảng"}
                 className="h-full w-full bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${material.firstSlide.imageUrl})` }} />
@@ -379,7 +426,8 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
               <span className="absolute bottom-3 left-3 rounded-lg bg-slate-950/75 px-2.5 py-1 text-xs text-white">{material.fileName}</span>
             </div>}
             {isOnline && media.stream && <div className="absolute inset-0"><StageVideo stream={media.stream} /></div>}
-            {pen && <SlideAnnotation key={slides.page} t={vi => vi} />}
+            {pen && !media.stream && <PenToolbar color={penColor} onColor={setPenColor} t={t} onClear={() => updatePen([], true)} />}
+            <StageControls view={stageView} />
           </div>
           {poll && <LecturerPollStage key={poll.id} poll={poll} endpoint={quickPath} onClose={() => void closePoll()} closing={closing} />}
         </div>
@@ -469,10 +517,11 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
           <button type="button" title="Chia sẻ màn hình" className={control + " " + compactControl} disabled={!media.ready || hasActiveShare} onClick={() => void media.start("screen")}><MonitorUp size={16} /><span className={compactLabel}>Chia sẻ màn hình</span></button>
           <button type="button" title="Tắt chia sẻ" className={control + " " + compactControl + " bg-red-600! hover:bg-red-700!"} disabled={!media.ready || !hasActiveShare} onClick={media.stop}><X size={16} /><span className={compactLabel}>Tắt share</span></button>
         </>}
-        <button type="button" title="Chia sẻ file" className={control + " " + compactControl} disabled={sharingFile} onClick={() => fileInput.current?.click()}><FileUp size={16} /><span className={compactLabel}>{sharingFile ? "Đang chia sẻ…" : "Chia sẻ file"}</span></button>
-        <input ref={fileInput} type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.odt,.odp" hidden aria-label="Chọn file để chia sẻ" onChange={event => {
-          const file = event.target.files?.[0]; event.target.value = ""; if (file) void shareFile(file);
+        <button type="button" title={t("Tải file làm học liệu (không đổi slide)", "Upload a file as session material (does not change the slide)")} className={control + " " + compactControl} disabled={sharingFile} onClick={() => fileInput.current?.click()}><FileUp size={16} /><span className={compactLabel}>{sharingFile ? t("Đang lưu…", "Saving…") : t("Học liệu", "Materials")}</span></button>
+        <input ref={fileInput} type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.odt,.odp" hidden aria-label={t("Chọn file làm học liệu", "Choose a file as session material")} onChange={event => {
+          const file = event.target.files?.[0]; event.target.value = ""; if (file) void saveMaterial(file);
         }} />
+        <button type="button" title={t("Đổi file trình chiếu", "Change presented file")} className={primary + " " + compactControl} onClick={() => { setPresentOpen(true); presentDialog.current?.showModal(); }}><Presentation size={16} /><span className={compactLabel}>{t("Trình chiếu", "Present")}</span></button>
         <button type="button" title="Tạo câu hỏi nhanh" className={primary + " " + compactControl} onClick={() => quickDialog.current?.showModal()}><ListChecks size={16} /><span className={compactLabel}>Tạo câu hỏi nhanh</span></button>
         <button type="button" title={chat ? "Thu Q&A" : "Mở Q&A"} className={(chat ? primary : control) + " " + compactControl} aria-expanded={chat} onClick={() => setChat(value => !value)}><MessageSquare size={16} /><span className={compactLabel}>{chat ? "Thu Q&A" : "Mở Q&A"}</span></button>
         <button type="button" title="Bút tương tác" className={control + " " + compactControl + " aria-pressed:bg-blue-700"} aria-pressed={pen} onClick={() => setPen(value => !value)}><PenTool size={16} /><span className={compactLabel}>Bút</span></button>
@@ -481,6 +530,8 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     </footer>
     <LecturerQuickPoll dialog={quickDialog} endpoint={quickPath}
       onPublish={() => { setPollReload(value => value + 1); setNotice("Đã phát câu hỏi nhanh."); }} />
+    <PresentFilesDialog dialog={presentDialog} open={presentOpen} onClosed={() => setPresentOpen(false)} sessionId={sid}
+      onPresented={onPresented} canShareScreen={isOnline && media.ready && !hasActiveShare} onShareScreen={() => void media.start("screen")} />
     <ParticipantsDialog dialog={participants} open={participantsOpen} onClosed={() => setParticipantsOpen(false)}
       sessionId={sid} live={session.status === "live"}
       summary={isOnline
