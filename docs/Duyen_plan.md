@@ -35,6 +35,16 @@ Ngôn ngữ lấy theo nút VI/EN ở thanh trên (như phòng sinh viên)? Có 
 Mặc định nếu để trống: theo nút VI/EN; mình tự dịch, bạn xem lại sau.
 - **Trả lời / ghi chú:**
 Nên lấy theo thanh như sinh viên 
+### Q6 · Mục 4 — Ghi nhớ file đang trình chiếu (câu hỏi mới 2026-12-02)
+Để tải lại trang hoặc khởi động lại ai-service vẫn phát lại đúng file đang chiếu, cần lưu "file đang chiếu" của mỗi buổi. Chọn: **A** thêm một cột vào DB (migration mới, cột `presenting_file_id` ở bảng `sessions`; mình sẽ hỏi trước khi áp lên Neon) · **B** không đổi DB: nhớ trong ai-service, khởi động lại ai-service thì giảng viên phải chọn lại file.
+Mặc định nếu để trống: **A**.
+- **Trả lời / ghi chú:**
+
+### Q7 · Mục 4 — Word/PPT trong danh sách học liệu
+Word/PPT vẫn được **tải lên làm học liệu** (sinh viên xem/tải ở trang tài liệu) nhưng **không trình chiếu** được, đúng không? Hay chặn hẳn không cho tải Word/PPT trong phòng học?
+Mặc định nếu để trống: vẫn cho tải làm học liệu, chỉ không trình chiếu.
+- **Trả lời / ghi chú:**
+
 ### Khác (bạn muốn thêm điều gì cho các mục dưới)
 - **Ghi chú:**
 
@@ -59,11 +69,21 @@ Nên lấy theo thanh như sinh viên
 - [ ] Dùng chung một thành phần cho phòng giảng viên và sinh viên; trạng thái phóng to chỉ ở trình duyệt của từng người (không gửi qua WebSocket, không lưu máy chủ)
 - [ ] Kiểm chứng: 1920×1080 và 1366×768, không cuộn ngang; `npm run audit:responsive`
 
-**Mục 4 · Chia sẻ PPT không hiện** · cỡ S · Q2: chọn **B** (tạm chặn PPT, hướng dẫn xuất PDF)
-- Hiện trạng: ô chọn file và backend đã nhận `.ppt/.pptx` (`routes/giangvien/classroom/chitiet.py`), nhưng ghi chú của Duyên nói hiện chỉ hiển thị Word và PDF (**cần xác minh** phần hiển thị).
-- ~~Phương án A (đổi PPT sang PDF bằng LibreOffice)~~ — không làm đợt này (máy chủ chưa cài LibreOffice)
-- [ ] Phương án B: bỏ `.ppt/.pptx` khỏi ô chọn file chia sẻ trong room; nếu vẫn chọn hoặc kéo thả PPT thì báo "Hãy xuất PowerPoint sang PDF (File → Save As → PDF) rồi chia sẻ lại"; backend từ chối PPT ở đường chia sẻ lên màn hình với cùng thông báo
-- [ ] Kiểm chứng: chọn PPTX → thấy hướng dẫn; PDF và Word vẫn chia sẻ bình thường; test backend từ chối PPT
+**Mục 4 · Chia sẻ file và đổi file trình chiếu** · cỡ M · Q2: **B** (không trình chiếu PPT) · **mở rộng 2026-12-02 theo yêu cầu người dùng**
+- Lỗi người dùng báo: đang trình chiếu một PDF, bấm "Chia sẻ file" chọn file **Word** thì file được tải lên nhưng **slide không đổi**; chọn **PDF** thì slide đổi.
+- Nguyên nhân (đã đọc code):
+  - `LecturerClassroomView.tsx` → `shareFile()`: mọi file đều được lưu vào học liệu của buổi (`POST …/materials`), nhưng **chỉ PDF** được gửi tiếp sang ai-service (`POST /api/v1/slides/file`) để cả phòng trình chiếu. Word/PPT chỉ được lưu, thông báo "Đã lưu file vào học liệu của buổi học" dễ bị hiểu nhầm là đã chia sẻ.
+  - Khung trình chiếu ưu tiên slide của ai-service; ảnh xem trước học liệu chỉ hiện khi chưa có slide nào, nên sau khi đã chiếu PDF thì file Word mới tải không hiện.
+  - Trình duyệt chỉ hiển thị được PDF thành từng trang slide; Word/PPT phải đổi sang PDF trên máy chủ (cần LibreOffice, chưa cài) nên đợt này không trình chiếu được.
+  - Backend chỉ trả **một** học liệu (file tải lên mới nhất, `_get_lecture_material` … `LIMIT 1`), và khi tải lại trang, phòng tự phát lại file mới nhất **nếu là PDF**. Tải một file Word sau cùng thì lần tải lại trang không phát lại PDF đang chiếu.
+- Cách làm: **tách hai việc "Lưu học liệu" và "Trình chiếu"**
+  - [ ] Nút **"Tải học liệu"**: nhận PDF, Word, PPT, ODT, ODP (≤ 20 MB) như hiện tại, chỉ lưu vào học liệu của buổi, thông báo rõ "Đã lưu vào học liệu (không thay đổi slide đang chiếu)"
+  - [ ] Nút **"Đổi file trình chiếu"**: mở danh sách các file của buổi (tên, loại, giờ tải, nhãn "Đang chiếu"); chọn một **PDF** để chiếu cho cả phòng mà không phải tải lại; có ô "Tải PDF mới và chiếu ngay"
+  - [ ] Chọn Word/PPT trong danh sách: nút chiếu bị khóa, kèm hướng dẫn "Chỉ trình chiếu được PDF. Hãy xuất file sang PDF (File → Save As → PDF) rồi tải lên" (đúng lựa chọn B ở Q2)
+  - [ ] Khi đổi file: về trang 1, xóa nét bút của file cũ (mục 6), sinh viên tự chuyển theo qua kênh slide có sẵn; thông báo "Đang chiếu: <tên file>"
+  - [ ] Backend: `GET …/sessions/<sid>/materials?all=1` trả **danh sách** file của buổi (chỉ giảng viên của buổi); API "chiếu file đã có" lấy file PDF đã lưu rồi gửi sang ai-service, không bắt tải lại từ máy giảng viên
+  - [ ] Ghi nhớ **file đang chiếu** để tải lại trang hoặc khởi động lại ai-service vẫn phát lại đúng file (xem Q6)
+  - [ ] Kiểm chứng: đang chiếu PDF A → tải Word: slide vẫn là A và thông báo rõ; chọn PDF B trong danh sách → cả phòng (2 trình duyệt) chuyển sang B, về trang 1; tải lại trang giảng viên → vẫn là B; test backend cho danh sách và quyền; audit hộp thoại danh sách ở 11 cỡ màn hình
 
 **Mục 6 · Bút không hiện bên sinh viên** · cỡ M–L
 - Hiện trạng: phòng sinh viên có lớp vẽ riêng (`SlideAnnotation`) cho chính sinh viên; chưa thấy nét vẽ của giảng viên được gửi đi (**cần xác minh**).
@@ -99,7 +119,7 @@ Nên lấy theo thanh như sinh viên
 
 ## 3. Thứ tự làm đề xuất
 1. Mục 5 (phóng to, chế độ trình chiếu) — riêng từng người
-2. Mục 4 phương án B (chặn PPT) và mục 3 (thông báo rõ khi buổi là trực tiếp) — hai việc nhỏ
+2. Mục 4 (tách "Tải học liệu" và "Đổi file trình chiếu", chờ Q6, Q7) và mục 3 (thông báo rõ khi buổi là trực tiếp)
 3. (bỏ — đã gộp vào bước 2)
 4. Mục 6 (bút) — sau mục 5 vì dùng chung khung slide
 5. Mục 7 rồi mục 8
