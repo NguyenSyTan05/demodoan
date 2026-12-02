@@ -26,6 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import service_required
 from extensions import db
+from session_kick import kicked_by_student
 
 
 internal_sync_bp = Blueprint("internal_sync", __name__, url_prefix="/internal")
@@ -163,6 +164,9 @@ def _student_session_id(session_id, email):
         {"sid": session_id, "email": email},
     ).mappings().first()
     if not student:
+        return None
+    kicked, _ = kicked_by_student(session_id, student["student_id"])
+    if kicked:  # bị giảng viên mời ra khỏi buổi: không ghi thêm câu hỏi của người này
         return None
     db.session.execute(
         text(

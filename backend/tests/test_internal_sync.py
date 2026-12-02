@@ -354,3 +354,16 @@ def test_question_authors_email_only_when_requested(client, svc, seeded):
     with_email = client.get(f"/internal/sessions/{SID}/question-authors?include=email", headers=svc).get_json()["authors"]
     assert plain == {"q-1": {"name": "SV Test"}}
     assert with_email == {"q-1": {"name": "SV Test", "email": "sv@example.com"}}
+
+
+def test_kicked_student_question_is_not_saved(app, client, seeded):
+    """Sinh viên bị giảng viên mời ra khỏi buổi (migration 010): câu hỏi gửi trễ không được lưu vào DB."""
+    svc = {"Authorization": "Bearer " + service_token()}
+    with app.app_context():
+        db.session.execute(text(
+            f"INSERT INTO student_sessions (student_id, session_id, is_active, kicked_at, kick_reason) "
+            f"VALUES (1, '{SID}', 0, CURRENT_TIMESTAMP, 'Làm ồn')"))
+        db.session.commit()
+    r = q(client, svc)
+    assert r.status_code == 200 and r.get_json() == {"persisted": False, "reason": "author_not_member"}
+    assert count(app, "questions") == 0

@@ -9,6 +9,7 @@ from extensions import db
 from lesson_notes import transcript_definitions
 from routes.lesson_materials import materials_bp, accessible_sessions, session_or_404, VISIBLE_FILE
 from user_lookup import current_student_id
+from session_kick import kicked_by_student, kicked_response
 
 
 @materials_bp.get("/keywords")
@@ -102,6 +103,9 @@ def vote(sid,qid):
     except (TypeError,KeyError,ValueError):
         return jsonify(message="Vui lòng chọn một đáp án."),400
     params=dict(sid=str(sid),qid=str(qid),oid=oid,uid=current_student_id())
+    kicked,reason=kicked_by_student(str(sid),params["uid"])
+    if kicked:
+        return kicked_response(reason)
     valid=db.session.execute(text("""SELECT o.option_id FROM quick_questions q JOIN sessions s USING(session_id)
         JOIN quick_question_options o USING(quick_question_id) WHERE q.session_id=:sid AND q.quick_question_id=:qid
         AND o.option_id=:oid AND q.is_published AND s.status='LIVE' AND q.question_type IN ('MULTIPLE_CHOICE','TRUE_FALSE','POLL')
