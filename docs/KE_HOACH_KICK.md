@@ -2,7 +2,7 @@
 
 Thuộc `docs/KE_HOACH.md` (Giai đoạn 2 — tính năng phòng học). Cùng quy ước tích: xong việc (code + test pass) thì đổi `- [ ]` thành `- [x]` kèm ngày và mã commit. Chưa thử tay trên phòng học thật thì không tích mục "Kiểm chứng".
 
-Cập nhật lần cuối: 2026-12-01 · Trạng thái: **Bước 1–4 đã code và commit (a78834d, 2fd7ad0, 4411b16, 6e3e46a); còn: chạy xong test ai-service, áp migration 010 lên Neon (người dùng tự chạy), thử tay (Bước 5)**
+Cập nhật lần cuối: 2026-12-01 · Trạng thái: **Đã xong và thử tay OK (2026-12-02); còn: chạy test ai-service đầy đủ khi người dùng cho phép, agent review đọc-only (Bước 5)**
 
 ## Hiện trạng (đã đọc code)
 - Phòng giảng viên (`frontend/src/app/room/LecturerClassroomView.tsx`) có nút "Tham gia (n)" mở hộp thoại **chỉ hiện số người**, không có danh sách tên → chưa có chỗ để chọn ai mà mời ra. Việc "danh sách người tham gia: tên + avatar" của Giai đoạn 2 vì vậy là điều kiện trước.
@@ -47,7 +47,7 @@ Cập nhật lần cuối: 2026-12-01 · Trạng thái: **Bước 1–4 đã cod
 - [x] (2026-12-01, 2fd7ad0: tsc/lint/build sạch; audit 11/11) Kiểm chứng: `tsc`, lint, build; `npm run audit:responsive` cho hộp thoại danh sách ở điện thoại
 
 ## Bước 5 — Thử tay và review
-- [ ] Hai trình duyệt: giảng viên mời một sinh viên ra → trong vài giây màn hình sinh viên đó báo và thoát; sinh viên khác vẫn có phụ đề; sinh viên bị mời ra mở lại link → bị chặn; giảng viên "Cho vào lại" → vào được
+- [x] (2026-12-02, người dùng tự thử tay: OK) Hai trình duyệt: giảng viên mời một sinh viên ra → trong vài giây màn hình sinh viên đó báo và thoát; sinh viên khác vẫn có phụ đề; sinh viên bị mời ra mở lại link → bị chặn; giảng viên "Cho vào lại" → vào được
 - [ ] Agent review (đọc-only) phần phân quyền và đóng kết nối
 
 ## Ngoài phạm vi (ghi lại để làm sau)

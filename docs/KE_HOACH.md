@@ -12,7 +12,7 @@ Cập nhật lần cuối: 2026-12-01
 ## ƯU TIÊN HIỆN TẠI (2026-12-01)
 Chỉ làm hai việc dưới đây, theo thứ tự; **mọi giai đoạn và việc khác tạm hoãn** cho đến khi hai việc này xong:
 1. **Số xác minh đăng ký là số nguyên 0 < n < 100** — kế hoạch ở mục "Phát sinh" bên dưới (việc nhỏ, làm trước).
-2. **Giảng viên mời sinh viên ra khỏi buổi học (kick)** — kế hoạch ở `docs/KE_HOACH_KICK.md` (gồm cả danh sách người tham gia là điều kiện trước).
+2. ~~Giảng viên mời sinh viên ra khỏi buổi học (kick)~~ — **xong 2026-12-02** (`docs/KE_HOACH_KICK.md`).
 
 3. **Giao diện danh sách người tham gia trong lớp (tên + avatar, khung và ảnh profile mặc định)** — kế hoạch ở `docs/KE_HOACH_THAM_GIA.md` (2026-12-01, mới có kế hoạch; 3 quyết định đã chốt: chỉ giảng viên thấy tên+avatar, ảnh mặc định đồng nhất trong khung tròn, chưa làm chỉnh sửa hồ sơ).
 
@@ -71,7 +71,7 @@ Hiện `/api/v1/ws/live-translate` tin tham số `?role=lecturer`. Sinh viên bi
 - [ ] End call: kết thúc phiên, sinh viên thấy "Buổi học đã kết thúc"
 - [ ] Invite: mã lớp, link, QR
 - [ ] Xử lý các nút không còn tác dụng: Cam, Stop All Cameras, Mute All, menu từng người
-- [ ] Giảng viên mời sinh viên ra khỏi buổi học (kick) — kế hoạch chi tiết: `docs/KE_HOACH_KICK.md` (2026-12-01, mới có kế hoạch)
+- [x] Giảng viên mời sinh viên ra khỏi buổi học (kick) — `docs/KE_HOACH_KICK.md` (2026-12-02: xong, migration 010 đã áp, người dùng thử tay OK; commit a78834d, 2fd7ad0, 4411b16, 6e3e46a)
 - [ ] Kiểm chứng: test backend cho endpoint mới (đúng giảng viên của lớp, sai vai trò bị từ chối); `npm run build` pass
 
 ---
@@ -126,7 +126,7 @@ Kế hoạch chi tiết và các ô tích ở `docs/KE_HOACH_ADMIN.md`. Tích m�
 
 - [ ] Giao diện co giãn theo từng màn hình và thiết bị (flex/responsive): xem `docs/KE_HOACH_GIAO_DIEN.md` (2026-11-30, mới có kế hoạch, chưa sửa CSS)
 
-- [ ] Giảng viên mời sinh viên ra khỏi buổi học (kick): xem `docs/KE_HOACH_KICK.md` (2026-12-01: đã xác nhận 4 quyết định mặc định; chưa code, chờ người dùng cho bắt đầu)
+- [x] Giảng viên mời sinh viên ra khỏi buổi học (kick): xem `docs/KE_HOACH_KICK.md` (2026-12-02: xong và thử tay OK)
 
 ### Số xác minh đăng ký là số nguyên 0 < n < 100 (yêu cầu 2026-12-01)
 Hiện trạng: số đúng và 3 số nhiễu lấy trong khoảng **-100..100** (có số âm và 0); đoạn tạo số lặp lại ở `backend/routes/send_verification.py` (gửi mã) và `backend/routes/verify_verification.py` (chọn sai thì tạo mã mới).
@@ -164,5 +164,7 @@ Hiện trạng: số đúng và 3 số nhiễu lấy trong khoảng **-100..100*
 - [ ] `backend/routes/student_learning.py` và `lesson_materials.py` cùng đăng ký `GET /learning/keywords` (bản trong `student_learning.py` không bao giờ chạy)
 - [ ] Đọc PDF/DOCX/PPTX ngay trong yêu cầu chat của sinh viên (rủi ro file nén độc làm treo máy chủ): chuyển sang lúc tải lên hoặc chạy nền
 - [ ] OTP đăng ký vẫn dùng cơ chế "chọn 1 trong 4 số" (xem mục số xác minh ở trên)
+
+- [ ] Xử lý 7 mục tô đỏ trong góp ý của Duyên (room không vào được, PPT, phóng to, bút, tiếng Anh trong room, kéo khung câu hỏi nhanh, thu nhỏ room): `docs/Duyen_plan.md` (bản chỉnh sửa được; có bản `docs/Duyen_plan.docx`) — 2026-12-02, chờ người dùng điền mục "Ghi chú của bạn"
 
 _(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_
