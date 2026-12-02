@@ -228,12 +228,14 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
         const { data } = await api.get<{ questions: LecturerPoll[] }>(quickPath, { signal: request.signal });
         if (!request.signal.aborted) setPoll(data.questions.find(item => item.isOpen && ["POLL", "MULTIPLE_CHOICE", "TRUE_FALSE"].includes(item.questionType)));
       } catch {
-        if (!request.signal.aborted) setNotice("Không tải được câu hỏi nhanh. Hệ thống sẽ thử lại.");
+        if (!request.signal.aborted) setNotice(t("Không tải được câu hỏi nhanh. Hệ thống sẽ thử lại.", "Could not load quick questions. Retrying shortly."));
       } finally { loading = false; }
     }
     void load();
     const timer = window.setInterval(load, 4000);
     return () => { request.abort(); window.clearInterval(timer); };
+    // `t` chỉ dùng cho thông báo lỗi; đổi ngôn ngữ không cần tải lại câu hỏi nhanh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quickPath, pollReload]);
 
   useEffect(() => {
@@ -309,7 +311,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     setPenPages({});
     setSlides(previous => ({ ...previous, page: 1 }));
     setMaterialReload(value => value + 1);
-    setNotice((language === "vi" ? "Đang chiếu: " : "Now presenting: ") + fileName);
+    setNotice((language === "vi" ? "Đang chiếu: " : "Now presenting: ") + fileName); // i18n-ignore: đã chọn theo ngôn ngữ
   }, [language]);
 
   function flushPen() {
@@ -350,7 +352,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
         body: JSON.stringify({ slide_number: page }) }, sid);
       if (!response.ok) throw new Error();
       setSlides(previous => ({ ...previous, page }));
-    } catch { setNotice("Không chuyển được trang slide."); }
+    } catch { setNotice(t("Không chuyển được trang slide.", "Could not change the slide.")); }
   }
 
   async function reply(event: FormEvent, group: Cluster) {
@@ -366,8 +368,8 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
       if (!response.ok) throw new Error();
       setDrafts(previous => ({ ...previous, [id]: "" }));
       setAnswers(previous => [...previous.filter(item => item.representative_id !== id), { representative_id: id, answer_text: text }]);
-      setNotice("Đã gửi trả lời cho nhóm.");
-    } catch { setNotice("Không gửi được trả lời. Nội dung nháp vẫn được giữ."); }
+      setNotice(t("Đã gửi trả lời cho nhóm.", "Reply sent to the group."));
+    } catch { setNotice(t("Không gửi được trả lời. Nội dung nháp vẫn được giữ.", "Could not send the reply. Your draft is kept.")); }
     finally { setReplying(""); }
   }
 
@@ -378,7 +380,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
       await api.patch(quickPath + "/" + poll.id + "/close");
       setPoll(undefined);
       setPollReload(value => value + 1);
-    } catch { setNotice("Không kết thúc được câu hỏi nhanh."); }
+    } catch { setNotice(t("Không kết thúc được câu hỏi nhanh.", "Could not close the quick question.")); }
     finally { setClosing(false); }
   }
 
@@ -396,8 +398,8 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   const participantCount = isOnline && media.ready ? media.studentCount : session.studentCount;
   const showEn = captionMode !== "VI";
   const showVi = captionMode !== "EN";
-  const englishCaptionStatus = lastEn ? "Đã nhận" : "Đang chờ";
-  const vietnameseCaptionStatus = lastVi ? "Đã dịch" : "Đang chờ";
+  const englishCaptionStatus = lastEn ? t("Đã nhận", "Received") : t("Đang chờ", "Waiting");
+  const vietnameseCaptionStatus = lastVi ? t("Đã dịch", "Translated") : t("Đang chờ", "Waiting");
   const showingImportedMaterial = !media.stream && slides.total === 0 && !!material;
   const previewSrc = material?.previewUrl?.startsWith("/")
     ? (preview.fileId === material.fileId ? preview.src : "")
@@ -406,23 +408,22 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   return <div data-testid="lecturer-online-classroom" className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0b132b] text-white">
     <div className={"flex min-h-0 flex-1 flex-col lg:grid " + (chat ? "lg:grid-cols-[minmax(0,7fr)_minmax(285px,3fr)] xl:grid-cols-[minmax(0,3fr)_minmax(310px,1fr)]" : "lg:grid-cols-1")}>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden p-3 max-lg:overflow-y-auto max-lg:landscape:flex-row max-lg:landscape:overflow-hidden">
-        <div className={"grid flex-1 items-center gap-4 rounded-[20px] bg-white p-4 shadow-xl lg:min-h-0 " +
-          (poll ? "lg:grid-cols-[minmax(0,3fr)_minmax(215px,2fr)]" : "")}>
+        <div className="relative grid flex-1 items-center gap-4 rounded-[20px] bg-white p-4 shadow-xl lg:min-h-0">
           <div ref={attachStage} className={"relative h-full min-h-[200px] min-w-0 overflow-hidden rounded-xl max-lg:h-[34dvh] max-lg:max-h-[420px] max-lg:landscape:h-full max-lg:landscape:max-h-none lg:min-h-0 " + stageView.frameClass}>
             <SlideFollower onPageChange={onPageChange}
-              emptyTitle={isOnline ? "Giảng viên chưa chia sẻ slide" : "Buổi học trực tiếp chưa có slide"}
-              emptyDescription="Slide sẽ tự hiện và chuyển trang theo giảng viên."
+              emptyTitle={isOnline ? t("Giảng viên chưa chia sẻ slide", "No slides shared yet") : t("Buổi học trực tiếp chưa có slide", "This in-person session has no slides yet")}
+              emptyDescription={t("Slide sẽ tự hiện và chuyển trang theo giảng viên.", "Slides will appear and follow the lecturer automatically.")}
               zoom={stageView.zoom} onPen={onPen}
               overlay={pen && !media.stream
                 ? <PenDrawLayer strokes={penPages[slides.page] ?? []} onStrokes={updatePen} color={penColor} label={t("Lớp vẽ trên slide", "Slide drawing layer")} />
                 : <PenDisplay strokes={penPages[slides.page] ?? []} label={t("Nét bút trên slide", "Pen marks on the slide")} />} />
             {showingImportedMaterial && <div className="absolute inset-0 z-10 grid place-items-center overflow-hidden bg-white p-4 text-center text-slate-800">
-              {material.firstSlide?.imageUrl ? <div role="img" aria-label={material.firstSlide.title || "Slide bài giảng"}
+              {material.firstSlide?.imageUrl ? <div role="img" aria-label={material.firstSlide.title || t("Slide bài giảng", "Lecture slide")}
                 className="h-full w-full bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${material.firstSlide.imageUrl})` }} />
                 : previewSrc ? <iframe className="h-full w-full border-0" src={`${previewSrc}#page=1&toolbar=0&navpanes=0`}
-                  title={`Slide bài giảng: ${material.fileName}`} />
-                  : material.firstSlide?.text ? <div className="max-w-2xl"><h2 className="text-xl font-bold">{material.firstSlide.title || "Bài giảng"}</h2><p className="mt-3 whitespace-pre-line text-sm text-slate-600">{material.firstSlide.text}</p></div>
-                    : <p className="text-sm text-slate-500">Đang tải bài giảng đã import…</p>}
+                  title={t("Slide bài giảng: ", "Lecture slide: ") + material.fileName} />
+                  : material.firstSlide?.text ? <div className="max-w-2xl"><h2 className="text-xl font-bold">{material.firstSlide.title || t("Bài giảng", "Lecture")}</h2><p className="mt-3 whitespace-pre-line text-sm text-slate-600">{material.firstSlide.text}</p></div>
+                    : <p className="text-sm text-slate-500">{t("Đang tải bài giảng đã import…", "Loading the imported lecture…")}</p>}
               <span className="absolute bottom-3 left-3 rounded-lg bg-slate-950/75 px-2.5 py-1 text-xs text-white">{material.fileName}</span>
             </div>}
             {isOnline && media.stream && <div className="absolute inset-0"><StageVideo stream={media.stream} /></div>}
@@ -433,8 +434,8 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
         </div>
         <section className="shrink-0 rounded-[20px] border border-slate-700/70 bg-[#121c35] px-3.5 py-3 max-lg:landscape:w-[46%] max-lg:landscape:self-stretch max-lg:landscape:overflow-y-auto">
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold text-blue-200/80">DỊCH THUẬT TRỰC TIẾP (LIVE CAPTIONS)</h2>
-            <div className="inline-flex overflow-hidden rounded-xl border border-slate-700 text-xs font-bold" aria-label="Ngôn ngữ phụ đề">
+            <h2 className="text-sm font-semibold text-blue-200/80">{t("DỊCH THUẬT TRỰC TIẾP (LIVE CAPTIONS)", "LIVE CAPTIONS")}</h2>
+            <div className="inline-flex overflow-hidden rounded-xl border border-slate-700 text-xs font-bold" aria-label={t("Ngôn ngữ phụ đề", "Caption language")}>
               {captionModes.map(mode => <button key={mode} type="button" aria-pressed={captionMode === mode} onClick={() => setCaptionMode(mode)}
                 className="min-h-9 min-w-10 cursor-pointer px-2.5 py-1.5 aria-pressed:bg-[#1d63ed]">{mode}</button>)}
             </div>
@@ -445,32 +446,32 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
               <strong>VI</strong> {vietnameseCaptionStatus}
             </span>
             {!!(lastEn || lastVi) && <span className="rounded-full border border-emerald-800 px-2 py-0.5 text-xs text-emerald-300">
-              Phụ đề trong phiên ({Math.max(enTrans.length, vnTrans.length)})
+              {t("Phụ đề trong phiên", "Session captions")} ({Math.max(enTrans.length, vnTrans.length)})
             </span>}
-            <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " sm:ml-auto"}><Sparkles size={15} /> Tóm tắt AI Scription</Link>
+            <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " sm:ml-auto"}><Sparkles size={15} /> {t("Tóm tắt AI Scription", "AI summary")}</Link>
           </div>
           {showEn && showVi ? <div className="text-sm">
-            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel="Giảng viên (EN)" viLabel="Phụ đề (VI)"
-              enBadge={englishCaptionStatus} viBadge={vietnameseCaptionStatus} empty="Chưa có phụ đề. Bật mic và bắt đầu nói." />
+            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={t("Giảng viên (EN)", "Lecturer (EN)")} viLabel={t("Phụ đề (VI)", "Captions (VI)")}
+              enBadge={englishCaptionStatus} viBadge={vietnameseCaptionStatus} empty={t("Chưa có phụ đề. Bật mic và bắt đầu nói.", "No captions yet. Turn on the mic and start speaking.")} />
           </div> : <div className="grid grid-cols-1 gap-2 text-sm" aria-live="polite">
             {showEn && <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2">
-              <div className="flex items-center justify-between gap-2"><strong className="text-blue-300">Giảng viên (EN)</strong><span className="shrink-0 text-xs text-blue-200">{englishCaptionStatus}</span></div>
-              <CaptionScroll items={enTrans} empty="Chưa có nội dung tiếng Anh." className="mt-1 text-slate-100" />
+              <div className="flex items-center justify-between gap-2"><strong className="text-blue-300">{t("Giảng viên (EN)", "Lecturer (EN)")}</strong><span className="shrink-0 text-xs text-blue-200">{englishCaptionStatus}</span></div>
+              <CaptionScroll items={enTrans} empty={t("Chưa có nội dung tiếng Anh.", "No English content yet.")} className="mt-1 text-slate-100" />
             </article>}
             {showVi && <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2">
-              <div className="flex items-center justify-between gap-2"><strong className="text-emerald-300">Phụ đề (VI)</strong><span className="shrink-0 text-xs text-emerald-300">{vietnameseCaptionStatus}</span></div>
-              <CaptionScroll items={vnTrans} empty="Chưa có bản dịch tiếng Việt." className="mt-1 text-slate-100" />
+              <div className="flex items-center justify-between gap-2"><strong className="text-emerald-300">{t("Phụ đề (VI)", "Captions (VI)")}</strong><span className="shrink-0 text-xs text-emerald-300">{vietnameseCaptionStatus}</span></div>
+              <CaptionScroll items={vnTrans} empty={t("Chưa có bản dịch tiếng Việt.", "No Vietnamese translation yet.")} className="mt-1 text-slate-100" />
             </article>}
           </div>}
         </section>
       </main>
       {chat && <aside className="fixed inset-x-3 top-[68px] bottom-[76px] z-30 flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-[#081a3c] shadow-2xl lg:static lg:z-auto lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:shadow-none">
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div><h2 className="font-bold">Hỏi đáp sinh viên</h2><p className="text-sm text-slate-500">{session.title}</p></div>
+          <div><h2 className="font-bold">{t("Hỏi đáp sinh viên", "Student Q&A")}</h2><p className="text-sm text-slate-500">{session.title}</p></div>
           <button type="button" aria-label="Thu Chat" onClick={() => setChat(false)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500"><ChevronRight size={17} /></button>
         </div>
-        {qaError && <p className="text-sm text-red-700" role="alert">Không tải được nhóm câu hỏi. <button type="button" className="underline" onClick={() => setQaReload(value => value + 1)}>Thử lại</button></p>}
-        {!qaError && !groups.length && <p className="text-sm text-slate-500">Chưa có câu hỏi trong buổi này.</p>}
+        {qaError && <p className="text-sm text-red-700" role="alert">{t("Không tải được nhóm câu hỏi.", "Could not load the question groups.")} <button type="button" className="underline" onClick={() => setQaReload(value => value + 1)}>{t("Thử lại", "Retry")}</button></p>}
+        {!qaError && !groups.length && <p className="text-sm text-slate-500">{t("Chưa có câu hỏi trong buổi này.", "No questions in this session yet.")}</p>}
         {groups.slice(0, 1).map((group, index) => {
           const id = group.representative_id;
           const answer = answers.find(item => item.representative_id === id);
@@ -478,65 +479,65 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
           const people = [...new Map(authors.filter(item => item.studentName && members.has(item.clientId))
             .map(item => [item.studentEmail || item.studentName, item])).values()];
           return <article key={id} className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm">
-            <h3 className="font-bold">Nhóm #{index + 1} · {group.total_count} câu hỏi</h3>
+            <h3 className="font-bold">{t("Nhóm", "Group")} #{index + 1} · {group.total_count} {t("câu hỏi", "questions")}</h3>
             <p className="break-words">{group.representative_text}</p>
             {people.length > 0 && <ul className="text-xs text-slate-600">{people.map(person => <li key={person.studentEmail || person.studentName}>
               {person.studentName}{person.studentEmail && <span> ({person.studentEmail})</span>}
             </li>)}</ul>}
             {answer && <p className="rounded-lg bg-blue-50 p-2 text-blue-950">{answer.answer_text}</p>}
             <form onSubmit={event => void reply(event, group)} className="space-y-2">
-              <textarea aria-label={"Trả lời nhóm " + (index + 1)} className={input + " bg-white"} rows={2} maxLength={10000}
-                placeholder="Nhập câu trả lời 1–nhiều…" value={drafts[id] || ""} onChange={event => setDrafts(previous => ({ ...previous, [id]: event.target.value }))} />
+              <textarea aria-label={t("Trả lời nhóm ", "Reply to group ") + (index + 1)} className={input + " bg-white"} rows={2} maxLength={10000}
+                placeholder={t("Nhập câu trả lời 1–nhiều…", "Write one reply for the whole group…")} value={drafts[id] || ""} onChange={event => setDrafts(previous => ({ ...previous, [id]: event.target.value }))} />
               <button type="submit" className={primary + " w-full"} disabled={!!replying || !drafts[id]?.trim()}>
-                {replying === id ? "Đang gửi…" : "Gửi câu trả lời 1–nhiều"}
+                {replying === id ? t("Đang gửi…", "Sending…") : t("Gửi câu trả lời 1–nhiều", "Send reply to the group")}
               </button>
             </form>
           </article>;
         })}
-        {groups.length > 1 && <p className="text-xs text-slate-500">Còn {groups.length - 1} nhóm câu hỏi trong Dashboard giảng viên.</p>}
-        <Link href={"/dashboard/teacher?session=" + encodeURIComponent(sid)} className="mt-auto text-sm text-blue-700 hover:underline">Mở Dashboard Giảng Viên ↗</Link>
+        {groups.length > 1 && <p className="text-xs text-slate-500">{t("Còn " + (groups.length - 1) + " nhóm câu hỏi trong Dashboard giảng viên.", (groups.length - 1) + " more question groups in the lecturer dashboard.")}</p>}
+        <Link href={"/dashboard/teacher?session=" + encodeURIComponent(sid)} className="mt-auto text-sm text-blue-700 hover:underline">{t("Mở Dashboard Giảng Viên ↗", "Open lecturer dashboard ↗")}</Link>
       </aside>}
     </div>
     {(notice || media.problem) && <div role="status" className="flex items-center justify-between gap-2 bg-slate-800 px-4 py-1 text-sm text-amber-100">
-      <span>{notice || "Không thể mở hoặc nhận chia sẻ. Kiểm tra quyền trình duyệt và kết nối phòng."}</span>
-      {notice && <button type="button" aria-label="Đóng thông báo" className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-slate-700" onClick={() => setNotice("")}><X size={16} /></button>}
+      <span>{notice || t("Không thể mở hoặc nhận chia sẻ. Kiểm tra quyền trình duyệt và kết nối phòng.", "Could not open or receive the share. Check browser permissions and the room connection.")}</span>
+      {notice && <button type="button" aria-label={t("Đóng thông báo", "Dismiss notice")} className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-slate-700" onClick={() => setNotice("")}><X size={16} /></button>}
     </div>}
     <footer className="relative flex min-h-16 shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain border-t border-slate-800 bg-[#101b39] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] [scrollbar-width:thin]">
       <div className="flex shrink-0 gap-1.5">
-        <button type="button" className={control + " px-2"} aria-label="Slide trước" disabled={slides.page <= 1} onClick={() => void changeSlide(slides.page - 1)}><ChevronLeft size={15} /></button>
+        <button type="button" className={control + " px-2"} aria-label={t("Slide trước", "Previous slide")} disabled={slides.page <= 1} onClick={() => void changeSlide(slides.page - 1)}><ChevronLeft size={15} /></button>
         <span className="my-auto text-sm"><span className={compactLabel}>Slide </span>{slides.total ? slides.page + "/" + slides.total : "—"}</span>
-        <button type="button" className={control + " px-2"} aria-label="Slide tiếp theo" disabled={slides.page >= slides.total} onClick={() => void changeSlide(slides.page + 1)}><ChevronRight size={15} /></button>
+        <button type="button" className={control + " px-2"} aria-label={t("Slide tiếp theo", "Next slide")} disabled={slides.page >= slides.total} onClick={() => void changeSlide(slides.page + 1)}><ChevronRight size={15} /></button>
       </div>
       <div className="flex min-w-max flex-1 items-center justify-end gap-1.5">
-        <button type="button" title="Mic STT" className={control + " " + compactControl + " aria-pressed:bg-emerald-700"} aria-pressed={mic} disabled={micBusy} onClick={() => void toggleMic()}><Mic size={15} /><span className={compactLabel}>Mic STT {mic ? "Bật" : "Tắt"}</span></button>
-        <button type="button" title="Sinh viên tham gia" className={control + " " + compactControl} onClick={() => { setParticipantsOpen(true); participants.current?.showModal(); }}><Users size={16} /><span className={compactLabel}>Tham gia ({participantCount})</span></button>
+        <button type="button" title="Mic STT" className={control + " " + compactControl + " aria-pressed:bg-emerald-700"} aria-pressed={mic} disabled={micBusy} onClick={() => void toggleMic()}><Mic size={15} /><span className={compactLabel}>Mic STT {mic ? t("Bật", "On") : t("Tắt", "Off")}</span></button>
+        <button type="button" title={t("Sinh viên tham gia", "Students in the room")} className={control + " " + compactControl} onClick={() => { setParticipantsOpen(true); participants.current?.showModal(); }}><Users size={16} /><span className={compactLabel}>{t("Tham gia", "Participants")} ({participantCount})</span></button>
         {isOnline && <>
           <button type="button" title="Camera" className={primary + " " + compactControl} aria-pressed={cameraOn} disabled={!media.ready || (hasActiveShare && !cameraOn)} onClick={() => cameraOn ? media.stop() : void media.start("camera")}><Camera size={16} /><span className={compactLabel}>Camera</span></button>
-          <button type="button" title={media.allowStudents ? "Tắt quyền sinh viên chia sẻ" : "Cho phép sinh viên chia sẻ"} className={control + " " + compactControl + " bg-orange-600! hover:bg-orange-700!"} disabled={!media.ready}
-            aria-pressed={media.allowStudents} onClick={() => media.grant(!media.allowStudents)}><Lock size={15} /><span className={compactLabel}>{media.allowStudents ? "Tắt quyền SV share" : "Cho phép SV share"}</span></button>
-          <button type="button" title="Chia sẻ màn hình" className={control + " " + compactControl} disabled={!media.ready || hasActiveShare} onClick={() => void media.start("screen")}><MonitorUp size={16} /><span className={compactLabel}>Chia sẻ màn hình</span></button>
-          <button type="button" title="Tắt chia sẻ" className={control + " " + compactControl + " bg-red-600! hover:bg-red-700!"} disabled={!media.ready || !hasActiveShare} onClick={media.stop}><X size={16} /><span className={compactLabel}>Tắt share</span></button>
+          <button type="button" title={media.allowStudents ? t("Tắt quyền sinh viên chia sẻ", "Disable student sharing") : t("Cho phép sinh viên chia sẻ", "Allow students to share")} className={control + " " + compactControl + " bg-orange-600! hover:bg-orange-700!"} disabled={!media.ready}
+            aria-pressed={media.allowStudents} onClick={() => media.grant(!media.allowStudents)}><Lock size={15} /><span className={compactLabel}>{media.allowStudents ? t("Tắt quyền SV share", "Disable student share") : t("Cho phép SV share", "Allow student share")}</span></button>
+          <button type="button" title={t("Chia sẻ màn hình", "Share screen")} className={control + " " + compactControl} disabled={!media.ready || hasActiveShare} onClick={() => void media.start("screen")}><MonitorUp size={16} /><span className={compactLabel}>{t("Chia sẻ màn hình", "Share screen")}</span></button>
+          <button type="button" title={t("Tắt chia sẻ", "Stop sharing")} className={control + " " + compactControl + " bg-red-600! hover:bg-red-700!"} disabled={!media.ready || !hasActiveShare} onClick={media.stop}><X size={16} /><span className={compactLabel}>{t("Tắt share", "Stop share")}</span></button>
         </>}
         <button type="button" title={t("Tải file làm học liệu (không đổi slide)", "Upload a file as session material (does not change the slide)")} className={control + " " + compactControl} disabled={sharingFile} onClick={() => fileInput.current?.click()}><FileUp size={16} /><span className={compactLabel}>{sharingFile ? t("Đang lưu…", "Saving…") : t("Học liệu", "Materials")}</span></button>
         <input ref={fileInput} type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.odt,.odp" hidden aria-label={t("Chọn file làm học liệu", "Choose a file as session material")} onChange={event => {
           const file = event.target.files?.[0]; event.target.value = ""; if (file) void saveMaterial(file);
         }} />
         <button type="button" title={t("Đổi file trình chiếu", "Change presented file")} className={primary + " " + compactControl} onClick={() => { setPresentOpen(true); presentDialog.current?.showModal(); }}><Presentation size={16} /><span className={compactLabel}>{t("Trình chiếu", "Present")}</span></button>
-        <button type="button" title="Tạo câu hỏi nhanh" className={primary + " " + compactControl} onClick={() => quickDialog.current?.showModal()}><ListChecks size={16} /><span className={compactLabel}>Tạo câu hỏi nhanh</span></button>
-        <button type="button" title={chat ? "Thu Q&A" : "Mở Q&A"} className={(chat ? primary : control) + " " + compactControl} aria-expanded={chat} onClick={() => setChat(value => !value)}><MessageSquare size={16} /><span className={compactLabel}>{chat ? "Thu Q&A" : "Mở Q&A"}</span></button>
-        <button type="button" title="Bút tương tác" className={control + " " + compactControl + " aria-pressed:bg-blue-700"} aria-pressed={pen} onClick={() => setPen(value => !value)}><PenTool size={16} /><span className={compactLabel}>Bút</span></button>
+        <button type="button" title={t("Tạo câu hỏi nhanh", "Create quick question")} className={primary + " " + compactControl} onClick={() => quickDialog.current?.showModal()}><ListChecks size={16} /><span className={compactLabel}>{t("Tạo câu hỏi nhanh", "Create quick question")}</span></button>
+        <button type="button" title={chat ? t("Thu Q&A", "Hide Q&A") : t("Mở Q&A", "Show Q&A")} className={(chat ? primary : control) + " " + compactControl} aria-expanded={chat} onClick={() => setChat(value => !value)}><MessageSquare size={16} /><span className={compactLabel}>{chat ? t("Thu Q&A", "Hide Q&A") : t("Mở Q&A", "Show Q&A")}</span></button>
+        <button type="button" title={t("Bút tương tác", "Annotation pen")} className={control + " " + compactControl + " aria-pressed:bg-blue-700"} aria-pressed={pen} onClick={() => setPen(value => !value)}><PenTool size={16} /><span className={compactLabel}>{t("Bút", "Pen")}</span></button>
       </div>
-      <button type="button" aria-label="Thoát phòng học" title="Thoát phòng học" className={primary + " " + compactControl + " shrink-0 bg-red-600! hover:bg-red-700!"} onClick={onExit}><X size={16} /><span className={compactLabel}>Thoát</span></button>
+      <button type="button" aria-label={t("Thoát phòng học", "Leave classroom")} title={t("Thoát phòng học", "Leave classroom")} className={primary + " " + compactControl + " shrink-0 bg-red-600! hover:bg-red-700!"} onClick={onExit}><X size={16} /><span className={compactLabel}>{t("Thoát", "Exit")}</span></button>
     </footer>
     <LecturerQuickPoll dialog={quickDialog} endpoint={quickPath}
-      onPublish={() => { setPollReload(value => value + 1); setNotice("Đã phát câu hỏi nhanh."); }} />
+      onPublish={() => { setPollReload(value => value + 1); setNotice(t("Đã phát câu hỏi nhanh.", "Quick question published.")); }} />
     <PresentFilesDialog dialog={presentDialog} open={presentOpen} onClosed={() => setPresentOpen(false)} sessionId={sid}
       onPresented={onPresented} canShareScreen={isOnline && media.ready && !hasActiveShare} onShareScreen={() => void media.start("screen")} />
     <ParticipantsDialog dialog={participants} open={participantsOpen} onClosed={() => setParticipantsOpen(false)}
       sessionId={sid} live={session.status === "live"}
       summary={isOnline
-        ? (media.ready ? participantCount + " sinh viên đang kết nối trong room." : "Đang kết nối room để nhận số người tham gia.")
-        : participantCount + " sinh viên đã được ghi nhận trong buổi học trực tiếp."}
+        ? (media.ready ? t(participantCount + " sinh viên đang kết nối trong room.", participantCount + " students connected to the room.") : t("Đang kết nối room để nhận số người tham gia.", "Connecting to the room to count participants."))
+        : t(participantCount + " sinh viên đã được ghi nhận trong buổi học trực tiếp.", participantCount + " students recorded in this in-person session.")}
       detailHref={"/giangvien/classroom/" + encodeURIComponent(sid)} />
   </div>;
 }

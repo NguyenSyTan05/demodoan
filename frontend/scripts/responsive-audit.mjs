@@ -36,6 +36,10 @@ const pages = [
     steps: async (page) => { await clickText(page, "footer button", /Tham gia/); await page.waitForTimeout(400); },
     ensure: ["dialog[open] button[aria-label='Đóng']", "dialog[open] button:has-text('Mời ra')", "dialog[open] button:has-text('Cho vào lại')"],
   }],
+  ["lecturer-quick-poll", "/dev-preview?view=lecturer", {
+    steps: async (page) => { await page.waitForSelector("[role=group] button[aria-label*='Di chuyển khung']", { timeout: 8000 }); },
+    ensure: ["[role=group] button[aria-label*='Di chuyển khung']", "[role=group] button[aria-expanded]", "button[aria-label='Kết thúc câu hỏi nhanh']"],
+  }],
   ["student-join-code", "/sinhvien", {
     auth: "student",
     steps: async (page) => { await clickText(page, "summary", /Nhập mã|Enter code/); await clickText(page, "details button", /Nhập mã lớp|Enter class code/); await page.waitForTimeout(300); },
@@ -80,6 +84,10 @@ function mockApi(url) {
       semester: "HK1", academicYear: "2025-2026", courseName: "Hệ điều hành", courseCode: "CS201",
       liveSession: { ...session("00000000-0000-0000-0000-000000000001", "Buổi 5: Đồng bộ hóa"), startedAt: soon }, nextSession: session("s2", "Buổi 6") }] });
   }
+  if (/\/auth\/lecturer\/sessions\/[^/]+\/quick-questions$/.test(path))
+    return json({ questions: [{ id: "q1", question: "Chọn đáp án đúng theo nội dung slide đang trình chiếu?", questionType: "MULTIPLE_CHOICE", isOpen: true, options: [
+      { id: "o1", text: "Mutex", hasImage: false, isCorrect: true, votes: 12 }, { id: "o2", text: "Semaphore nhị phân", hasImage: false, isCorrect: false, votes: 3 },
+      { id: "o3", text: "Monitor", hasImage: false, isCorrect: false, votes: 0 }, { id: "o4", text: "Spinlock", hasImage: false, isCorrect: false, votes: 1 }] }] });
   if (path.endsWith("/quick-questions")) return json({ question: null });
   if (path.includes("/api/v1/questions") && !path.includes("authors")) return json({ questions: [] });
   if (path.includes("/api/v1/answers")) return json({ answers: [] });
@@ -141,6 +149,7 @@ async function usable(page, selector) {
   const hit = await loc.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (top && top.closest("nextjs-portal")) return "";   // chỉ có ở chế độ dev (biểu tượng Next.js), không phải lỗi giao diện
     if (top && (el === top || el.contains(top) || top.contains(el))) return "";
     return top ? `${top.tagName.toLowerCase()}.${String(top.className).split(" ").slice(0, 3).join(".")}` : "(không có)";
   });

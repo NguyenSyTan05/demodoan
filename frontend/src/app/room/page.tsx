@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import authService from '../../services/auth.service';
 import { useStudentSession } from '../../page/sinhvien/useStudentSession';
+import { useAppLanguage } from '../../lib/language';
 /*
 import {BookOpen, Captions, MessageSquare, Mic, MicOff, PhoneOff, Volume2, VolumeX} from "lucide-react";
 import RoomDrawer from "@/components/room/RoomDrawer";
@@ -51,6 +52,8 @@ export default function AIClassroomPage() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [speechLang, setSpeechLang] = useState<SpeechLang>('auto');
   const router = useRouter();
+  const language = useAppLanguage();
+  const t = (vi: string, en: string) => (language === 'vi' ? vi : en);
   // Cùng một giao diện máy tính /room cho cả hai vai trò: giảng viên phát, sinh viên chỉ xem/hỏi
   const [role, setRole] = useState<RoomRole | null>(null);
   const [userName, setUserName] = useState('');
@@ -282,7 +285,7 @@ export default function AIClassroomPage() {
           onClick={() => router.push('/sinhvien')}
           style={{ background: '#2563eb', color: '#fff', border: 'none', borderRadius: 6, padding: '10px 18px', fontWeight: 600, cursor: 'pointer' }}
         >
-          Về trang chủ sinh viên
+          {t('Về trang chủ sinh viên', 'Back to student home')}
         </button>
       )}
     </div>
@@ -290,16 +293,16 @@ export default function AIClassroomPage() {
 
   // ---------------- Giao diện SINH VIÊN (máy tính) ----------------
   if (role === 'student') {
-    if (!sessionId) return centered('Hãy vào phòng học từ trang chủ sinh viên (nhập mã lớp).', '#94a3b8', true);
+    if (!sessionId) return centered(t('Hãy vào phòng học từ trang chủ sinh viên (nhập mã lớp).', 'Enter the classroom from the student home page (enter a class code).'), '#94a3b8', true);
     if (student.kicked) {
       return centered(
-        'Bạn đã được giảng viên mời ra khỏi buổi học này.' + (student.kicked.reason ? ' Lý do: ' + student.kicked.reason : ''),
+        t('Bạn đã được giảng viên mời ra khỏi buổi học này.', 'The lecturer has removed you from this session.') + (student.kicked.reason ? t(' Lý do: ', ' Reason: ') + student.kicked.reason : ''),
         '#fca5a5',
         true,
       );
     }
-    if (student.loading) return centered('Đang vào lớp học...');
-    if (student.error || !student.info) return centered(student.error || 'Không tìm thấy phiên học.', '#fca5a5', true);
+    if (student.loading) return centered(t('Đang vào lớp học...', 'Joining the classroom...'));
+    if (student.error || !student.info) return centered(student.error || t('Không tìm thấy phiên học.', 'Session not found.'), '#fca5a5', true);
 
     return <LiveClassroomView key={sessionId} info={student.info} userName={userName} enTrans={enTrans} vnTrans={vnTrans}
       onExit={() => router.push('/sinhvien')} />;

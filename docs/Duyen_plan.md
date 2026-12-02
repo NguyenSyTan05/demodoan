@@ -2,7 +2,7 @@
 
 Bản chỉnh sửa được của `docs/Duyen_plan.docx` (nguồn: `Duyen_test.docx`). Quy ước tích như các kế hoạch khác: làm xong và test pass thì đổi `- [ ]` thành `- [x]` kèm ngày và mã commit.
 
-Cập nhật: 2026-12-02 · Trạng thái: **Nhóm A (mục 3, 4, 5, 6) đã code và commit 2026-12-02; còn: áp migration 011 lên Neon, thử tay hai trình duyệt, chạy test ai-service đầy đủ; chưa làm nhóm B (mục 7, 8) và nhóm C (mục 20)**
+Cập nhật: 2026-12-02 · Trạng thái: **Nhóm A (mục 3, 4, 5, 6) và nhóm B (mục 7, 8) đã code và commit 2026-12-02; migration 011 đã áp lên Neon; còn: người dùng thử tay nhóm A + B, chạy test ai-service đầy đủ; chưa làm nhóm C (mục 20)**
 
 ## Cách dùng file này
 Bạn ghi thông tin vào các ô **"Trả lời / ghi chú"** ở mục 1 và dưới từng mục; mình đọc file này rồi mới bắt đầu code. Chỗ nào để trống mình sẽ dùng **mặc định** ghi bên cạnh (hoặc hỏi lại nếu là thông tin không đoán được như mục 3).
@@ -96,16 +96,16 @@ mình đồng ý khi giảng viên muốn share định dạng khác nên đổi
 
 **Mục 7 · Room và câu hỏi nhanh chưa có tiếng Anh** · cỡ M · Q5: ngôn ngữ theo nút VI/EN ở thanh trên, như phòng sinh viên
 - Hiện trạng: thanh nút, hộp "Phát câu hỏi nhanh", danh sách người tham gia và "Mời ra" đều là chữ cố định tiếng Việt; phòng sinh viên đã dùng hàm `t(vi, en)`.
-- [ ] Dùng chung cơ chế dịch (`lib/language.ts`, hàm `t`) cho `LecturerClassroomView`, `LecturerQuickPoll`, `ParticipantsDialog` và thông báo lỗi
-- [ ] Kiểm tra chữ tiếng Anh dài không làm vỡ nút trên điện thoại
-- [ ] Test tự động đếm chuỗi tiếng Việt còn sót; `npm run audit:responsive`
+- [x] (2026-12-02, COMMIT) Dùng chung cơ chế dịch (`lib/language.ts`, hàm `t`) — đã dịch LecturerClassroomView, LecturerQuickPoll, ParticipantsDialog, PresentFilesDialog và màn hình dự phòng của /room cho `LecturerClassroomView`, `LecturerQuickPoll`, `ParticipantsDialog` và thông báo lỗi
+- [x] (2026-12-02, COMMIT) Kiểm tra chữ tiếng Anh dài không làm vỡ nút trên điện thoại — audit 11 cỡ màn hình đạt
+- [x] (2026-12-02, COMMIT) Test tự động đếm chuỗi tiếng Việt còn sót; `npm run audit:responsive` — `npm run check:i18n` (script scripts/check-room-i18n.mjs) và audit
 
 **Mục 8 · Khung câu hỏi nhanh di chuyển được** · cỡ M
 - Hiện trạng: khung "CÂU HỎI NHANH" (`LecturerPollStage` trong `app/room/LecturerQuickPoll.tsx`) nổi cố định, che giữa slide.
-- [ ] Kéo bằng chuột và cảm ứng (kéo ở thanh tiêu đề), nhớ vị trí, không kéo ra ngoài màn hình
-- [ ] Nút "Đưa về vị trí mặc định" và nút thu nhỏ; hỗ trợ phím mũi tên
-- [ ] Khi đổi cỡ hoặc xoay màn hình, tự kéo khung trở lại vùng nhìn
-- [ ] Kiểm chứng: chuột, cảm ứng, xoay màn hình; audit 11 cỡ
+- [x] (2026-12-02, COMMIT) Kéo bằng chuột và cảm ứng (kéo ở thanh tiêu đề), nhớ vị trí, không kéo ra ngoài màn hình — làm thành FloatingPanel dùng chung
+- [x] (2026-12-02, COMMIT) Nút "Đưa về vị trí mặc định" và nút thu nhỏ; hỗ trợ phím mũi tên
+- [x] (2026-12-02, COMMIT) Khi đổi cỡ hoặc xoay màn hình, tự kéo khung trở lại vùng nhìn
+- [x] (2026-12-02, COMMIT) Kiểm chứng: chuột, cảm ứng, xoay màn hình; audit 11 cỡ — đã kiểm bằng trình duyệt thật: kéo, giữ trong khung, phím mũi tên, nhớ sau khi tải lại, đưa về mặc định; chưa thử cảm ứng thật trên điện thoại
 
 ### Nhóm C — Thu nhỏ room
 
