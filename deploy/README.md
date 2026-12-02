@@ -58,7 +58,7 @@ cd ..\frontend; npm install
 
 ### 1.6. Migration trên DB (Neon)
 Cần cho thời khóa biểu, danh sách lớp, lưu câu hỏi/trả lời/phụ đề và câu hỏi kiểm tra: `backend\migrations` đến `010` (010 = mời sinh viên ra khỏi buổi học). Chạy từng file theo thứ tự trong Neon SQL Editor
-(đều viết kiểu chạy lại không sao). DB `ClassBridge` hiện tại đã có đủ 005–009 (2026-11-30); **010 chưa áp** (ghi 2026-12-02, cập nhật lại sau khi áp); chỉ cần làm khi dùng một DB mới.
+(đều viết kiểu chạy lại không sao). DB `ClassBridge` hiện tại đã có đủ 005–009 (2026-11-30); **010 đã áp 2026-12-02** (3 cột `kicked_at`, `kicked_by_lecturer_id`, `kick_reason` của `student_sessions`); chỉ cần làm khi dùng một DB mới.
 Chưa áp thì ứng dụng vẫn chạy: phần liên quan tự tắt và ghi cảnh báo "Thiếu ... áp dụng backend/migrations/..." trong log Flask.
 
 ### 1.7. Cài PC để chạy ổn định

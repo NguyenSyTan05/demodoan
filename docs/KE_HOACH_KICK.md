@@ -24,7 +24,7 @@ Cập nhật lần cuối: 2026-12-01 · Trạng thái: **Bước 1–4 đã cod
 ## Bước 1 — DB (migration 010)
 - [x] (2026-12-01, a78834d) `student_sessions` thêm `kicked_at TIMESTAMPTZ NULL`, `kicked_by_lecturer_id UUID NULL REFERENCES lecturers(lecturer_id) ON DELETE SET NULL`, `kick_reason VARCHAR(200) NULL`
 - [x] (2026-12-01, a78834d) Cập nhật `db.sql`; `schema_features.OPTIONAL_SCHEMA` thêm cột này (code vẫn chạy khi chưa áp migration, tính năng tự ẩn)
-- [x] Kiểm chứng: `test_schema_migrations.py` pass (a78834d). **Chưa áp migration 010 lên Neon — cần hỏi người dùng trước; tới khi áp thì nút "Mời ra" tự tắt (API trả 503 `kick_unavailable`, không chặn ai).**
+- [x] Kiểm chứng: `test_schema_migrations.py` pass (a78834d). **Đã áp migration 010 lên Neon 2026-12-02 theo yêu cầu của người dùng (kiểm lại: đủ 3 cột, 0 dòng đang bị mời ra); Flask đã khởi động lại.**
 
 ## Bước 2 — Flask
 - [x] (2026-12-01, a78834d) `GET /auth/lecturer/sessions/<sid>/participants`: danh sách sinh viên của buổi (họ tên, mã SV, avatar, vào lúc, đang online, bị mời ra lúc/lý do). Chỉ giảng viên sở hữu buổi
