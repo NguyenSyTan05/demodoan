@@ -74,5 +74,5 @@ cd frontend; npm run build     # dùng để kiểm tra lỗi type
 ## Việc tồn đọng đã biết
 
 - README không còn mật khẩu tài khoản test nhưng mật khẩu cũ vẫn nằm trong lịch sử git và README còn email thành viên: giữ repo private và đổi mật khẩu tài khoản test.
-- Nhánh `merge-team` đã gộp ba nhánh của team (xem `docs/KE_HOACH_MERGE.md`); migration 006–010 đã áp lên DB Neon dùng chung (010 ngày 2026-12-02); migration mới vẫn phải hỏi người dùng trước khi áp.
+- Nhánh `merge-team` đã gộp ba nhánh của team (xem `docs/KE_HOACH_MERGE.md`); migration 006–011 đã áp lên DB Neon dùng chung (010 và 011 ngày 2026-12-02); migration mới vẫn phải hỏi người dùng trước khi áp.
 - Test backend phủ đăng nhập, phân quyền, quên mật khẩu, schema/migration, thời khóa biểu, Q&A...; chưa có test cho frontend. CI (`.github/workflows/ci.yml`) mới viết, chưa chạy trên GitHub.
