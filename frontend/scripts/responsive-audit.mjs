@@ -26,8 +26,12 @@ const viewports = [
 // và bấm được (không bị phần tử khác che) sau khi chạy `steps`.
 const clickText = (page, selector, pattern) => page.locator(selector).filter({ hasText: pattern }).first().click({ timeout: 4000 });
 const pages = [
-  ["room-student", "/dev-preview?view=student", {}],
-  ["room-lecturer", "/dev-preview?view=lecturer", {}],
+  ["room-student", "/dev-preview?view=student", { ensure: ["button[aria-label='Toàn màn hình']", "button[aria-label='Phóng to']"] }],
+  ["room-lecturer", "/dev-preview?view=lecturer", { ensure: ["button[aria-label='Toàn màn hình']", "button[aria-label='Phóng to']"] }],
+  ["lecturer-present", "/dev-preview?view=lecturer", {
+    steps: async (page) => { await clickText(page, "footer button", /Trình chiếu/); await page.waitForTimeout(500); },
+    ensure: ["dialog[open] button[aria-label='Đóng']", "dialog[open] button:has-text('Chiếu')", "dialog[open] button:has-text('Tải PDF mới và chiếu ngay')", "dialog[open] button:has-text('Chia sẻ màn hình')"],
+  }],
   ["lecturer-participants", "/dev-preview?view=lecturer", {
     steps: async (page) => { await clickText(page, "footer button", /Tham gia/); await page.waitForTimeout(400); },
     ensure: ["dialog[open] button[aria-label='Đóng']", "dialog[open] button:has-text('Mời ra')", "dialog[open] button:has-text('Cho vào lại')"],
@@ -51,6 +55,12 @@ const pages = [
 const json = (body, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 function mockApi(url) {
   const path = new URL(url).pathname;
+  if (/\/auth\/lecturer\/sessions\/[^/]+\/materials\/files$/.test(path))
+    return json({ presentSupported: true, presentingFileId: "f1", files: [
+      { id: "f1", fileName: "Bài 5 - Đồng bộ hóa tiến trình.pdf", extension: "pdf", fileSize: 3400000, uploadedAt: null, presentable: true, presenting: true, previewUrl: "/auth/lecturer/sessions/f1/materials/preview" },
+      { id: "f2", fileName: "Bài 6.pdf", extension: "pdf", fileSize: 900000, uploadedAt: null, presentable: true, presenting: false, previewUrl: "/auth/lecturer/sessions/f2/materials/preview" },
+      { id: "f3", fileName: "Ghi chú buổi học rất dài tên file Word.docx", extension: "docx", fileSize: 52000, uploadedAt: null, presentable: false, presenting: false, previewUrl: null },
+    ] });
   if (/\/auth\/lecturer\/sessions\/[^/]+\/participants$/.test(path))
     return json({ kickSupported: true, participants: [
       { id: "1", fullName: "Nguyễn Văn An", studentCode: "SV001", avatarUrl: null, inRoom: true, kicked: false, joinedAt: null, lastActiveAt: null, kickedAt: null, kickReason: null },

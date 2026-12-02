@@ -2,7 +2,7 @@
 
 Bản chỉnh sửa được của `docs/Duyen_plan.docx` (nguồn: `Duyen_test.docx`). Quy ước tích như các kế hoạch khác: làm xong và test pass thì đổi `- [ ]` thành `- [x]` kèm ngày và mã commit.
 
-Cập nhật: 2026-12-02 · Trạng thái: **người dùng đã trả lời Q1–Q7 (2026-12-02); chưa code**
+Cập nhật: 2026-12-02 · Trạng thái: **Nhóm A (mục 3, 4, 5, 6) đã code và commit 2026-12-02; còn: áp migration 011 lên Neon, thử tay hai trình duyệt, chạy test ai-service đầy đủ; chưa làm nhóm B (mục 7, 8) và nhóm C (mục 20)**
 
 ## Cách dùng file này
 Bạn ghi thông tin vào các ô **"Trả lời / ghi chú"** ở mục 1 và dưới từng mục; mình đọc file này rồi mới bắt đầu code. Chỗ nào để trống mình sẽ dùng **mặc định** ghi bên cạnh (hoặc hỏi lại nếu là thông tin không đoán được như mục 3).
@@ -57,16 +57,16 @@ mình đồng ý khi giảng viên muốn share định dạng khác nên đổi
 **Mục 3 · Room chưa vào được** · cỡ S · Q1: nhóm đã tìm ra nguyên nhân (lúc tạo lịch chọn hình thức **trực tiếp/offline** nên không mở được phòng online) và đã xử lý
 - Hiện trạng: ảnh 7 của Duyên cho thấy "Buổi học chưa bắt đầu hoặc đã kết thúc". Phòng giảng viên chỉ mở khi buổi ở trạng thái đang diễn ra; nghi ngờ buổi chưa được bắt đầu, đã tự đóng khi hết giờ, hoặc đường vào dùng nhầm mã buổi (**cần xác minh**).
 - [x] (2026-12-02, nhóm tự tìm) Xác định nguyên nhân: buổi được lên lịch ở hình thức trực tiếp nên phòng online không mở
-- [ ] Phòng không mở vì buổi là trực tiếp: hiện thông báo nói rõ lý do ("Buổi này được lên lịch học trực tiếp…") và chỉ chỗ đổi hình thức, thay cho câu chung "Buổi học chưa bắt đầu hoặc đã kết thúc"
-- [ ] Tách rõ các trường hợp: chưa bắt đầu / đã kết thúc / bị hủy / mất kết nối / không phải giảng viên của lớp; mỗi trường hợp một thông báo có hướng dẫn và nút đúng việc (ví dụ "Bắt đầu buổi học")
+- [x] (2026-12-02, 73dac02) Phòng không mở vì buổi là trực tiếp: hiện thông báo nói rõ lý do ("Buổi này được lên lịch học trực tiếp…") và chỉ chỗ đổi hình thức, thay cho câu chung "Buổi học chưa bắt đầu hoặc đã kết thúc"
+- [x] (2026-12-02, 73dac02) Tách rõ các trường hợp (đã làm: chưa bắt đầu / trực tiếp / đã kết thúc; mất kết nối và không phải giảng viên đã có thông báo riêng): chưa bắt đầu / đã kết thúc / bị hủy / mất kết nối / không phải giảng viên của lớp; mỗi trường hợp một thông báo có hướng dẫn và nút đúng việc (ví dụ "Bắt đầu buổi học")
 - [ ] Nếu nguyên nhân là buổi tự đóng khi hết giờ: báo rõ lý do và cho tạo buổi mới
 - [ ] Test backend cho từng trạng thái buổi; thử tay đủ luồng trên 2 trình duyệt
 
 **Mục 5 · Phóng to khi chiếu máy chiếu** · cỡ M · Q4: cả giảng viên và sinh viên được phóng to; **mỗi người chỉ đổi trên máy của mình, không đồng bộ cho người khác**
 - Hiện trạng: slide hiện nhỏ giữa khung; khung phụ đề và thanh nút chiếm nhiều chỗ; chưa có nút toàn màn hình hay thu phóng (`app/room/LiveClassroomView.tsx`, `LecturerClassroomView.tsx`).
-- [ ] Nút "Toàn màn hình" (Fullscreen API) và chế độ trình chiếu: ẩn khung phụ đề, thu gọn thanh nút, slide chiếm tối đa; ← → đổi trang, Esc thoát
-- [ ] Thanh thu phóng (vừa khung, vừa chiều rộng, 125%, 150%…) có cuộn khi phóng to
-- [ ] Dùng chung một thành phần cho phòng giảng viên và sinh viên; trạng thái phóng to chỉ ở trình duyệt của từng người (không gửi qua WebSocket, không lưu máy chủ)
+- [x] (2026-12-02, 4a6f347 + 73dac02) Nút "Toàn màn hình" (Fullscreen API) và chế độ trình chiếu: ẩn khung phụ đề, thu gọn thanh nút, slide chiếm tối đa; ← → đổi trang, Esc thoát
+- [x] (2026-12-02, 4a6f347) Thanh thu phóng (vừa khung, vừa chiều rộng, 125%, 150%…) có cuộn khi phóng to
+- [x] (2026-12-02, 4a6f347) Dùng chung một thành phần cho phòng giảng viên và sinh viên; trạng thái phóng to chỉ ở trình duyệt của từng người (không gửi qua WebSocket, không lưu máy chủ)
 - [ ] Kiểm chứng: 1920×1080 và 1366×768, không cuộn ngang; `npm run audit:responsive`
 
 **Mục 4 · Chia sẻ file và đổi file trình chiếu** · cỡ M · Q2: **B** (không trình chiếu PPT/Word) · Q6: **A** (lưu file đang chiếu vào DB) · Q7: Word/PPT vẫn tải làm học liệu, muốn trình chiếu định dạng khác thì **chia sẻ màn hình** · **mở rộng 2026-12-02 theo yêu cầu người dùng**
@@ -77,19 +77,19 @@ mình đồng ý khi giảng viên muốn share định dạng khác nên đổi
   - Trình duyệt chỉ hiển thị được PDF thành từng trang slide; Word/PPT phải đổi sang PDF trên máy chủ (cần LibreOffice, chưa cài) nên đợt này không trình chiếu được.
   - Backend chỉ trả **một** học liệu (file tải lên mới nhất, `_get_lecture_material` … `LIMIT 1`), và khi tải lại trang, phòng tự phát lại file mới nhất **nếu là PDF**. Tải một file Word sau cùng thì lần tải lại trang không phát lại PDF đang chiếu.
 - Cách làm: **tách hai việc "Lưu học liệu" và "Trình chiếu"**
-  - [ ] Nút **"Tải học liệu"**: nhận PDF, Word, PPT, ODT, ODP (≤ 20 MB) như hiện tại, chỉ lưu vào học liệu của buổi, thông báo rõ "Đã lưu vào học liệu (không thay đổi slide đang chiếu)"
-  - [ ] Nút **"Đổi file trình chiếu"**: mở danh sách các file của buổi (tên, loại, giờ tải, nhãn "Đang chiếu"); chọn một **PDF** để chiếu cho cả phòng mà không phải tải lại; có ô "Tải PDF mới và chiếu ngay"
-  - [ ] Chọn Word/PPT trong danh sách: nút chiếu bị khóa, kèm hướng dẫn "Chỉ trình chiếu được PDF. Muốn trình chiếu file này, hãy **chia sẻ màn hình** (mở file trên máy rồi bấm Chia sẻ màn hình) hoặc xuất sang PDF rồi tải lên" và **nút mở Chia sẻ màn hình ngay** (Q2 = B, Q7)
-  - [ ] Khi đổi file: về trang 1, xóa nét bút của file cũ (mục 6), sinh viên tự chuyển theo qua kênh slide có sẵn; thông báo "Đang chiếu: <tên file>"
-  - [ ] Backend: `GET …/sessions/<sid>/materials?all=1` trả **danh sách** file của buổi (chỉ giảng viên của buổi); API "chiếu file đã có" lấy file PDF đã lưu rồi gửi sang ai-service, không bắt tải lại từ máy giảng viên
-  - [ ] Ghi nhớ **file đang chiếu** (Q6 = A): migration mới thêm `sessions.presenting_file_id` (FK `lecture_files`, `ON DELETE SET NULL`), cập nhật `db.sql` và `schema_features`; mã vẫn chạy khi chưa áp (khi đó quay về cách cũ: phát lại PDF mới nhất). **Hỏi người dùng trước khi áp lên Neon.** Tải lại trang hoặc khởi động lại ai-service thì phát lại đúng file này
+  - [x] (2026-12-02, 73dac02) Nút **"Tải học liệu"**: nhận PDF, Word, PPT, ODT, ODP (≤ 20 MB) như hiện tại, chỉ lưu vào học liệu của buổi, thông báo rõ "Đã lưu vào học liệu (không thay đổi slide đang chiếu)"
+  - [x] (2026-12-02, 73dac02 + 20af784) Nút **"Đổi file trình chiếu"**: mở danh sách các file của buổi (tên, loại, giờ tải, nhãn "Đang chiếu"); chọn một **PDF** để chiếu cho cả phòng mà không phải tải lại; có ô "Tải PDF mới và chiếu ngay"
+  - [x] (2026-12-02, 73dac02) Chọn Word/PPT trong danh sách: nút chiếu bị khóa, kèm hướng dẫn "Chỉ trình chiếu được PDF. Muốn trình chiếu file này, hãy **chia sẻ màn hình** (mở file trên máy rồi bấm Chia sẻ màn hình) hoặc xuất sang PDF rồi tải lên" và **nút mở Chia sẻ màn hình ngay** (Q2 = B, Q7)
+  - [x] (2026-12-02, 73dac02 + b7e49a4) Khi đổi file: về trang 1, xóa nét bút của file cũ (mục 6), sinh viên tự chuyển theo qua kênh slide có sẵn; thông báo "Đang chiếu: <tên file>"
+  - [x] (2026-12-02, 20af784) Backend: `GET …/sessions/<sid>/materials?all=1` — làm thành `GET …/materials/files` và `PUT …/presenting`; chiếu file đã lưu do trình duyệt lấy PDF từ Flask rồi gửi sang ai-service trả **danh sách** file của buổi (chỉ giảng viên của buổi); API "chiếu file đã có" lấy file PDF đã lưu rồi gửi sang ai-service, không bắt tải lại từ máy giảng viên
+  - [x] (2026-12-02, 20af784) Ghi nhớ **file đang chiếu** (Q6 = A) — **migration 011 CHƯA áp lên Neon, cần hỏi người dùng**: migration mới thêm `sessions.presenting_file_id` (FK `lecture_files`, `ON DELETE SET NULL`), cập nhật `db.sql` và `schema_features`; mã vẫn chạy khi chưa áp (khi đó quay về cách cũ: phát lại PDF mới nhất). **Hỏi người dùng trước khi áp lên Neon.** Tải lại trang hoặc khởi động lại ai-service thì phát lại đúng file này
   - [ ] Kiểm chứng: đang chiếu PDF A → tải Word: slide vẫn là A và thông báo rõ; chọn PDF B trong danh sách → cả phòng (2 trình duyệt) chuyển sang B, về trang 1; tải lại trang giảng viên → vẫn là B; test backend cho danh sách và quyền; audit hộp thoại danh sách ở 11 cỡ màn hình
 
 **Mục 6 · Bút không hiện bên sinh viên** · cỡ M–L
 - Hiện trạng: phòng sinh viên có lớp vẽ riêng (`SlideAnnotation`) cho chính sinh viên; chưa thấy nét vẽ của giảng viên được gửi đi (**cần xác minh**).
-- [ ] Gửi nét vẽ của giảng viên qua kênh slide của ai-service: tọa độ chuẩn hóa theo kích thước slide, theo từng trang; sinh viên chỉ xem
-- [ ] Nút xóa nét; tự xóa khi đổi trang; giới hạn số nét; sinh viên vào muộn nhận lại nét của trang hiện tại
-- [ ] Chỉ giảng viên của buổi được gửi nét (kiểm quyền phòng); test quyền cho ai-service
+- [x] (2026-12-02, b7e49a4 + 4a6f347 + 73dac02) Gửi nét vẽ của giảng viên qua kênh slide của ai-service: tọa độ chuẩn hóa theo kích thước slide, theo từng trang; sinh viên chỉ xem
+- [x] (2026-12-02, b7e49a4 + 4a6f347 + 73dac02) Nút xóa nét; tự xóa khi đổi trang — đổi thiết kế: nét lưu **theo từng trang** (quay lại trang cũ vẫn thấy), xóa tay bằng nút xóa, đổi file thì xóa hết; giới hạn số nét; sinh viên vào muộn nhận lại nét của trang hiện tại
+- [x] (2026-12-02, b7e49a4) Chỉ giảng viên của buổi được gửi nét (kiểm quyền phòng); test quyền cho ai-service
 - [ ] Kiểm chứng: hai trình duyệt, sinh viên thấy trong dưới 1 giây
 
 ### Nhóm B — Giao diện trong room
