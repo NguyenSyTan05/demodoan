@@ -2,7 +2,7 @@
 
 Bản chỉnh sửa được của `docs/Duyen_plan.docx` (nguồn: `Duyen_test.docx`). Quy ước tích như các kế hoạch khác: làm xong và test pass thì đổi `- [ ]` thành `- [x]` kèm ngày và mã commit.
 
-Cập nhật: 2026-12-02 · Trạng thái: **người dùng đã trả lời Q1–Q5 (2026-12-02); chưa code**
+Cập nhật: 2026-12-02 · Trạng thái: **người dùng đã trả lời Q1–Q7 (2026-12-02); chưa code**
 
 ## Cách dùng file này
 Bạn ghi thông tin vào các ô **"Trả lời / ghi chú"** ở mục 1 và dưới từng mục; mình đọc file này rồi mới bắt đầu code. Chỗ nào để trống mình sẽ dùng **mặc định** ghi bên cạnh (hoặc hỏi lại nếu là thông tin không đoán được như mục 3).
@@ -39,12 +39,12 @@ Nên lấy theo thanh như sinh viên
 Để tải lại trang hoặc khởi động lại ai-service vẫn phát lại đúng file đang chiếu, cần lưu "file đang chiếu" của mỗi buổi. Chọn: **A** thêm một cột vào DB (migration mới, cột `presenting_file_id` ở bảng `sessions`; mình sẽ hỏi trước khi áp lên Neon) · **B** không đổi DB: nhớ trong ai-service, khởi động lại ai-service thì giảng viên phải chọn lại file.
 Mặc định nếu để trống: **A**.
 - **Trả lời / ghi chú:**
-
+A
 ### Q7 · Mục 4 — Word/PPT trong danh sách học liệu
 Word/PPT vẫn được **tải lên làm học liệu** (sinh viên xem/tải ở trang tài liệu) nhưng **không trình chiếu** được, đúng không? Hay chặn hẳn không cho tải Word/PPT trong phòng học?
 Mặc định nếu để trống: vẫn cho tải làm học liệu, chỉ không trình chiếu.
 - **Trả lời / ghi chú:**
-
+mình đồng ý khi giảng viên muốn share định dạng khác nên đổi qua share màn hình sẽ ok hơn
 ### Khác (bạn muốn thêm điều gì cho các mục dưới)
 - **Ghi chú:**
 
@@ -69,7 +69,7 @@ Mặc định nếu để trống: vẫn cho tải làm học liệu, chỉ khô
 - [ ] Dùng chung một thành phần cho phòng giảng viên và sinh viên; trạng thái phóng to chỉ ở trình duyệt của từng người (không gửi qua WebSocket, không lưu máy chủ)
 - [ ] Kiểm chứng: 1920×1080 và 1366×768, không cuộn ngang; `npm run audit:responsive`
 
-**Mục 4 · Chia sẻ file và đổi file trình chiếu** · cỡ M · Q2: **B** (không trình chiếu PPT) · **mở rộng 2026-12-02 theo yêu cầu người dùng**
+**Mục 4 · Chia sẻ file và đổi file trình chiếu** · cỡ M · Q2: **B** (không trình chiếu PPT/Word) · Q6: **A** (lưu file đang chiếu vào DB) · Q7: Word/PPT vẫn tải làm học liệu, muốn trình chiếu định dạng khác thì **chia sẻ màn hình** · **mở rộng 2026-12-02 theo yêu cầu người dùng**
 - Lỗi người dùng báo: đang trình chiếu một PDF, bấm "Chia sẻ file" chọn file **Word** thì file được tải lên nhưng **slide không đổi**; chọn **PDF** thì slide đổi.
 - Nguyên nhân (đã đọc code):
   - `LecturerClassroomView.tsx` → `shareFile()`: mọi file đều được lưu vào học liệu của buổi (`POST …/materials`), nhưng **chỉ PDF** được gửi tiếp sang ai-service (`POST /api/v1/slides/file`) để cả phòng trình chiếu. Word/PPT chỉ được lưu, thông báo "Đã lưu file vào học liệu của buổi học" dễ bị hiểu nhầm là đã chia sẻ.
@@ -79,10 +79,10 @@ Mặc định nếu để trống: vẫn cho tải làm học liệu, chỉ khô
 - Cách làm: **tách hai việc "Lưu học liệu" và "Trình chiếu"**
   - [ ] Nút **"Tải học liệu"**: nhận PDF, Word, PPT, ODT, ODP (≤ 20 MB) như hiện tại, chỉ lưu vào học liệu của buổi, thông báo rõ "Đã lưu vào học liệu (không thay đổi slide đang chiếu)"
   - [ ] Nút **"Đổi file trình chiếu"**: mở danh sách các file của buổi (tên, loại, giờ tải, nhãn "Đang chiếu"); chọn một **PDF** để chiếu cho cả phòng mà không phải tải lại; có ô "Tải PDF mới và chiếu ngay"
-  - [ ] Chọn Word/PPT trong danh sách: nút chiếu bị khóa, kèm hướng dẫn "Chỉ trình chiếu được PDF. Hãy xuất file sang PDF (File → Save As → PDF) rồi tải lên" (đúng lựa chọn B ở Q2)
+  - [ ] Chọn Word/PPT trong danh sách: nút chiếu bị khóa, kèm hướng dẫn "Chỉ trình chiếu được PDF. Muốn trình chiếu file này, hãy **chia sẻ màn hình** (mở file trên máy rồi bấm Chia sẻ màn hình) hoặc xuất sang PDF rồi tải lên" và **nút mở Chia sẻ màn hình ngay** (Q2 = B, Q7)
   - [ ] Khi đổi file: về trang 1, xóa nét bút của file cũ (mục 6), sinh viên tự chuyển theo qua kênh slide có sẵn; thông báo "Đang chiếu: <tên file>"
   - [ ] Backend: `GET …/sessions/<sid>/materials?all=1` trả **danh sách** file của buổi (chỉ giảng viên của buổi); API "chiếu file đã có" lấy file PDF đã lưu rồi gửi sang ai-service, không bắt tải lại từ máy giảng viên
-  - [ ] Ghi nhớ **file đang chiếu** để tải lại trang hoặc khởi động lại ai-service vẫn phát lại đúng file (xem Q6)
+  - [ ] Ghi nhớ **file đang chiếu** (Q6 = A): migration mới thêm `sessions.presenting_file_id` (FK `lecture_files`, `ON DELETE SET NULL`), cập nhật `db.sql` và `schema_features`; mã vẫn chạy khi chưa áp (khi đó quay về cách cũ: phát lại PDF mới nhất). **Hỏi người dùng trước khi áp lên Neon.** Tải lại trang hoặc khởi động lại ai-service thì phát lại đúng file này
   - [ ] Kiểm chứng: đang chiếu PDF A → tải Word: slide vẫn là A và thông báo rõ; chọn PDF B trong danh sách → cả phòng (2 trình duyệt) chuyển sang B, về trang 1; tải lại trang giảng viên → vẫn là B; test backend cho danh sách và quyền; audit hộp thoại danh sách ở 11 cỡ màn hình
 
 **Mục 6 · Bút không hiện bên sinh viên** · cỡ M–L
@@ -119,7 +119,7 @@ Mặc định nếu để trống: vẫn cho tải làm học liệu, chỉ khô
 
 ## 3. Thứ tự làm đề xuất
 1. Mục 5 (phóng to, chế độ trình chiếu) — riêng từng người
-2. Mục 4 (tách "Tải học liệu" và "Đổi file trình chiếu", chờ Q6, Q7) và mục 3 (thông báo rõ khi buổi là trực tiếp)
+2. Mục 4 (tách "Tải học liệu" và "Đổi file trình chiếu", có migration mới) và mục 3 (thông báo rõ khi buổi là trực tiếp)
 3. (bỏ — đã gộp vào bước 2)
 4. Mục 6 (bút) — sau mục 5 vì dùng chung khung slide
 5. Mục 7 rồi mục 8
