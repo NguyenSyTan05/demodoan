@@ -111,8 +111,8 @@ mình đồng ý khi giảng viên muốn share định dạng khác nên đổi
 
 **Mục 20 · Thu nhỏ room như Zoom** · cỡ L (rủi ro cao nhất, làm sau cùng) · Q3: chọn **A** (cửa sổ nhỏ nổi trong trang web)
 - Hiện trạng: room là trang riêng (`/room`); rời trang là mất kết nối micro, phụ đề và kênh slide.
-- [x] (2026-12-02, COMMIT) Giữ room sống khi sang trang khác — **làm bằng iframe ở layout gốc** thay vì nâng trạng thái lên toàn ứng dụng (ít rủi ro hơn, không viết lại phòng): đang ở /room khung phủ kín; ở trang khác thu thành cửa sổ nhỏ nổi (xem trước slide, trạng thái mic, nút Mở lại / Thoát), kéo được, nhớ vị trí
-- [x] (2026-12-02, COMMIT) Chỉ một room tại một thời điểm (vào buổi khác thì hỏi xác nhận); cảnh báo khi đóng tab/tải lại lúc đang có buổi; buổi kết thúc thì tự đóng; cờ tắt `NEXT_PUBLIC_ROOM_MINIMIZE=0`
+- [x] (2026-12-02, 3e686bf) Giữ room sống khi sang trang khác — **làm bằng iframe ở layout gốc** thay vì nâng trạng thái lên toàn ứng dụng (ít rủi ro hơn, không viết lại phòng): đang ở /room khung phủ kín; ở trang khác thu thành cửa sổ nhỏ nổi (xem trước slide, trạng thái mic, nút Mở lại / Thoát), kéo được, nhớ vị trí
+- [x] (2026-12-02, 3e686bf) Chỉ một room tại một thời điểm (vào buổi khác thì hỏi xác nhận); cảnh báo khi đóng tab/tải lại lúc đang có buổi; buổi kết thúc thì tự đóng; cờ tắt `NEXT_PUBLIC_ROOM_MINIMIZE=0`
 - [ ] Kiểm chứng: đã kiểm bằng trình duyệt thật (vào phòng → bấm liên kết sang trang khác → thu nhỏ, **cùng một tài liệu iframe, không tải lại**, hộp thoại vẫn mở khi mở lại; kéo; mở lại; thoát; đổi buổi có xác nhận; buổi kết thúc tự đóng). **Chưa thử micro/phụ đề thật khi đang thu nhỏ và trên iPhone/Android — người dùng cần thử tay**
 
 ---
