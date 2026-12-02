@@ -2,7 +2,7 @@
 
 Thuộc `docs/KE_HOACH.md` (Giai đoạn 2 — tính năng phòng học). Cùng quy ước tích: xong việc (code + test pass) thì đổi `- [ ]` thành `- [x]` kèm ngày và mã commit. Chưa thử tay trên phòng học thật thì không tích mục "Kiểm chứng".
 
-Cập nhật lần cuối: 2026-12-01 · Trạng thái: **Bước 1–4 đã code (a78834d, 2fd7ad0 + ai-service); còn áp migration 010 lên Neon và thử tay (Bước 5)**
+Cập nhật lần cuối: 2026-12-01 · Trạng thái: **Bước 1–4 đã code và commit (a78834d, 2fd7ad0, 4411b16, 6e3e46a); còn: chạy xong test ai-service, áp migration 010 lên Neon (người dùng tự chạy), thử tay (Bước 5)**
 
 ## Hiện trạng (đã đọc code)
 - Phòng giảng viên (`frontend/src/app/room/LecturerClassroomView.tsx`) có nút "Tham gia (n)" mở hộp thoại **chỉ hiện số người**, không có danh sách tên → chưa có chỗ để chọn ai mà mời ra. Việc "danh sách người tham gia: tên + avatar" của Giai đoạn 2 vì vậy là điều kiện trước.
@@ -35,16 +35,16 @@ Cập nhật lần cuối: 2026-12-01 · Trạng thái: **Bước 1–4 đã cod
 - [x] Kiểm chứng (backend 666 pass, `test_session_kick.py` 9 test): test quyền (giảng viên lớp khác, sinh viên, không token → 401/403), kick rồi join/access → 403 `session_kicked`, readmit → vào lại được, `test_route_auth_coverage.py` pass
 
 ## Bước 3 — ai-service
-- [ ] `POST /internal/sessions/<sid>/kick {sub}`: chỉ nhận token dịch vụ; xóa cache quyền của người đó cho phiên đó
-- [ ] Ghi nhớ `sub` của từng WebSocket (`qa`, `slides`, `live-translate`, `room_media`, `room_audio`) và **đóng các kết nối của người bị mời ra với mã 4003** (`kicked`); `room_media` cập nhật số người
-- [ ] `authenticate_ws` / REST: Flask trả `session_kicked` → đóng 4003 / trả 403 `session_kicked` (không phải 1008 chung chung)
-- [ ] Kiểm chứng: test internal endpoint từ chối khi không phải token dịch vụ; sau kick kết nối của đúng người đó bị đóng, người khác không bị ảnh hưởng; pytest `enforce` và `off`
+- [x] (2026-12-01, 4411b16) `POST /internal/sessions/<sid>/kick {sub}`: chỉ nhận token dịch vụ; xóa cache quyền của người đó cho phiên đó
+- [x] (2026-12-01, 4411b16) Ghi nhớ `sub` của từng WebSocket (`qa`, `slides`, `live-translate`, `room_media`, `room_audio`) và **đóng các kết nối của người bị mời ra với mã 4003** (`kicked`); `room_media` cập nhật số người
+- [x] (2026-12-01, 4411b16) `authenticate_ws` / REST: Flask trả `session_kicked` → đóng 4003 / trả 403 `session_kicked` (không phải 1008 chung chung)
+- [ ] Kiểm chứng (test_session_kick của ai-service pass 2026-12-01 khi chạy riêng; đang chạy lại cùng test_core_auth): test internal endpoint từ chối khi không phải token dịch vụ; sau kick kết nối của đúng người đó bị đóng, người khác không bị ảnh hưởng; pytest `enforce` và `off`
 
 ## Bước 4 — Frontend
-- [ ] `services`: hàm lấy danh sách, mời ra, cho vào lại (theo đúng thứ tự backend → services → trang)
-- [ ] Phòng giảng viên: hộp thoại "Sinh viên tham gia" hiện danh sách (tên, mã SV, avatar, chấm online), nút **"Mời ra"** (hỏi xác nhận + ô lý do) và **"Cho vào lại"** với người đã bị mời ra; cập nhật mỗi vài giây
-- [ ] Phòng sinh viên: nhận 403 `session_kicked` hoặc WebSocket đóng 4003 → hiện thông báo (kèm lý do) và về danh sách lớp; **không tự kết nối lại** liên tục
-- [ ] Kiểm chứng: `tsc`, lint, build; `npm run audit:responsive` cho hộp thoại danh sách ở điện thoại
+- [x] (2026-12-01, 2fd7ad0) `services`: hàm lấy danh sách, mời ra, cho vào lại (theo đúng thứ tự backend → services → trang)
+- [x] (2026-12-01, 2fd7ad0) Phòng giảng viên: hộp thoại "Sinh viên tham gia" hiện danh sách (tên, mã SV, avatar, chấm online), nút **"Mời ra"** (hỏi xác nhận + ô lý do) và **"Cho vào lại"** với người đã bị mời ra; cập nhật mỗi vài giây
+- [x] (2026-12-01, 2fd7ad0) Phòng sinh viên: nhận 403 `session_kicked` hoặc WebSocket đóng 4003 → hiện thông báo (kèm lý do) và về danh sách lớp; **không tự kết nối lại** liên tục
+- [x] (2026-12-01, 2fd7ad0: tsc/lint/build sạch; audit 11/11) Kiểm chứng: `tsc`, lint, build; `npm run audit:responsive` cho hộp thoại danh sách ở điện thoại
 
 ## Bước 5 — Thử tay và review
 - [ ] Hai trình duyệt: giảng viên mời một sinh viên ra → trong vài giây màn hình sinh viên đó báo và thoát; sinh viên khác vẫn có phụ đề; sinh viên bị mời ra mở lại link → bị chặn; giảng viên "Cho vào lại" → vào được
