@@ -103,6 +103,7 @@ async def classroom_media(socket: WebSocket, session: str = ""):
         return
     peer_id = uuid4().hex
     stage.peers[peer_id] = Peer(socket, role, user.sub)
+    auth.track_ws(socket, session, user.sub)
     try:
         await socket.accept(subprotocol="classbridge.qa.v1")
         await stage.send(peer_id, {"type": "welcome", "id": peer_id})

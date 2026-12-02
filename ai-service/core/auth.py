@@ -28,6 +28,7 @@ import logging
 import os
 import time
 import uuid
+import weakref
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Callable, Iterable
@@ -59,7 +60,7 @@ MIN_SECRET_LEN = 32
 FLASK_TIMEOUT_S = 3.0
 CACHE_TTL_S = 10.0           # kiểm tra lại sớm để thu hồi quyền / phiên hết giờ
 NEGATIVE_CACHE_TTL_S = 30.0  # nhớ "bị từ chối / đã đóng / không có phiên" ngắn hơn
-FORBIDDEN_CODES = frozenset({"session_forbidden", "session_closed"})
+FORBIDDEN_CODES = frozenset({"session_forbidden", "session_closed", "session_kicked"})
 CACHE_MAX_ENTRIES = 2048
 
 
@@ -215,6 +216,11 @@ class _AccessCache:
         while len(self._items) > self._max:
             self._items.popitem(last=False)
 
+    def drop_session(self, session: str) -> None:
+        """Quên mọi quyền đã nhớ của một phiên (sau khi giảng viên mời ai đó ra)."""
+        for key in [k for k in self._items if k[1] == session or k[1].startswith(session + ":")]:
+            self._items.pop(key, None)
+
     def clear(self) -> None:
         self._items.clear()
 
@@ -360,4 +366,50 @@ async def authenticate_ws(websocket, session: str, allowed: Iterable[str] = ANY_
         access = await get_room_access(user, session)
     except HTTPException:
         return None
-    return access if access in frozenset(allowed) else None
+    if access not in frozenset(allowed):
+        return None
+    track_ws(websocket, session, user.sub)
+    return access
+
+
+# =====================================================================
+# Mời ra khỏi buổi học (kick): nhớ kết nối theo (phiên, người dùng) để đóng ngay
+# =====================================================================
+
+WS_CLOSE_KICKED = 4003
+_ws_by_user: dict[tuple[str, str], "weakref.WeakSet"] = {}
+
+
+def track_ws(websocket, session: str, sub: str) -> None:
+    """Ghi nhớ một WebSocket của `sub` trong `session`. WeakSet: kết nối kết thúc thì tự rơi khỏi sổ."""
+    key = (session, (sub or "").lower())
+    bucket = _ws_by_user.get(key)
+    if bucket is None:
+        bucket = _ws_by_user[key] = weakref.WeakSet()
+    bucket.add(websocket)
+
+
+async def kick_user(session: str, sub: str) -> int:
+    """Quên quyền đã nhớ của phiên và đóng mọi WebSocket của `sub` trong phiên đó (mã 4003). Trả số kết nối đã đóng."""
+    _access_cache.drop_session(session)
+    bucket = _ws_by_user.pop((session, (sub or "").lower()), None)
+    closed = 0
+    for websocket in list(bucket or ()):
+        try:
+            await websocket.close(code=WS_CLOSE_KICKED, reason="kicked")
+            closed += 1
+        except Exception:  # noqa: BLE001 - kết nối có thể đã đóng sẵn
+            pass
+    return closed
+
+
+def verify_service_token(token: str) -> None:
+    """Token dịch vụ Flask -> ai-service: cùng SECRET_KEY, role="service", type="internal". Sai thì 401."""
+    if len(settings.secret_key) < MIN_SECRET_LEN:
+        raise HTTPException(status_code=503, detail="Service auth not configured")
+    try:
+        claims = jwt.decode(token, settings.secret_key, algorithms=["HS256"], options={"require": ["exp"]})
+    except jwt.PyJWTError as exc:
+        raise _unauthorized("Invalid service token") from exc
+    if claims.get("role") != "service" or claims.get("type") != "internal":
+        raise _unauthorized("Invalid service token")

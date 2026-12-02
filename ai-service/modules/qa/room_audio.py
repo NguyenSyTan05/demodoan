@@ -31,6 +31,7 @@ async def room_audio(socket: WebSocket, session: UUID):
     except WebSocketDisconnect:
         return
 
+    auth.track_ws(socket, sid, user.sub)
     speaker = next(speakers)
     prefix = struct.pack("<I", speaker)
     inbox = asyncio.Queue(maxsize=6)

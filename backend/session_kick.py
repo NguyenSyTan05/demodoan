@@ -10,11 +10,13 @@
 import json
 import os
 import threading
-from datetime import timedelta
+import time
+import uuid
 from urllib.request import Request, urlopen
 
+import jwt
+
 from flask import current_app, jsonify
-from flask_jwt_extended import create_access_token
 from sqlalchemy import text
 
 from extensions import db
@@ -93,10 +95,13 @@ def notify_ai_kick(session_id, email):
     if current_app.config.get("TESTING") or not email:
         return
     base = os.getenv("AI_SERVICE_URL", "http://127.0.0.1:8000").rstrip("/")
-    token = create_access_token(
-        identity="flask",
-        additional_claims={"role": "service", "type": "internal"},
-        expires_delta=timedelta(seconds=60),
+    now = int(time.time())
+    # Cùng định dạng token dịch vụ mà ai-service dùng khi gọi Flask (core/flask_sync.py), chiều ngược lại.
+    token = jwt.encode(
+        {"sub": "flask", "role": "service", "type": "internal", "jti": str(uuid.uuid4()),
+         "iat": now, "nbf": now, "exp": now + 60},
+        current_app.config["SECRET_KEY"],
+        algorithm="HS256",
     )
     threading.Thread(
         target=_post_to_ai,

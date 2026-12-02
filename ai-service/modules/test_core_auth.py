@@ -151,7 +151,6 @@ def test_malformed_session_422(raw_client, fake_flask):
 FORBIDDEN = [
     ("sinh_vien", "POST", "/api/v1/answers", answer()),
     ("sinh_vien", "DELETE", "/api/v1/answers/r1", None),
-    ("sinh_vien", "DELETE", "/api/v1/questions/q1", None),
     ("sinh_vien", "POST", "/api/v1/slides/event", {"slide_number": 2}),
     ("sinh_vien", "POST", "/api/v1/slides/file", None),
     ("admin", "POST", "/api/v1/questions", question()),
@@ -563,3 +562,11 @@ def test_allow_closed_sends_flag_to_flask_and_is_cached_separately(fake_flask):
     assert queries == ["", "allow_closed=1"]  # hai khoá cache khác nhau: không dùng chung kết quả
     asyncio.run(auth.get_room_access(user, DEFAULT_TEST_SESSION, allow_closed=True))
     assert len(fake_flask.calls) == 2  # lần lặp lại lấy từ cache
+
+
+def test_student_cannot_delete_someone_elses_question(raw_client):
+    """Sinh viên chỉ xóa được câu hỏi của chính mình; câu của người khác -> 403 not_question_owner."""
+    r = raw_client.request("DELETE", f"/api/v1/questions/q1?session={ROOM}", headers=bearer("sinh_vien"))
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == {"code": "not_question_owner"}
+

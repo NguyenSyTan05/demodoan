@@ -30,6 +30,7 @@ from modules.qa.room_audio import router as room_audio_router
 from modules.qa.router import router as qa_router
 from modules.question_clustering.router import router as question_clustering_router
 from modules.rag_chatbot.router import router as rag_chatbot_router
+from modules.session_kick import router as session_kick_router
 from modules.room_media import router as room_media_router
 from modules.slides.router import router as slides_router
 from modules.summary.router import router as summary_router
@@ -101,6 +102,7 @@ app.include_router(slides_router)
 app.include_router(translate_router)
 app.include_router(summary_router)
 app.include_router(rag_chatbot_router)
+app.include_router(session_kick_router)
 
 
 @app.get("/healthz")
