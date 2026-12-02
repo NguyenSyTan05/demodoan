@@ -1,10 +1,11 @@
 "use client";
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import { Presentation } from 'lucide-react';
 import { aiFetch, aiWebSocket, aiWsUrl } from '../../../lib/ai';
+import type { Stroke } from '../PenLayer';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -16,7 +17,11 @@ interface DeckState {
   filename: string;
   version: number;
   page: number;
+  pen?: Stroke[];
 }
+
+/** Nguồn của nét bút nhận được: 'state' (vào phòng / đổi file), 'page' (đổi trang), 'pen' (giảng viên vẽ thêm). */
+export type PenSource = 'state' | 'page' | 'pen';
 
 const RECONNECT_MS = 2000;
 const RESYNC_MS = 3000;
@@ -29,10 +34,16 @@ const RESYNC_MS = 3000;
  * nếu kết nối rơi thì tự nối lại, và cứ RESYNC_MS giây lại đọc GET /slides/state để sửa trang
  * bị lệch (không phụ thuộc vào việc không mất tin nhắn nào).
  */
-export default function SlideFollower({ onPageChange, emptyTitle, emptyDescription }: {
+export default function SlideFollower({ onPageChange, emptyTitle, emptyDescription, zoom = 1, overlay, onPen }: {
   onPageChange: (page: number, total: number) => void;
   emptyTitle: string;
   emptyDescription: string;
+  /** Mức phóng to của riêng người xem (1 = vừa khung); phóng to thì khung cuộn được. */
+  zoom?: number;
+  /** Vẽ đè lên đúng vùng trang slide (tọa độ chuẩn hóa theo trang nên luôn khớp khi phóng to). */
+  overlay?: ReactNode;
+  /** Nhận nét bút của giảng viên (kèm trang và nguồn). */
+  onPen?: (strokes: Stroke[], page: number, source: PenSource) => void;
 }) {
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(1);
@@ -44,6 +55,8 @@ export default function SlideFollower({ onPageChange, emptyTitle, emptyDescripti
   const containerRef = useRef<HTMLDivElement>(null);
   const versionRef = useRef(0);
   const urlRef = useRef<string | null>(null);
+  const onPenRef = useRef(onPen);
+  useEffect(() => { onPenRef.current = onPen; });
 
   useEffect(() => {
     let closed = false;
@@ -74,6 +87,7 @@ export default function SlideFollower({ onPageChange, emptyTitle, emptyDescripti
     const applyState = (state: DeckState) => {
       setPage(state.page);
       setFilename(state.filename);
+      onPenRef.current?.(state.pen ?? [], state.page, 'state');
       if (state.has_file && state.version !== versionRef.current) void loadFile(state.version);
     };
 
@@ -85,7 +99,12 @@ export default function SlideFollower({ onPageChange, emptyTitle, emptyDescripti
           const msg = JSON.parse(event.data);
           lastPushAt = Date.now();
           if (msg.type === 'state') applyState(msg as DeckState);
-          else if (msg.type === 'page') setPage(msg.page);
+          else if (msg.type === 'page') {
+            setPage(msg.page);
+            onPenRef.current?.(Array.isArray(msg.pen) ? msg.pen : [], msg.page, 'page');
+          } else if (msg.type === 'pen') {
+            onPenRef.current?.(Array.isArray(msg.strokes) ? msg.strokes : [], msg.page, 'pen');
+          }
         } catch (err) {
           console.warn('Slide WebSocket parse error:', err);
         }
@@ -135,20 +154,24 @@ export default function SlideFollower({ onPageChange, emptyTitle, emptyDescripti
     onPageChange(shownPage, numPages);
   }, [shownPage, numPages, onPageChange]);
 
-  const width = Math.floor(Math.min(size.width, size.height * pageRatio));
+  const fitWidth = Math.floor(Math.min(size.width, size.height * pageRatio));
+  const width = Math.floor(fitWidth * zoom);
   return (
-    <div ref={containerRef} className="grid h-full min-h-0 min-w-0 place-items-center overflow-hidden text-slate-900" aria-label={filename || 'Slides'}>
-      {!fileUrl ? <div className="px-4 text-center">
+    <div ref={containerRef} className={'flex h-full min-h-0 min-w-0 text-slate-900 ' + (zoom > 1 ? 'overflow-auto' : 'overflow-hidden')} aria-label={filename || 'Slides'}>
+      {!fileUrl ? <div className="m-auto px-4 text-center">
         <Presentation size={36} className="mx-auto mb-3 text-blue-600" aria-hidden />
         <h2 className="text-base font-semibold">{emptyTitle}</h2>
         <p className="mt-1 text-sm text-slate-600">{error || emptyDescription}</p>
-      </div> : <Document file={fileUrl} onLoadSuccess={({ numPages: total }) => setNumPages(total)}
+      </div> : <Document className="m-auto" file={fileUrl} onLoadSuccess={({ numPages: total }) => setNumPages(total)}
         loading={<p>Đang tải slide…</p>} error={<p>Không hiển thị được file PDF.</p>}>
-        {numPages > 0 && width > 0 && <Page pageNumber={shownPage} width={width}
-          onLoadSuccess={pdfPage => {
-            const { width: pageWidth, height } = pdfPage.getViewport({ scale: 1 });
-            setPageRatio(pageWidth / height);
-          }} />}
+        {numPages > 0 && width > 0 && <div className="relative" style={{ width }}>
+          <Page pageNumber={shownPage} width={width}
+            onLoadSuccess={pdfPage => {
+              const { width: pageWidth, height } = pdfPage.getViewport({ scale: 1 });
+              setPageRatio(pageWidth / height);
+            }} />
+          {overlay}
+        </div>}
       </Document>}
     </div>
   );

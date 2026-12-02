@@ -1,6 +1,8 @@
 "use client";
 
 import CaptionScroll, { CaptionScrollBoth } from "@/components/room/CaptionScroll";
+import { PenDisplay, type Stroke } from "@/components/room/PenLayer";
+import { StageControls, useStageView } from "@/components/room/StageControls";
 import { last, timeoutSignal } from "@/lib/compat";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
@@ -91,8 +93,6 @@ function QuickPoll({ poll, t, path }: { poll: Poll; t: Text; path: string }) {
   </form>;
 }
 
-type Stroke = { color: string; points: string };
-
 export function SlideAnnotation({ t }: { t: Text }) {
   const [color, setColor] = useState("#2563eb");
   const [strokes, setStrokes] = useState<Stroke[]>([]);
@@ -152,6 +152,9 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
   const [penActive, setPenActive] = useState(false);
   const [captionLangMode, setCaptionLangMode] = useState<CaptionLangFilter>("ALL");
   const [slides, setSlides] = useState({ page: 1, total: 0 });
+  const [remotePen, setRemotePen] = useState<Stroke[]>([]);  // nét bút của giảng viên trên trang đang xem
+  const slidePage = useRef(1);
+  const { attach: attachStage, view: stage } = useStageView();
   const [groups, setGroups] = useState<QuestionCluster[]>([]);
   const [inRoomPoll, setInRoomPoll] = useState<Poll | null>(null);
   const [feedError, setFeedError] = useState(false);
@@ -170,7 +173,12 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
   const media = useRoomMedia(isLive);
   const quickPath = "/auth/student/sessions/" + encodeURIComponent(info.id) + "/quick-questions";
   const materials = "/sinhvien/materials?" + new URLSearchParams({ classId: info.class.id, sessionId: info.id });
-  const onPageChange = useCallback((page: number, total: number) => setSlides({ page, total }), []);
+  const onPageChange = useCallback((page: number, total: number) => { slidePage.current = page; setSlides({ page, total }); }, []);
+  // Nét của trang khác (tin 'pen' đến muộn sau khi đổi trang) bị bỏ qua; 'state'/'page' luôn mang nét đúng của trang.
+  const onPen = useCallback((strokes: Stroke[], page: number, source: "state" | "page" | "pen") => {
+    if (source === "pen" && page !== slidePage.current) return;
+    setRemotePen(strokes);
+  }, []);
 
   useEffect(() => () => stopSpeech.current?.(), []);
 
@@ -333,14 +341,17 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
     <div className={"min-h-0 flex-1 lg:grid " + (chatOpen ? "lg:grid-cols-[minmax(0,3fr)_minmax(310px,1fr)]" : "lg:grid-cols-1")}>
       <main className="flex min-h-0 min-w-0 flex-col gap-3 p-3.5 max-lg:landscape:flex-row">
         <div className={"grid flex-1 items-center gap-4 rounded-[20px] bg-white p-3.5 shadow-xl lg:min-h-0 " + (inRoomPoll ? "lg:grid-cols-[minmax(0,2fr)_minmax(240px,1fr)]" : "")}>
-          <div className="relative h-full min-h-[200px] min-w-0 overflow-hidden rounded-xl max-lg:h-[34dvh] max-lg:max-h-[420px] max-lg:landscape:h-full max-lg:landscape:max-h-none lg:min-h-0">
+          <div ref={attachStage} className={"relative h-full min-h-[200px] min-w-0 overflow-hidden rounded-xl max-lg:h-[34dvh] max-lg:max-h-[420px] max-lg:landscape:h-full max-lg:landscape:max-h-none lg:min-h-0 " + stage.frameClass}>
             {isLive ? <>
               <SlideFollower onPageChange={onPageChange} emptyTitle={t("Giảng viên chưa chia sẻ slide", "No slides shared yet")}
-                emptyDescription={t("Slide sẽ tự hiện và chuyển trang theo giảng viên.", "Slides will appear and follow the lecturer automatically.")} />
+                emptyDescription={t("Slide sẽ tự hiện và chuyển trang theo giảng viên.", "Slides will appear and follow the lecturer automatically.")}
+                zoom={stage.zoom} onPen={onPen}
+                overlay={<PenDisplay strokes={remotePen} label={t("Nét bút của giảng viên", "Lecturer's pen marks")} />} />
               {media.stream && <div className="absolute inset-0"><StageVideo stream={media.stream} /></div>}
             </> :
               <div className="grid h-full place-items-center p-4 text-center text-slate-700" role="status">{roomMessage}</div>}
             {penActive && <SlideAnnotation key={slides.page} t={t} />}
+            {isLive && <StageControls view={stage} />}
           </div>
           {isLive && inRoomPoll && <QuickPoll key={inRoomPoll.id} poll={inRoomPoll} t={t} path={quickPath} />}
         </div>
