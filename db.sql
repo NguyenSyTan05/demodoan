@@ -216,6 +216,7 @@ CREATE TABLE sessions (
     delivery_mode VARCHAR(10) CHECK (delivery_mode IS NULL OR delivery_mode IN ('ONLINE','OFFLINE')),
     join_code VARCHAR(20) NOT NULL UNIQUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    presenting_file_id UUID,  -- migration 011: file PDF đang trình chiếu (khóa ngoại thêm sau bảng lecture_files)
     CHECK (ended_at IS NULL OR started_at IS NULL OR ended_at >= started_at)
 );
 
@@ -261,6 +262,9 @@ CREATE TABLE lecture_files (
            (storage_type='BYTEA' AND file_data IS NOT NULL AND file_url IS NULL)),
     CHECK (class_id IS NOT NULL OR session_id IS NOT NULL)
 );
+
+-- migration 011: khóa ngoại của sessions.presenting_file_id (cột nằm trong CREATE TABLE sessions; sessions được tạo trước lecture_files)
+ALTER TABLE sessions ADD CONSTRAINT fk_sessions_presenting_file FOREIGN KEY (presenting_file_id) REFERENCES lecture_files(file_id) ON DELETE SET NULL;
 
 CREATE TABLE lecture_slides (
     slide_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

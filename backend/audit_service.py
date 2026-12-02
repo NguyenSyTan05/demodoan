@@ -72,6 +72,7 @@ def _event_labels(endpoint, method):
         "admin_logs.get_admin_logs": "Xem nhật ký hoạt động",
         "lecturer_session_participants.kick_participant": "Mời sinh viên ra khỏi buổi học",
         "lecturer_session_participants.readmit_participant": "Cho sinh viên vào lại buổi học",
+        "lecturer_session_detail.set_presenting_file": "Đổi file trình chiếu của buổi học",
     }
     if endpoint in labels:
         action = labels[endpoint]

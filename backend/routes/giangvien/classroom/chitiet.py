@@ -12,6 +12,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_denied, role_required
 from extensions import db
+from schema_features import has_column
 from session_expiry import expire_sessions
 
 ALLOWED_LECTURE_EXTENSIONS = {
@@ -137,7 +138,18 @@ def _get_owned_session(session_id, lecturer_id, *, lock=False):
     ).mappings().first()
 
 
+def _presenting_supported():
+    return has_column("sessions", "presenting_file_id")
+
+
+# File đang trình chiếu (migration 011) được ưu tiên hơn file tải lên mới nhất.
+_PRESENTING_FIRST = (
+    "COALESCE(lf.file_id = (SELECT s.presenting_file_id FROM sessions s WHERE s.session_id = lf.session_id), FALSE) DESC, "
+)
+
+
 def _get_lecture_material(session_id):
+    order_first = _PRESENTING_FIRST if _presenting_supported() else ""
     return db.session.execute(
         text(
             """
@@ -164,7 +176,7 @@ def _get_lecture_material(session_id):
             ) first_slide ON TRUE
             WHERE lf.session_id = CAST(:session_id AS uuid)
               AND lf.file_category IN ('LECTURE', 'SLIDE')
-            ORDER BY lf.uploaded_at DESC
+            ORDER BY """ + order_first + """lf.uploaded_at DESC
             LIMIT 1
             """
         ),
@@ -249,6 +261,139 @@ def get_lecturer_session_materials(session_id):
         db.session.rollback()
         current_app.logger.exception("Failed to load session lecture material")
         return jsonify({"message": "Không thể kiểm tra bài giảng của phiên học."}), 500
+
+
+LIST_FILES_SQL = text(
+    """
+    SELECT CAST(lf.file_id AS TEXT) AS id,
+           COALESCE(lf.original_file_name, lf.file_name) AS file_name,
+           lower(COALESCE(lf.file_extension, '')) AS extension,
+           lf.file_size_bytes AS file_size,
+           lf.storage_type AS storage_type,
+           lf.uploaded_at AS uploaded_at
+    FROM lecture_files lf
+    WHERE lf.session_id = CAST(:session_id AS uuid)
+      AND lf.file_category IN ('LECTURE', 'SLIDE')
+    ORDER BY lf.uploaded_at DESC
+    """
+)
+
+
+def _owns_session(session_id, lecturer_id):
+    """Buổi học thuộc lớp của giảng viên này (truy vấn nhẹ, không đếm câu hỏi như _get_owned_session)."""
+    return db.session.execute(
+        text(
+            "SELECT 1 FROM sessions s JOIN classes c ON c.class_id = s.class_id "
+            "WHERE s.session_id = CAST(:session_id AS uuid) AND CAST(c.lecturer_id AS TEXT) = :lecturer_id "
+            "AND c.status = 'ACTIVE'"
+        ),
+        {"session_id": session_id, "lecturer_id": str(lecturer_id)},
+    ).first() is not None
+
+
+def _presentable(extension, storage_type):
+    # Trình duyệt chỉ chiếu được PDF thành từng trang; Word/PPT: xuất PDF hoặc dùng "Chia sẻ màn hình".
+    return extension.lstrip(".") == "pdf" and storage_type == "BYTEA"
+
+
+def _iso(value):
+    if value is None:
+        return None
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
+@lecturer_session_detail_bp.route("/<session_id>/materials/files", methods=["GET"])
+@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
+def list_lecturer_session_files(session_id):
+    lecturer_id = _lecturer_id()
+    if not lecturer_id:
+        return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
+    normalized_id = _validated_session_id(session_id)
+    if not normalized_id:
+        return jsonify({"message": "Mã phiên học không hợp lệ."}), 400
+    try:
+        if not _owns_session(normalized_id, lecturer_id):
+            return jsonify({"message": "Không tìm thấy phiên học."}), 404
+        supported = _presenting_supported()
+        presenting_id = None
+        if supported:
+            presenting_id = db.session.execute(
+                text("SELECT CAST(presenting_file_id AS TEXT) FROM sessions WHERE session_id = CAST(:session_id AS uuid)"),
+                {"session_id": normalized_id},
+            ).scalar_one_or_none()
+        rows = db.session.execute(LIST_FILES_SQL, {"session_id": normalized_id}).mappings().all()
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Failed to list session files")
+        return jsonify({"message": "Không thể tải danh sách file của buổi học."}), 500
+    files = [
+        {
+            "id": row["id"],
+            "fileName": row["file_name"],
+            "extension": row["extension"].lstrip("."),
+            "fileSize": int(row["file_size"] or 0),
+            "uploadedAt": _iso(row["uploaded_at"]),
+            "presentable": _presentable(row["extension"], row["storage_type"]),
+            "presenting": row["id"] == presenting_id,
+            "previewUrl": f"/auth/lecturer/sessions/{row['id']}/materials/preview"
+            if _presentable(row["extension"], row["storage_type"]) else None,
+        }
+        for row in rows
+    ]
+    return jsonify({"files": files, "presentingFileId": presenting_id, "presentSupported": supported})
+
+
+@lecturer_session_detail_bp.route("/<session_id>/presenting", methods=["PUT"])
+@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
+def set_presenting_file(session_id):
+    """Chọn (hoặc bỏ chọn với fileId = null) file PDF đang trình chiếu của buổi học."""
+    lecturer_id = _lecturer_id()
+    if not lecturer_id:
+        return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
+    normalized_id = _validated_session_id(session_id)
+    if not normalized_id:
+        return jsonify({"message": "Mã phiên học không hợp lệ."}), 400
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or "fileId" not in body:
+        return jsonify({"message": "Thiếu mã file."}), 400
+    raw_file_id = body["fileId"]
+    file_id = None
+    if raw_file_id is not None:
+        file_id = _validated_session_id(raw_file_id) if isinstance(raw_file_id, str) else None
+        if not file_id:
+            return jsonify({"message": "Mã file không hợp lệ."}), 400
+    if not _presenting_supported():
+        return jsonify({"message": "Máy chủ chưa cập nhật CSDL cho tính năng này (migration 011).",
+                        "code": "presenting_unavailable"}), 503
+    try:
+        if not _owns_session(normalized_id, lecturer_id):
+            return jsonify({"message": "Không tìm thấy phiên học."}), 404
+        if file_id:
+            row = db.session.execute(
+                text(
+                    "SELECT lower(COALESCE(file_extension, '')) AS extension, storage_type FROM lecture_files "
+                    "WHERE file_id = CAST(:file_id AS uuid) AND session_id = CAST(:session_id AS uuid) "
+                    "AND file_category IN ('LECTURE', 'SLIDE')"
+                ),
+                {"file_id": file_id, "session_id": normalized_id},
+            ).mappings().first()
+            if not row:
+                return jsonify({"message": "Không tìm thấy file trong buổi học này."}), 404
+            if not _presentable(row["extension"], row["storage_type"]):
+                return jsonify({
+                    "message": "Chỉ trình chiếu được file PDF. Với Word/PowerPoint, hãy xuất sang PDF hoặc dùng Chia sẻ màn hình.",
+                    "code": "not_presentable",
+                }), 422
+        db.session.execute(
+            text("UPDATE sessions SET presenting_file_id = CAST(:file_id AS uuid) WHERE session_id = CAST(:session_id AS uuid)"),
+            {"file_id": file_id, "session_id": normalized_id},
+        )
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Failed to set presenting file")
+        return jsonify({"message": "Không thể đổi file trình chiếu lúc này."}), 500
+    return jsonify({"presentingFileId": file_id})
 
 
 @lecturer_session_detail_bp.route("/<session_id>/summaries", methods=["GET"])
@@ -466,7 +611,7 @@ def upload_lecturer_session_material(session_id):
         if len(file_data) > MAX_LECTURE_FILE_SIZE:
             return jsonify({"message": "Dung lượng file tối đa là 20 MB."}), 413
 
-        db.session.execute(
+        new_file_id = db.session.execute(
             text(
                 """
                 INSERT INTO lecture_files (
@@ -481,6 +626,7 @@ def upload_lecturer_session_material(session_id):
                     :file_size, 'BYTEA', :file_data, 'LECTURE', 'CLASS'
                 FROM sessions s
                 WHERE s.session_id = CAST(:session_id AS uuid)
+                RETURNING CAST(file_id AS TEXT)
                 """
             ),
             {
@@ -493,7 +639,16 @@ def upload_lecturer_session_material(session_id):
                 "file_data": file_data,
                 "session_id": normalized_id,
             },
+        ).scalar_one_or_none()
+        # present=1: file PDF vừa tải lên trở thành file đang trình chiếu (Word/PPT chỉ lưu làm học liệu).
+        presenting = (
+            request.form.get("present") == "1" and extension == ".pdf" and new_file_id and _presenting_supported()
         )
+        if presenting:
+            db.session.execute(
+                text("UPDATE sessions SET presenting_file_id = CAST(:file_id AS uuid) WHERE session_id = CAST(:session_id AS uuid)"),
+                {"file_id": new_file_id, "session_id": normalized_id},
+            )
         db.session.commit()
         material = _get_lecture_material(normalized_id)
         material = dict(material) if material else None
@@ -503,7 +658,11 @@ def upload_lecturer_session_material(session_id):
             and material["extension"] == "pdf"
         ):
             material["previewUrl"] = material["fileUrl"]
-        return jsonify({"material": _serialize_lecture_material(material)}), 201
+        return jsonify({
+            "material": _serialize_lecture_material(material),
+            "uploaded": {"fileId": new_file_id, "fileName": original_filename, "extension": extension.lstrip("."),
+                         "presentable": extension == ".pdf", "presenting": bool(presenting)},
+        }), 201
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception("Failed to upload session lecture material")

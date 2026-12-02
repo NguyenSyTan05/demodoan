@@ -60,7 +60,7 @@ SCHEMA = [
     """CREATE TABLE sessions (session_id TEXT PRIMARY KEY, class_id TEXT NOT NULL,
        session_title TEXT NOT NULL DEFAULT 'Buoi hoc',
        status TEXT NOT NULL DEFAULT 'SCHEDULED', join_code TEXT NOT NULL UNIQUE,
-       started_at TEXT, ended_at TEXT, delivery_mode TEXT, schedule_id TEXT)""",
+       started_at TEXT, ended_at TEXT, delivery_mode TEXT, schedule_id TEXT, presenting_file_id TEXT)""",
     """CREATE TABLE class_schedules (schedule_id TEXT PRIMARY KEY, end_time TEXT)""",
     # Subset of db.sql student_sessions used by /auth/student/sessions/<id>/join|leave.
     """CREATE TABLE student_sessions (student_session_id INTEGER PRIMARY KEY, student_id INTEGER,
