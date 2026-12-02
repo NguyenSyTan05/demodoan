@@ -96,16 +96,16 @@ mình đồng ý khi giảng viên muốn share định dạng khác nên đổi
 
 **Mục 7 · Room và câu hỏi nhanh chưa có tiếng Anh** · cỡ M · Q5: ngôn ngữ theo nút VI/EN ở thanh trên, như phòng sinh viên
 - Hiện trạng: thanh nút, hộp "Phát câu hỏi nhanh", danh sách người tham gia và "Mời ra" đều là chữ cố định tiếng Việt; phòng sinh viên đã dùng hàm `t(vi, en)`.
-- [x] (2026-12-02, COMMIT) Dùng chung cơ chế dịch (`lib/language.ts`, hàm `t`) — đã dịch LecturerClassroomView, LecturerQuickPoll, ParticipantsDialog, PresentFilesDialog và màn hình dự phòng của /room cho `LecturerClassroomView`, `LecturerQuickPoll`, `ParticipantsDialog` và thông báo lỗi
-- [x] (2026-12-02, COMMIT) Kiểm tra chữ tiếng Anh dài không làm vỡ nút trên điện thoại — audit 11 cỡ màn hình đạt
-- [x] (2026-12-02, COMMIT) Test tự động đếm chuỗi tiếng Việt còn sót; `npm run audit:responsive` — `npm run check:i18n` (script scripts/check-room-i18n.mjs) và audit
+- [x] (2026-12-02, fecf507) Dùng chung cơ chế dịch (`lib/language.ts`, hàm `t`) — đã dịch LecturerClassroomView, LecturerQuickPoll, ParticipantsDialog, PresentFilesDialog và màn hình dự phòng của /room cho `LecturerClassroomView`, `LecturerQuickPoll`, `ParticipantsDialog` và thông báo lỗi
+- [x] (2026-12-02, fecf507) Kiểm tra chữ tiếng Anh dài không làm vỡ nút trên điện thoại — audit 11 cỡ màn hình đạt
+- [x] (2026-12-02, fecf507) Test tự động đếm chuỗi tiếng Việt còn sót; `npm run audit:responsive` — `npm run check:i18n` (script scripts/check-room-i18n.mjs) và audit
 
 **Mục 8 · Khung câu hỏi nhanh di chuyển được** · cỡ M
 - Hiện trạng: khung "CÂU HỎI NHANH" (`LecturerPollStage` trong `app/room/LecturerQuickPoll.tsx`) nổi cố định, che giữa slide.
-- [x] (2026-12-02, COMMIT) Kéo bằng chuột và cảm ứng (kéo ở thanh tiêu đề), nhớ vị trí, không kéo ra ngoài màn hình — làm thành FloatingPanel dùng chung
-- [x] (2026-12-02, COMMIT) Nút "Đưa về vị trí mặc định" và nút thu nhỏ; hỗ trợ phím mũi tên
-- [x] (2026-12-02, COMMIT) Khi đổi cỡ hoặc xoay màn hình, tự kéo khung trở lại vùng nhìn
-- [x] (2026-12-02, COMMIT) Kiểm chứng: chuột, cảm ứng, xoay màn hình; audit 11 cỡ — đã kiểm bằng trình duyệt thật: kéo, giữ trong khung, phím mũi tên, nhớ sau khi tải lại, đưa về mặc định; chưa thử cảm ứng thật trên điện thoại
+- [x] (2026-12-02, fecf507) Kéo bằng chuột và cảm ứng (kéo ở thanh tiêu đề), nhớ vị trí, không kéo ra ngoài màn hình — làm thành FloatingPanel dùng chung
+- [x] (2026-12-02, fecf507) Nút "Đưa về vị trí mặc định" và nút thu nhỏ; hỗ trợ phím mũi tên
+- [x] (2026-12-02, fecf507) Khi đổi cỡ hoặc xoay màn hình, tự kéo khung trở lại vùng nhìn
+- [x] (2026-12-02, fecf507) Kiểm chứng: chuột, cảm ứng, xoay màn hình; audit 11 cỡ — đã kiểm bằng trình duyệt thật: kéo, giữ trong khung, phím mũi tên, nhớ sau khi tải lại, đưa về mặc định; chưa thử cảm ứng thật trên điện thoại
 
 ### Nhóm C — Thu nhỏ room
 
