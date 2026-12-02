@@ -2,7 +2,7 @@
 
 Bản chỉnh sửa được của `docs/Duyen_plan.docx` (nguồn: `Duyen_test.docx`). Quy ước tích như các kế hoạch khác: làm xong và test pass thì đổi `- [ ]` thành `- [x]` kèm ngày và mã commit.
 
-Cập nhật: 2026-12-02 · Trạng thái: **Cả 3 nhóm (mục 3–8 và 20) đã code và commit 2026-12-02; migration 011 đã áp lên Neon; người dùng đã thử tay nhóm A + B; còn: thử tay mục 20 (micro/phụ đề khi thu nhỏ, điện thoại), chạy test ai-service đầy đủ**
+Cập nhật: 2026-12-02 · Trạng thái: **Cả 3 nhóm (mục 3–8 và 20) đã code và commit 2026-12-02; migration 011 đã áp lên Neon; người dùng đã thử tay nhóm A + B; **test ai-service tổng đã chạy (2026-12-02): 432 pass + 2 xfail, 1 test cũ sai thứ tự đã sửa, chạy lại auth + qa: 235 pass**; còn: thử tay mục 20 (micro/phụ đề khi thu nhỏ, điện thoại)**
 
 ## Cách dùng file này
 Bạn ghi thông tin vào các ô **"Trả lời / ghi chú"** ở mục 1 và dưới từng mục; mình đọc file này rồi mới bắt đầu code. Chỗ nào để trống mình sẽ dùng **mặc định** ghi bên cạnh (hoặc hỏi lại nếu là thông tin không đoán được như mục 3).

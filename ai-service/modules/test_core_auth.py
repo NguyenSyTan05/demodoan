@@ -566,7 +566,8 @@ def test_allow_closed_sends_flag_to_flask_and_is_cached_separately(fake_flask):
 
 def test_student_cannot_delete_someone_elses_question(raw_client):
     """Sinh viên chỉ xóa được câu hỏi của chính mình; câu của người khác -> 403 not_question_owner."""
-    r = raw_client.request("DELETE", f"/api/v1/questions/q1?session={ROOM}", headers=bearer("sinh_vien"))
+    # id riêng, không dùng "q1": các test khác tạo q1 cho chính sinh viên này trong cùng phòng nên bộ nhớ chủ sở hữu dùng chung giữa các test
+    r = raw_client.request("DELETE", f"/api/v1/questions/question-of-another-student?session={ROOM}", headers=bearer("sinh_vien"))
     assert r.status_code == 403, r.text
     assert r.json()["detail"] == {"code": "not_question_owner"}
 
