@@ -11,10 +11,50 @@ chỉ giữ MAX_DECKS bộ gần nhất (xem lifespan) để không phình bộ 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 MAX_PDF_BYTES = 20 * 1024 * 1024
 MAX_DECKS = 10
+
+# Nét bút của giảng viên (tọa độ chuẩn hóa 0..1000 theo khung trang slide) gửi cho sinh viên xem.
+PEN_COLORS = frozenset({"#2563eb", "#facc15", "#ef4444", "#16a34a", "#111827"})
+MAX_PEN_STROKES = 300          # số nét tối đa mỗi trang
+MAX_PEN_POINTS = 6000          # tổng số điểm tối đa mỗi trang
+MAX_PEN_PAGES = 500            # số trang tối đa có nét vẽ trong một bộ slide
+PEN_COORD_MIN, PEN_COORD_MAX = -50.0, 1050.0
+
+
+def sanitize_strokes(raw) -> list[dict] | None:
+    """Kiểm tra và chuẩn hóa danh sách nét bút; trả None nếu dữ liệu không hợp lệ.
+    Mỗi nét: {"color": <màu cho phép>, "points": "x,y x,y ..."} (chuỗi số, không nhận gì khác)."""
+    if not isinstance(raw, list) or len(raw) > MAX_PEN_STROKES:
+        return None
+    cleaned: list[dict] = []
+    total = 0
+    for item in raw:
+        if not isinstance(item, dict) or item.get("color") not in PEN_COLORS:
+            return None
+        points = item.get("points")
+        if not isinstance(points, str) or not points or len(points) > 200_000:
+            return None
+        pairs = points.split(" ")
+        total += len(pairs)
+        if total > MAX_PEN_POINTS:
+            return None
+        normalized = []
+        for pair in pairs:
+            xy = pair.split(",")
+            if len(xy) != 2:
+                return None
+            try:
+                x, y = float(xy[0]), float(xy[1])
+            except ValueError:
+                return None
+            if not (PEN_COORD_MIN <= x <= PEN_COORD_MAX and PEN_COORD_MIN <= y <= PEN_COORD_MAX):
+                return None
+            normalized.append(f"{round(x, 1)},{round(y, 1)}")
+        cleaned.append({"color": item["color"], "points": " ".join(normalized)})
+    return cleaned
 
 
 @dataclass
@@ -23,6 +63,7 @@ class SlideDeck:
     filename: str = ""
     version: int = 0
     page: int = 1
+    pen: dict[int, list] = field(default_factory=dict)  # trang -> nét bút của giảng viên
 
     @property
     def has_file(self) -> bool:
@@ -33,9 +74,23 @@ class SlideDeck:
         self.filename = filename
         self.version += 1
         self.page = 1
+        self.pen = {}
 
     def set_page(self, page: int) -> None:
         self.page = max(1, page)
+
+    def set_pen(self, page: int, strokes: list[dict]) -> bool:
+        """Thay toàn bộ nét của một trang. False nếu vượt giới hạn số trang có nét."""
+        if strokes:
+            if page not in self.pen and len(self.pen) >= MAX_PEN_PAGES:
+                return False
+            self.pen[page] = strokes
+        else:
+            self.pen.pop(page, None)
+        return True
+
+    def pen_for(self, page: int) -> list[dict]:
+        return self.pen.get(page, [])
 
     def state(self) -> dict:
         return {
@@ -44,4 +99,5 @@ class SlideDeck:
             "filename": self.filename,
             "version": self.version,
             "page": self.page,
+            "pen": self.pen_for(self.page),
         }

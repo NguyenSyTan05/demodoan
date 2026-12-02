@@ -65,7 +65,7 @@ def test_ws_receives_state_upload_and_page(api_client):
         assert state["type"] == "state" and state["has_file"] and state["version"] == 1
 
         assert api_client.post(f"/api/v1/slides/event?session={DECK_WS}", json={"slide_number": 3}).status_code == 200
-        assert ws.receive_json() == {"type": "page", "page": 3}
+        assert ws.receive_json() == {"type": "page", "page": 3, "pen": []}
 
         # phiên khác không nhận gì: tin kế tiếp của nó là state của chính nó khi upload
         assert api_client.post(f"/api/v1/slides/file?session={DECK_OTHER}", content=PDF, headers=HEAD).status_code == 200
@@ -78,3 +78,59 @@ def test_late_joiner_gets_current_page(api_client):
     with api_client.websocket_connect(f"/api/v1/ws/slides?session={DECK_LATE}") as ws:
         snap = ws.receive_json()
         assert snap["has_file"] and snap["page"] == 5
+
+
+# ---- Nét bút của giảng viên (mục 6 kế hoạch Duyên) ----------------------------------------------
+
+DECK_PEN = sid("deck-pen")
+DECK_PEN_LATE = sid("deck-pen-late")
+STROKE = {"color": "#2563eb", "points": "10.0,20.0 30.5,40.0 100.0,100.0"}  # đã ở dạng chuẩn hóa (1 chữ số thập phân)
+
+
+def test_pen_is_broadcast_stored_per_page_and_sent_to_late_joiners(api_client):
+    assert api_client.post(f"/api/v1/slides/file?session={DECK_PEN}", content=PDF, headers=HEAD).status_code == 200
+    with api_client.websocket_connect(f"/api/v1/ws/slides?session={DECK_PEN}") as ws:
+        assert ws.receive_json()["type"] == "state"
+        r = api_client.post(f"/api/v1/slides/pen?session={DECK_PEN}", json={"page": 1, "strokes": [STROKE]})
+        assert r.status_code == 200 and r.json() == {"page": 1, "strokes": 1}
+        assert ws.receive_json() == {"type": "pen", "page": 1, "strokes": [STROKE]}
+
+        # đổi sang trang 2 chưa có nét: tin "page" mang nét rỗng; quay lại trang 1 thì có lại nét cũ
+        assert api_client.post(f"/api/v1/slides/event?session={DECK_PEN}", json={"slide_number": 2}).status_code == 200
+        assert ws.receive_json() == {"type": "page", "page": 2, "pen": []}
+        assert api_client.post(f"/api/v1/slides/event?session={DECK_PEN}", json={"slide_number": 1}).status_code == 200
+        assert ws.receive_json() == {"type": "page", "page": 1, "pen": [STROKE]}
+
+        # xóa nét
+        assert api_client.post(f"/api/v1/slides/pen?session={DECK_PEN}", json={"page": 1, "strokes": []}).status_code == 200
+        assert ws.receive_json() == {"type": "pen", "page": 1, "strokes": []}
+
+
+def test_pen_late_joiner_state_and_reset_on_new_file(api_client):
+    assert api_client.post(f"/api/v1/slides/file?session={DECK_PEN_LATE}", content=PDF, headers=HEAD).status_code == 200
+    assert api_client.post(f"/api/v1/slides/pen?session={DECK_PEN_LATE}", json={"page": 1, "strokes": [STROKE]}).status_code == 200
+    assert api_client.get(f"/api/v1/slides/state?session={DECK_PEN_LATE}").json()["pen"] == [STROKE]
+    with api_client.websocket_connect(f"/api/v1/ws/slides?session={DECK_PEN_LATE}") as ws:
+        assert ws.receive_json()["pen"] == [STROKE]
+    # đổi file trình chiếu -> xóa hết nét cũ
+    assert api_client.post(f"/api/v1/slides/file?session={DECK_PEN_LATE}", content=PDF + b"x", headers=HEAD).status_code == 200
+    assert api_client.get(f"/api/v1/slides/state?session={DECK_PEN_LATE}").json()["pen"] == []
+
+
+def test_pen_rejects_bad_strokes(api_client):
+    bad_payloads = [
+        [{"color": "red", "points": "1,1 2,2"}],                       # màu không cho phép
+        [{"color": "#2563eb", "points": "1,1 javascript:alert(1)"}],   # không phải số
+        [{"color": "#2563eb", "points": "1,1 2000,2"}],                # ngoài khung
+        [{"color": "#2563eb", "points": ""}],
+        [{"color": "#2563eb"}],
+        ["not-a-dict"],
+        [{"color": "#2563eb", "points": " ".join(["1,1"] * 6001)}],    # quá nhiều điểm
+    ]
+    for strokes in bad_payloads:
+        r = api_client.post(f"/api/v1/slides/pen?session={DECK_PEN}", json={"page": 1, "strokes": strokes})
+        assert r.status_code == 422, (strokes, r.status_code)
+    assert api_client.post(f"/api/v1/slides/pen?session={DECK_PEN}", json={"page": 0, "strokes": []}).status_code == 422
+    too_many = [STROKE] * 301
+    assert api_client.post(f"/api/v1/slides/pen?session={DECK_PEN}", json={"page": 1, "strokes": too_many}).status_code == 422
+

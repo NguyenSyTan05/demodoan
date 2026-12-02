@@ -21,10 +21,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from core.auth import ANY_MEMBER, LECTURER_ONLY, authenticate_ws, require_room_access, ws_accept_protocol
 from core.session_scope import normalize_session, session_param
 from modules.qa.qa_broadcast import QAConnectionManager
-from modules.slides.deck_store import MAX_PDF_BYTES, SlideDeck
+from modules.slides.deck_store import MAX_PDF_BYTES, SlideDeck, sanitize_strokes
 
 from modules.qa.question_store import QuestionStore
 from modules.slides.schema import (
+    PenRequest,
     SlideEngagementResponse,
     SlideEventOutput,
     SlideEventRequest,
@@ -58,8 +59,23 @@ async def record_slide_event(
     deck: SlideDeck = request.app.state.slide_decks.get(session)
     deck.set_page(payload.slide_number)
     manager: QAConnectionManager = request.app.state.slide_manager
-    await manager.broadcast({"type": "page", "page": deck.page}, session)
+    await manager.broadcast({"type": "page", "page": deck.page, "pen": deck.pen_for(deck.page)}, session)
     return SlideEventOutput(**record.__dict__)
+
+
+@router.post("/api/v1/slides/pen", dependencies=[Depends(require_room_access(LECTURER_ONLY))])
+async def set_slide_pen(payload: PenRequest, request: Request, session: str = Depends(session_param)):
+    """Giảng viên gửi toàn bộ nét bút của MỘT trang (danh sách rỗng = xóa nét). Sinh viên chỉ xem.
+    Dữ liệu bị kiểm tra chặt (màu cho phép, tọa độ số trong khung, giới hạn số nét/điểm)."""
+    strokes = sanitize_strokes(payload.strokes)
+    if strokes is None:
+        raise HTTPException(status_code=422, detail="Nét bút không hợp lệ")
+    deck: SlideDeck = request.app.state.slide_decks.get(session)
+    if not deck.set_pen(payload.page, strokes):
+        raise HTTPException(status_code=413, detail="Quá nhiều trang có nét bút")
+    manager: QAConnectionManager = request.app.state.slide_manager
+    await manager.broadcast({"type": "pen", "page": payload.page, "strokes": deck.pen_for(payload.page)}, session)
+    return {"page": payload.page, "strokes": len(strokes)}
 
 
 @router.get(
