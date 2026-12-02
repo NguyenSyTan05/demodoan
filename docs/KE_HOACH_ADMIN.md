@@ -34,16 +34,16 @@ Lỗ hổng phải vá trước khi cho dùng rộng:
 - Nhãn trong giao diện còn là `Admin / Editor / User` (xem Bước 3).
 
 ## Quyết định thiết kế bổ sung
-**Người dùng đã chốt 2026-12-01 (mục 1, 3, 4); mục 2 chưa trả lời → tạm dùng mặc định.**
+**Người dùng đã chốt cả 6 mục (2026-12-01 mục 1, 3, 4; 2026-12-02 mục 2 chọn cách A và mục 6 chọn phương án 1).**
 
 1. **Xóa hai bước (đã chốt):**
    - **Bước 1 — bấm "Xóa" ở tài khoản đang hoạt động:** hộp thoại **hiện trước dữ liệu của tài khoản**, ví dụ giảng viên: "Giảng viên này hiện đã có 3 lớp học, 12 buổi học, 5 tài liệu"; sinh viên: "đang ở 2 lớp, đã tham gia 7 buổi học, đã gửi 15 câu hỏi". Nếu đồng ý thì tài khoản bị **vô hiệu hóa** (không đăng nhập được, dữ liệu vẫn giữ nguyên, khôi phục được bằng "Kích hoạt lại").
    - **Bước 2 — bấm "Xóa" lần nữa ở tài khoản đã vô hiệu hóa (nằm trong mục/cột "Đã vô hiệu hóa"):** **xóa vĩnh viễn toàn bộ dữ liệu của tài khoản đó trong hệ thống** và **giải phóng email** (cùng số điện thoại, mã sinh viên/giảng viên) để có thể tạo tài khoản mới bằng email đó. Không hoàn tác được nên cần xác nhận mạnh (gõ lại email của tài khoản).
-2. **Hiệu lực ngay khi vô hiệu hóa (chưa trả lời, tạm dùng mặc định):** thêm cột `token_version` ở ba bảng, đưa vào JWT lúc đăng nhập và kiểm ở mỗi request. Đổi vai trò, đổi mật khẩu, vô hiệu hóa → tăng `token_version`, mọi phiên cũ bị 401. (Phương án nhẹ hơn: chỉ kiểm `is_active`, chấp nhận token cũ còn sống tới khi hết hạn.)
+2. **Hiệu lực ngay khi vô hiệu hóa (đã chốt: cách A):** thêm cột `token_version` ở ba bảng, đưa vào JWT lúc đăng nhập và kiểm ở mỗi request. Đổi vai trò, đổi mật khẩu, vô hiệu hóa → tăng `token_version`, mọi phiên cũ bị 401. (Phương án nhẹ hơn: chỉ kiểm `is_active`, chấp nhận token cũ còn sống tới khi hết hạn.)
 3. **Quy tắc bắt buộc (đã chốt):** không cho **tự xóa / vô hiệu hóa / hạ vai trò chính mình**; không cho xóa hoặc vô hiệu hóa **admin** qua chức năng này và luôn còn ít nhất một admin hoạt động.
 4. **Vai trò (đã chốt):** chỉ đổi giữa **giảng viên ↔ sinh viên**. Không gán/bỏ vai trò admin qua giao diện; admin mới tạo bằng "Thêm tài khoản" như hiện tại.
 5. Email là duy nhất **trên cả ba bảng** (kiểm trong cùng transaction, khóa tư vấn theo email để tránh đua).
-6. **Nhật ký (`audit_logs`) khi xóa vĩnh viễn:** mặc định **giữ** các dòng nhật ký (khóa ngoại tự về NULL) nhưng **xóa email/tên khỏi `actor_email`, `entity_name`, `details`** của những dòng liên quan tài khoản đó, và ghi một dòng "xóa vĩnh viễn tài khoản <mã ẩn>" do admin thực hiện. (Cần nhóm xác nhận nếu muốn giữ nguyên email trong nhật ký.)
+6. **Nhật ký (`audit_logs`) khi xóa vĩnh viễn (đã chốt: phương án 1):** **giữ** các dòng nhật ký (khóa ngoại tự về NULL) nhưng **xóa email/tên khỏi `actor_email`, `entity_name`, `details`** của những dòng liên quan tài khoản đó, và ghi một dòng "xóa vĩnh viễn tài khoản <mã ẩn>" do admin thực hiện.
 
 ## Bước 0 — Cập nhật DB (migration 011) — làm đầu tiên
 - [ ] `backend/migrations/011_account_admin.sql` (cập nhật cả `db.sql`, `schema_features.OPTIONAL_SCHEMA`):
