@@ -58,7 +58,15 @@ function RecordingButton({ t, onText, onError, disabled }: {
     let stream: MediaStream | undefined;
     setState("opening");
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          sampleRate: { ideal: 16000 },
+        },
+      });
       if (signal?.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
       const mic = new MediaRecorder(stream);
       recorder.current = mic;

@@ -7,6 +7,11 @@ Dùng app tối thiểu + SpeechEngine/dịch giả lập, nên KHÔNG nạp Whi
 
 from __future__ import annotations
 
+import asyncio
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from fastapi import FastAPI
@@ -149,3 +154,193 @@ def test_invalid_format_rejected(env):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"{URL}?session=ok&fmt=mp3"):
             pass
+
+
+def test_audio_queue_overflow_is_counted_and_keeps_newest_utterance():
+    rooms = RoomRegistry()
+    queue = asyncio.Queue(maxsize=1)
+    old_audio = np.zeros(800, dtype=np.float32)
+    new_audio = np.ones(800, dtype=np.float32)
+
+    assert not lt_router._enqueue_utterance(queue, rooms, old_audio, "vi")
+    assert lt_router._enqueue_utterance(queue, rooms, new_audio, "en")
+    audio, language = queue.get_nowait()
+
+    assert audio is new_audio and language == "en"
+    assert rooms.metrics_snapshot() == {
+        "active_rooms": 0,
+        "connected_websockets": 0,
+        "audio_queue_dropped_total": 1,
+        "stt_attempts_total": 0,
+        "stt_accepted_total": 0,
+        "stt_latency_ms": {"p50": 0.0, "p95": 0.0, "p99": 0.0},
+    }
+    rooms.record_stt_attempt(12.5, accepted=True)
+    rooms.record_stt_attempt(100.0, accepted=False)
+    metrics = rooms.metrics_snapshot()
+    assert metrics["stt_attempts_total"] == 2
+    assert metrics["stt_accepted_total"] == 1
+    assert metrics["stt_latency_ms"] == {"p50": 12.5, "p95": 100.0, "p99": 100.0}
+
+
+def test_runtime_metrics_exposes_live_stt_observability():
+    from main import runtime_metrics
+
+    rooms = RoomRegistry()
+    rooms.record_audio_queue_drop()
+    rooms.record_stt_attempt(80.0, accepted=True)
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(embedding_batcher=None, live_rooms=rooms),
+        ),
+    )
+
+    payload = asyncio.run(runtime_metrics(request))
+
+    assert payload["live_translate"]["audio_queue_dropped_total"] == 1
+    assert payload["live_translate"]["stt_attempts_total"] == 1
+    assert payload["live_translate"]["stt_accepted_total"] == 1
+    assert payload["live_translate"]["stt_latency_ms"]["p95"] == 80.0
+
+
+@pytest.mark.parametrize("payload", [[], None, "hello", 123])
+def test_non_object_control_message_does_not_disconnect(env, payload):
+    client, _ = env
+    with client.websocket_connect(f"{URL}?session=control-room") as viewer:
+        viewer.send_json(payload)
+        viewer.send_json({"action": "ping"})
+        assert viewer.receive_json() == {"type": "pong"}
+
+
+def test_queued_audio_keeps_language_selected_when_recorded(env):
+    client, app = env
+    started = threading.Event()
+    release = threading.Event()
+
+    class BlockingEngine(FakeEngine):
+        def transcribe(self, audio, language=None):
+            if not self.calls:
+                started.set()
+                if not release.wait(timeout=5):
+                    raise TimeoutError("test did not release STT")
+            return super().transcribe(audio, language)
+
+    engine = BlockingEngine()
+    app.state.speech_engine = engine
+    with client.websocket_connect(
+        f"{URL}?session=queued-language&role=lecturer&fmt=pcm16&lang=en&progressive=1",
+    ) as lecturer:
+        try:
+            say_one_sentence(lecturer)
+            assert started.wait(timeout=2)
+            say_one_sentence(lecturer)
+            lecturer.send_json({"action": "set_language", "language": "vi"})
+            assert lecturer.receive_json() == {"type": "language_changed", "language": "vi"}
+        finally:
+            release.set()
+        received = [lecturer.receive_json() for _ in range(4)]
+        assert sum(message["type"] == "final" for message in received) == 2
+    assert engine.languages == ["en", "en"]
+
+
+def test_slow_translation_is_bounded_ordered_and_leaves_threads_for_stt(monkeypatch):
+    """A blocked translator must not take every executor thread or create unlimited tasks."""
+    release = threading.Event()
+    translating = threading.Event()
+
+    def slow_translate(text, source, target):
+        translating.set()
+        if not release.wait(timeout=5):
+            raise TimeoutError("test did not release translation")
+        return "xin chào cả lớp"
+
+    monkeypatch.setattr(lt_router.ai_service, "transcript_text", slow_translate)
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=2))
+        state = SimpleNamespace(speech_engine=FakeEngine(), live_rooms=RoomRegistry())
+        audio = np.full(SR, 0.1, dtype=np.float32)
+        pending: set[asyncio.Task] = set()
+        other_pending: set[asyncio.Task] = set()
+        overflow = None
+        try:
+            await lt_router._process_utterance(state, "room", audio, "en", pending)
+            assert await asyncio.to_thread(translating.wait, 1)
+            for _ in range(lt_router.MAX_PENDING_TRANSLATIONS - 1):
+                await asyncio.wait_for(
+                    lt_router._process_utterance(state, "room", audio, "en", pending), timeout=1,
+                )
+            assert len(pending) == lt_router.MAX_PENDING_TRANSLATIONS
+            overflow = asyncio.create_task(
+                lt_router._process_utterance(state, "room", audio, "en", pending),
+            )
+            await asyncio.sleep(0)
+            assert not overflow.done()
+            # Another room still transcribes while this room waits for translation capacity.
+            await asyncio.wait_for(
+                lt_router._process_utterance(state, "other", audio, "en", other_pending), timeout=1,
+            )
+            assert state.speech_engine.calls == lt_router.MAX_PENDING_TRANSLATIONS + 1
+        finally:
+            release.set()
+            if overflow is not None:
+                await overflow
+            await asyncio.gather(*tuple(pending), *tuple(other_pending))
+        history = state.live_rooms.room("room").history
+        assert [item["segment_id"] for item in history] == list(
+            range(1, lt_router.MAX_PENDING_TRANSLATIONS + 2),
+        )
+
+    asyncio.run(scenario())
+
+
+def test_shared_stt_backpressure_waits_outside_executor(monkeypatch):
+    """Other rooms wait asynchronously instead of occupying the thread pool behind the shared model."""
+    first_started = threading.Event()
+    second_started = threading.Event()
+    release = threading.Event()
+    active_lock = threading.Lock()
+    active = 0
+    peak_active = 0
+    started_calls = 0
+
+    class BlockingEngine(FakeEngine):
+        def transcribe(self, audio, language=None):
+            nonlocal active, peak_active, started_calls
+            with active_lock:
+                started_calls += 1
+                call = started_calls
+                active += 1
+                peak_active = max(peak_active, active)
+            (first_started if call == 1 else second_started).set()
+            if not release.wait(timeout=5):
+                raise TimeoutError("test did not release STT")
+            with active_lock:
+                active -= 1
+            return super().transcribe(audio, language)
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=2))
+        state = SimpleNamespace(speech_engine=BlockingEngine(), live_rooms=RoomRegistry())
+        audio = np.full(SR, 0.1, dtype=np.float32)
+        pending_a: set[asyncio.Task] = set()
+        pending_b: set[asyncio.Task] = set()
+        first = asyncio.create_task(lt_router._process_utterance(state, "room-a", audio, "en", pending_a))
+        try:
+            assert await asyncio.wait_for(asyncio.to_thread(first_started.wait, 1), timeout=2)
+            second = asyncio.create_task(lt_router._process_utterance(state, "room-b", audio, "en", pending_b))
+            await asyncio.sleep(0.05)
+            # This unrelated task still gets an executor thread while room-b waits.
+            assert await asyncio.wait_for(asyncio.to_thread(lambda: "executor-free"), timeout=1) == "executor-free"
+            assert not second_started.is_set()
+        finally:
+            release.set()
+        await asyncio.gather(first, second)
+        await asyncio.gather(*tuple(pending_a), *tuple(pending_b))
+        assert second_started.is_set()
+        assert peak_active == 1
+
+    monkeypatch.setattr(lt_router.ai_service, "transcript_text", lambda text, source, target: "xin chào cả lớp")
+    asyncio.run(scenario())

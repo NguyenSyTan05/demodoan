@@ -1,22 +1,10 @@
 """
 speech_engine.py (modules/live_translate)
 ===========================================
-Lớp STT hoán đổi được (`SpeechEngine`). Hiện có một triển khai: `WhisperEngine`
-(faster-whisper / CTranslate2). Muốn dùng model Whisper đã fine-tune của tan-main, chỉ cần
-trỏ biến môi trường WHISPER_MODEL_PATH tới thư mục CT2 (có model.bin) — không phải sửa router.
-
-Nguồn gốc (theo CLAUDE.md):
-- [EXISTING] faster-whisper, model nền Systran/faster-whisper-small.
-- [EXISTING / từ tan-main] tham số giải mã (beam 2, repetition_penalty 1.2, no_repeat_ngram 3,
-  Silero VAD có đệm 400 ms, prompt tiếng Việt) trong unified_speech_recognizer.py.
-- [CUSTOM — điều chỉnh của nhóm]
-  * Chọn thiết bị bằng ctranslate2 và KIỂM TRA thật bằng một lần giải mã thử; nếu thiếu
-    cuBLAS/cuDNN thì tự lùi về CPU int8 (bản gốc chọn bằng torch.cuda hoặc chỉ bắt lỗi lúc nạp).
-  * initial_prompt (VI_INITIAL_PROMPT) chỉ dùng khi ép language="vi"; hotwords giúp từ chuyên ngành CNTT.
-  * Model mặc định: Whisper large-v3-turbo (bản CT2 cục bộ trained_models/stt/whisper-large-v3-turbo-ct2 hoặc HF).
-    Đặt WHISPER_HF_REPO để chọn repo khác (vd Systran/faster-whisper-small cho máy CPU yếu).
-    Hai model fine-tune model_vi_ct2/model_en_ct2 chỉ dùng khi WHISPER_FORCE_LEGACY_CT2=1.
-  * Cho phép ép ngôn ngữ: bỏ bước nhận diện ngôn ngữ, đo thực tế nhanh ~2 lần trên CPU.
+STT qua `faster-whisper` / CTranslate2, dùng chung cho mic trực tiếp và file âm thanh.
+- Đoạn ngắn dùng một lượt encoder, có thể giải mã lại khi độ tin cậy thấp.
+- Silero VAD loại khoảng lặng trước nhận dạng; nhánh giải mã chuẩn có lần thử lại không VAD.
+- Hỗ trợ model local, GPU và dự phòng CPU khi không nạp được GPU.
 """
 
 from __future__ import annotations
@@ -35,43 +23,15 @@ from modules.live_translate.audio_utils import is_high_freq_noise, preprocess_au
 
 logger = logging.getLogger("classbridge.speech_engine")
 
-_cuda_failed = False  # nhớ lỗi CUDA trong suốt vòng đời tiến trình
+_cuda_failed = False
 _AI_SERVICE_ROOT = Path(__file__).resolve().parents[2]
 
 
-VI_INITIAL_PROMPT = (
-    "Nội dung bài giảng bằng tiếng Việt, có thể có giọng Bắc, Trung hoặc Nam. "
-    "Các từ chuyên ngành công nghệ thông tin: deadlock, semaphore, mutex, thread, "
-    "cấu trúc dữ liệu, thuật toán, hệ điều hành, lập trình, kiến trúc hệ thống."
-)
-
-# Hotwords: truyền vào faster-whisper để boost xác suất các từ dễ bị nhầm.
-# Cách hoạt động: Whisper tăng logprob cho token của những từ này trong beam search
-# → model tự output đúng, không cần post-process regex thủ công.
-VI_HOTWORDS = (
-    "độ trễ trước cấu trúc chương trình trực tiếp trọng lực "
-    "xử lý xuất sắc hiệu suất giai đoạn "
-    "dữ liệu lớp học lập trình viên kiến trúc "
-    "deadlock semaphore mutex thread "
-    "hệ thống phân tán cơ sở dữ liệu thuật toán "
-    "triển khai truy xuất giao diện thông lượng"
-)
-
-EN_HOTWORDS = (
-    "deadlock semaphore mutex thread process "
-    "distributed system database algorithm "
-    "latency throughput architecture deployment "
-    "structured query language operating system"
-)
-
-
-# Ngưỡng avg_logprob tối thiểu để giữ một đoạn. -0.78 quá gắt với giọng có accent / phòng ồn nên mặc định -1.0;
-# chỉnh bằng biến môi trường STT_MIN_LOGPROB sau khi đo trên ghi âm lớp học thật.
-def _min_logprob() -> float:
+def _min_logprob(default: float = -1.0) -> float:
     try:
-        return float(os.getenv("STT_MIN_LOGPROB", "-1.0"))
+        return float(os.getenv("STT_MIN_LOGPROB", str(default)))
     except ValueError:
-        return -1.0
+        return default
 
 
 def _keep_segment(s, max_no_speech: float = 0.85) -> bool:
@@ -83,21 +43,21 @@ def _keep_segment(s, max_no_speech: float = 0.85) -> bool:
     if nsp >= max_no_speech:
         return False
     if cr > 2.4:
-        return False  # chuỗi lặp (temperature=0 không có fallback)
-    if lp < _min_logprob():
-        return False  # tiếng xì xào nền / tạp âm phòng họp có độ tự tin rất thấp
+        return False
+    if lp < _min_logprob(-1.0):
+        return False
     if nsp >= 0.60 and lp < -0.55:
-        return False  # vừa nghi không có tiếng nói vừa logprob thấp
+        return False
     return True
 
 
 @dataclass
 class SpeechResult:
     text: str
-    language: str | None          # ngôn ngữ Whisper phát hiện/được ép ("en", "vi", ...)
+    language: str | None
     language_prob: float
-    no_speech_prob: float         # lớn nhất trong các đoạn giữ lại
-    avg_logprob: float            # trung bình các đoạn giữ lại
+    no_speech_prob: float
+    avg_logprob: float
     duration: float
 
 
@@ -151,7 +111,7 @@ class WhisperEngine:
         self,
         model_path: str | None = None,
         en_model_path: str | None = None,
-        beam_size: int = 2,
+        beam_size: int | None = None,
         device: str = "auto",
     ) -> None:
         self._explicit_init_path = model_path
@@ -162,13 +122,15 @@ class WhisperEngine:
             or None
         )
         self.en_model_path = en_model_path or os.getenv("WHISPER_EN_MODEL_PATH") or None
-        self.beam_size = beam_size
+        env_beam = int(os.getenv("WHISPER_BEAM_SIZE", "1"))
+        self.beam_size = max(1, beam_size if beam_size is not None else env_beam)
         self.requested_device = os.getenv("WHISPER_DEVICE", device).lower()
         self.device = "cpu"
         self.compute_type = "int8"
         self.model = None
         self.en_model = None
         self._vi_source: str | None = None
+        self._tok_cache: dict[tuple[int, str], tuple[object, list[int], list[int]]] = {}
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------
@@ -187,13 +149,18 @@ class WhisperEngine:
         return None
 
     def _resolve_source(self) -> str:
+        if os.getenv("WHISPER_FAST_MODEL") == "1":
+            fast_cls = self._first_existing_dir([
+                _AI_SERVICE_ROOT / "trained_models" / "stt" / "whisper-small-classroom-ct2",
+            ])
+            if fast_cls:
+                return str(fast_cls)
+
         local_turbo = self._first_existing_dir([
             _AI_SERVICE_ROOT / "trained_models" / "stt" / "whisper-large-v3-turbo-ct2",
         ])
         has_local_turbo = bool(local_turbo and os.path.isfile(os.path.join(local_turbo, "model.bin")))
 
-        # Nếu .env cũ còn lưu đường dẫn model_vi_ct2 (bị lỗi nhãn manifest) trong khi đã có Large-v3-Turbo,
-        # tự động ưu tiên Large-v3-Turbo trừ khi cố ý bật WHISPER_FORCE_LEGACY_CT2=1 hoặc truyền trực tiếp qua code.
         is_legacy_env_ct2 = (
             self._explicit_init_path is None
             and self.model_path is not None
@@ -203,7 +170,6 @@ class WhisperEngine:
         if has_local_turbo and (self.model_path is None or is_legacy_env_ct2):
             return str(local_turbo)
 
-        # 1. Nếu người dùng chủ động đặt model_path khác thì tôn trọng
         explicit = self._first_existing_dir([self.model_path])
         if explicit:
             return explicit
@@ -242,27 +208,32 @@ class WhisperEngine:
         return hf_override or "deepdml/faster-whisper-large-v3-turbo-ct2"
 
     def _resolve_en_source(self) -> str | None:
-        # Khi model chính đã là Large-v3-Turbo thì dùng chung luôn cho cả tiếng Anh (809M chuẩn hơn hẳn model_en_ct2 74M)
         if self._vi_source and "large-v3-turbo" in self._vi_source.lower() and os.getenv("WHISPER_FORCE_LEGACY_CT2") != "1":
             return None
         if not self.en_model_path:
             return None
         return self._first_existing_dir([self.en_model_path])
 
-    def _device_candidates(self) -> list[tuple[str, str]]:
+    def _device_candidates(self, source: str = "") -> list[tuple[str, str]]:
         global _cuda_failed
         candidates: list[tuple[str, str]] = []
-        # Đã thử CUDA và lỗi (thiếu cuBLAS/cuDNN) thì không thử lại trong cùng tiến trình:
-        # đo thực tế thấy nạp CUDA lần thứ hai sau khi lỗi có thể treo.
         if self.requested_device in ("auto", "cuda") and not _cuda_failed:
             try:
                 import ctranslate2
 
                 if ctranslate2.get_cuda_device_count() > 0 and _has_cublas12():
-                    # int8_float16 (~820 MB VRAM cho Large-v3-Turbo) chạy mượt cùng NLLB-200 trên RTX 3050 4GB;
-                    # kèm float16 dự phòng nếu model CT2 không đóng gói int8
-                    candidates.append(("cuda", "int8_float16"))
-                    candidates.append(("cuda", "float16"))
+                    forced_ct = os.getenv("WHISPER_COMPUTE_TYPE", "").strip().lower()
+                    if forced_ct in ("float16", "int8_float16", "int8"):
+                        candidates.append(("cuda", forced_ct))
+                    # Benchmark thực tế trên RTX 3050: whisper-small chạy float16 (~230ms) nhanh hơn
+                    # int8_float16 (~272ms); còn large-v3-turbo chạy int8_float16 (~468ms) nhanh và nhẹ VRAM hơn.
+                    if "small" in source.lower():
+                        order = [("cuda", "float16"), ("cuda", "int8_float16")]
+                    else:
+                        order = [("cuda", "int8_float16"), ("cuda", "float16")]
+                    for pair in order:
+                        if pair not in candidates:
+                            candidates.append(pair)
             except Exception:
                 pass
         candidates.append(("cpu", "int8"))
@@ -275,7 +246,7 @@ class WhisperEngine:
         cpu_threads = min(4, os.cpu_count() or 4)
         probe = np.zeros(16_000, dtype=np.float32)
 
-        for device, compute_type in self._device_candidates():
+        for device, compute_type in self._device_candidates(source):
             model = None
             try:
                 model = WhisperModel(
@@ -285,8 +256,6 @@ class WhisperEngine:
                     cpu_threads=cpu_threads,
                     num_workers=1,
                 )
-                # Chỉ cần chạy thử trên CUDA để bắt lỗi thiếu cublas64_12.dll;
-                # bỏ qua probe trên CPU để khởi động server nhanh hơn ~10 giây.
                 if device == "cuda":
                     list(model.transcribe(probe, language=probe_lang, beam_size=1, without_timestamps=True)[0])
                 return model, device, compute_type
@@ -299,8 +268,6 @@ class WhisperEngine:
         raise RuntimeError(f"Không nạp được model Whisper ({source}) trên bất kỳ thiết bị nào")
 
     def _enough_free_ram_for_second_model(self) -> bool:
-        """Nạp model thứ 2 trên CPU khi RAM gần cạn có thể gây mkl_malloc failed trên máy 8 GB.
-        Trên CUDA trọng số nằm trong VRAM (~150 MB) nên chỉ cần ~300 MB RAM đệm lúc đọc file."""
         default_min = "300" if self.device == "cuda" else "700"
         min_free_mb = int(os.getenv("WHISPER_EN_MIN_FREE_MB", default_min))
         try:
@@ -311,7 +278,7 @@ class WhisperEngine:
             return True
         if free_mb < min_free_mb:
             logger.warning(
-                "RAM trống %d MB < %d MB: tạm dùng model chính cho tiếng Anh (sẽ thử lại sau).",
+                "RAM trống %d MB < %d MB: tạm dùng model chính cho tiếng Anh.",
                 free_mb, min_free_mb,
             )
             return False
@@ -324,7 +291,7 @@ class WhisperEngine:
         vi_source = self._vi_source or self._resolve_source()
         if en_source and os.path.abspath(en_source) != os.path.abspath(vi_source):
             if not self._enough_free_ram_for_second_model():
-                return self.model  # không ghi nhớ: lần sau RAM đủ sẽ nạp
+                return self.model
             try:
                 en_model, en_dev, en_ct = self._load_ct2_model(en_source, probe_lang="en")
                 self.en_model = en_model
@@ -335,14 +302,55 @@ class WhisperEngine:
         self.en_model = self.model
         return self.en_model
 
+    @staticmethod
+    def _pre_vad_enabled() -> bool:
+        return os.getenv("STT_PRE_VAD", "1").strip().lower() not in ("0", "false", "no")
+
+    @staticmethod
+    def _has_speech_vad(raw_audio: np.ndarray, processed: np.ndarray) -> bool:
+        """Cổng Silero VAD siêu nhẹ (~5 ms CPU) chặn xung nhiễu ồn cao trước khi tốn ~380 ms GPU Encoder.
+        Không chặn đoạn siêu ngắn (< 0.22 s) để bảo toàn từ phản hồi ngắn ("Dạ", "OK", "Yes").
+        Với tín hiệu đã đủ lớn (raw_rms >= 0.015), chấm trên audio gốc để tránh xung lọc thông cao đầu đoạn."""
+        if processed.size < 3_520:
+            return True
+        try:
+            from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+            raw_f32 = np.asarray(raw_audio, dtype=np.float32).ravel()
+            if raw_f32.size == processed.size and np.all(np.isfinite(raw_f32)):
+                raw_rms = float(np.sqrt(np.mean(raw_f32 * raw_f32)))
+                vad_in = np.ascontiguousarray(np.clip(raw_f32, -1.0, 1.0), dtype=np.float32) if raw_rms >= 0.015 else processed
+            else:
+                vad_in = processed
+            opts = VadOptions(
+                threshold=0.28,
+                min_speech_duration_ms=120,
+                min_silence_duration_ms=250,
+                speech_pad_ms=250,
+            )
+            stamps = get_speech_timestamps(vad_in, opts)
+            if not stamps:
+                return False
+            if vad_in.size >= 16_000:
+                voiced = sum(int(t["end"]) - int(t["start"]) for t in stamps)
+                if voiced < 2_400:  # < 150 ms giọng thật trên đoạn >= 1s -> chỉ là tiếng gõ/va đập ngắn
+                    return False
+            return True
+        except Exception:
+            return True
+
     def load(self, preload_en: bool = False) -> None:
         vi_source = self._resolve_source()
         vi_model, device, compute_type = self._load_ct2_model(vi_source, probe_lang="vi")
         self.model, self.device, self.compute_type = vi_model, device, compute_type
         self._vi_source = vi_source
-        logger.info("✅ WhisperEngine (VI/Auto): %s (%s/%s)", vi_source, device, compute_type)
+        logger.info("✅ WhisperEngine (VI/Auto): %s (%s/%s, beam=%d)", vi_source, device, compute_type, self.beam_size)
 
-        # Trên CUDA nạp sẵn luôn model EN (~145 MB VRAM) để chế độ Auto và EN không bị khựng lần đầu
+        if self._pre_vad_enabled():
+            # Khởi động ấm Silero VAD ONNX ngay lúc nạp model để câu đầu tiên không bị trễ
+            zero = np.zeros(16_000, dtype=np.float32)
+            self._has_speech_vad(zero, zero)
+
         should_preload_en = (
             preload_en
             or self.device == "cuda"
@@ -351,18 +359,20 @@ class WhisperEngine:
         if should_preload_en:
             self._ensure_en_model()
 
-    def _decode_with_model(
+    def _decode_once(
         self,
         active_model,
         processed: np.ndarray,
         lang: str | None,
         effective_beam: int,
-        max_no_speech: float = 0.85,
+        *,
+        use_vad: bool = True,
+        max_no_speech: float = 0.90,
     ) -> tuple[list, object]:
         vad_opts = {
-            "threshold": 0.34,
-            "min_speech_duration_ms": 140,
-            "min_silence_duration_ms": 300,
+            "threshold": 0.22,
+            "min_speech_duration_ms": 80,
+            "min_silence_duration_ms": 250,
             "speech_pad_ms": 350,
         }
         segments, info = active_model.transcribe(
@@ -372,19 +382,156 @@ class WhisperEngine:
             best_of=1,
             temperature=0.0,
             condition_on_previous_text=False,
-            repetition_penalty=1.12,
+            repetition_penalty=1.08,
             no_repeat_ngram_size=3,
             without_timestamps=True,
-            initial_prompt=VI_INITIAL_PROMPT if lang == "vi" else None,
-            hotwords=VI_HOTWORDS if lang == "vi" else (EN_HOTWORDS if lang == "en" else None),
-            compression_ratio_threshold=2.4,
-            log_prob_threshold=_min_logprob(),
-            no_speech_threshold=0.85,
-            vad_filter=True,
-            vad_parameters=vad_opts,
+            initial_prompt=None,
+            hotwords=None,
+            compression_ratio_threshold=2.6,
+            log_prob_threshold=None,
+            no_speech_threshold=0.92,
+            vad_filter=use_vad,
+            vad_parameters=vad_opts if use_vad else None,
         )
         kept = [s for s in segments if _keep_segment(s, max_no_speech=max_no_speech)]
         return kept, info
+
+    def _decode_with_vad_rescue(
+        self,
+        active_model,
+        processed: np.ndarray,
+        lang: str | None,
+        effective_beam: int,
+        rms: float,
+        *,
+        max_no_speech: float = 0.90,
+    ) -> tuple[list, object]:
+        kept, info = self._decode_once(
+            active_model, processed, lang, effective_beam, use_vad=True, max_no_speech=max_no_speech
+        )
+        if not kept and processed.size >= 4_000 and rms >= 0.015:
+            kept, info = self._decode_once(
+                active_model, processed, lang, effective_beam, use_vad=False, max_no_speech=max_no_speech
+            )
+        return kept, info
+
+    def _get_cached_decoder_setup(self, active_model, det_lang: str):
+        key = (id(active_model), det_lang)
+        cached = self._tok_cache.get(key)
+        if cached is not None:
+            return cached
+        from faster_whisper.transcribe import Tokenizer, get_suppressed_tokens
+
+        tok = Tokenizer(active_model.hf_tokenizer, True, task="transcribe", language=det_lang)
+        prompt = list(active_model.get_prompt(tok, [], without_timestamps=True))
+        suppressed = list(get_suppressed_tokens(tok, (-1,)))
+        self._tok_cache[key] = (tok, prompt, suppressed)
+        return tok, prompt, suppressed
+
+    def _fast_single_pass_decode(
+        self,
+        active_model,
+        processed: np.ndarray,
+        lang: str | None,
+        effective_beam: int,
+    ) -> SpeechResult | None:
+        from faster_whisper.transcribe import get_compression_ratio, pad_or_trim
+
+        feats = active_model.feature_extractor(processed)[..., :-1]
+        if feats.shape[-1] <= 0:
+            return None
+        seg_feat = pad_or_trim(feats)
+        enc_out = active_model.encode(seg_feat)
+
+        ambiguous_lang = False
+        if lang in ("vi", "en"):
+            det_lang = lang
+            det_prob = 1.0
+        else:
+            lang_res = active_model.model.detect_language(enc_out)[0]
+            probs = {tok[2:-2]: float(p) for tok, p in lang_res}
+            top_tok, top_prob = lang_res[0]
+            top_code = top_tok[2:-2]
+            p_vi = probs.get("vi", 0.0)
+            p_en = probs.get("en", 0.0)
+            bi_sum = p_vi + p_en
+            if top_code not in ("vi", "en") and bi_sum < 0.05 and float(top_prob) >= 0.78:
+                del enc_out
+                return None
+            det_lang = "en" if (top_code == "en" or p_en > p_vi * 1.10) else "vi"
+            det_prob = (p_en if det_lang == "en" else p_vi) / bi_sum if bi_sum > 1e-6 else float(top_prob)
+            if max(p_vi, p_en) < 0.65 or det_prob < 0.75:
+                ambiguous_lang = True
+
+        duration_s = processed.size / 16_000.0
+        # Tiếng Việt UTF-8 BPE tốn ~18-22 token/giây khi nói nhanh; giới hạn 288 tránh cắt cụt cuối câu dài
+        dyn_max_len = min(288, max(36, int(duration_s * 22.0) + 16))
+
+        def _decode_from_enc(lang_code: str, beam: int) -> tuple[str, float, float, float]:
+            tok_l, prompt_l, supp_l = self._get_cached_decoder_setup(active_model, lang_code)
+            gen_l = active_model.model.generate(
+                enc_out,
+                [prompt_l],
+                beam_size=beam,
+                patience=1.2 if beam > 1 else 1.0,
+                length_penalty=1.0,
+                max_length=dyn_max_len,
+                repetition_penalty=1.08,
+                no_repeat_ngram_size=3,
+                suppress_blank=True,
+                suppress_tokens=supp_l,
+                return_scores=True,
+                return_no_speech_prob=True,
+            )[0]
+            raw_toks = [t for t in gen_l.sequences_ids[0] if t < tok_l.eot]
+            s_len = len(gen_l.sequences_ids[0])
+            # CT2 đã chuẩn hoá score theo độ dài (length_penalty=1).
+            # Khôi phục avg_logprob như faster-whisper, gồm token kết thúc câu.
+            lp = float(gen_l.scores[0]) * s_len / (s_len + 1) if gen_l.scores else float("-inf")
+            nsp_l = float(getattr(gen_l, "no_speech_prob", 0.0) or 0.0)
+            txt_l = tok_l.decode(raw_toks).strip()
+            cr_l = float(get_compression_ratio(txt_l)) if txt_l else 99.0
+            del gen_l
+            return txt_l, lp, nsp_l, cr_l
+
+        text, avg_lp, nsp, cr = _decode_from_enc(det_lang, effective_beam)
+
+        rescue_enabled = os.getenv("STT_ACCURACY_RESCUE", "1").strip().lower() not in ("0", "false", "no")
+        # Không chạy cứu hộ khi lượt đầu là nhiễu thuần (nsp >= 0.55 hoặc avg_lp < -0.95) để tránh ép bịa câu chào mẫu
+        plausible_speech = nsp < 0.55 and (not text or avg_lp >= -0.95)
+        if rescue_enabled and self.device == "cuda" and plausible_speech:
+            rescue_beam = max(4, effective_beam)
+            # 1) Cứu hộ Beam-4 ngay trên enc_out sẵn có (0ms tốn thêm Encoder!) khi câu ồn/giọng nặng có độ tự tin thấp
+            if effective_beam < rescue_beam and (not text or avg_lp < -0.32 or cr > 2.05):
+                txt_b, lp_b, nsp_b, cr_b = _decode_from_enc(det_lang, rescue_beam)
+                if txt_b and cr_b <= 2.5 and nsp_b < 0.70 and (not text or lp_b > avg_lp - 0.04):
+                    text, avg_lp, nsp, cr = txt_b, lp_b, nsp_b, cr_b
+
+            # 2) Chống lật ngôn ngữ VI <-> EN khi giọng đặc trưng (Ấn, Scotland, Việt nói Anh...) đi kèm tiếng ồn lớn
+            if lang is None and nsp < 0.55 and avg_lp >= -0.95 and (ambiguous_lang or avg_lp < -0.52):
+                alt_lang = "en" if det_lang == "vi" else "vi"
+                txt_a, lp_a, nsp_a, cr_a = _decode_from_enc(alt_lang, rescue_beam)
+                if txt_a and cr_a <= 2.4 and nsp_a < 0.75 and lp_a > avg_lp + 0.06:
+                    text, avg_lp, nsp, cr = txt_a, lp_a, nsp_a, cr_a
+                    det_lang = alt_lang
+                    det_prob = max(det_prob, 0.75)
+
+        del enc_out
+
+        if not text:
+            return None
+        # Khi tiếng ồn cực lớn, Whisper thường trả nsp=0.00 nhưng avg_lp rất thấp (-0.95..-1.30) kèm câu chào/câu mẫu bịa.
+        if nsp >= 0.85 or cr > 2.5 or avg_lp < _min_logprob(-0.92) or (nsp >= 0.55 and avg_lp < -0.60):
+            return None
+
+        return SpeechResult(
+            text=text,
+            language=det_lang,
+            language_prob=det_prob,
+            no_speech_prob=nsp,
+            avg_logprob=avg_lp,
+            duration=round(processed.size / 16_000.0, 3),
+        )
 
     # ------------------------------------------------------------------
     def transcribe(self, audio: np.ndarray, language: str | None = None) -> SpeechResult | None:
@@ -396,118 +543,50 @@ class WhisperEngine:
         processed = preprocess_audio_for_stt(audio)
         rms = float(np.sqrt(np.mean(processed * processed)))
         peak = float(np.max(np.abs(processed)))
-        if (rms < 0.006 and peak < 0.020) or is_high_freq_noise(processed):
+        if (rms < 0.004 and peak < 0.012) or is_high_freq_noise(processed):
+            return None
+        if self._pre_vad_enabled() and not self._has_speech_vad(audio, processed):
             return None
 
-        lang = language if language in ("vi", "en") else None  # None = tự nhận song ngữ VI/EN
-        effective_beam = max(5, self.beam_size) if self.device == "cuda" else max(1, min(3, self.beam_size))
-        resolved_lang: str | None = lang
-        resolved_prob: float = 1.0
+        lang = language if language in ("vi", "en") else None
+        effective_beam = self.beam_size if self.device == "cuda" else max(1, min(2, self.beam_size))
 
         with self._lock:
-            if lang in ("vi", "en"):
-                actual_lang = lang
-                # Nếu người dùng đang chọn cố định VI nhưng lại nói hẳn 1 câu tiếng Anh rõ ràng (hoặc ngược lại),
-                # tự động nhận diện để không ép dịch sai âm tiếng Anh sang chữ Việt vô nghĩa
-                if hasattr(self.model, "detect_language"):
-                    try:
-                        _, _, all_probs = self.model.detect_language(processed)
-                        probs_map = dict(all_probs or [])
-                        p_vi = float(probs_map.get("vi", 0.0))
-                        p_en = float(probs_map.get("en", 0.0))
-                        if lang == "vi" and p_en >= 0.80 and p_vi < 0.10:
-                            actual_lang = "en"
-                        elif lang == "en" and p_vi >= 0.80 and p_en < 0.10:
-                            actual_lang = "vi"
-                    except Exception:
-                        pass
-                active_model = self._ensure_en_model() if actual_lang == "en" else self.model
-                if active_model is None:
-                    raise RuntimeError("Whisper model is not loaded")
-                kept, info = self._decode_with_model(active_model, processed, actual_lang, effective_beam)
-                resolved_lang = actual_lang
-                resolved_prob = float(getattr(info, "language_probability", 1.0) or 1.0)
-            elif hasattr(self.model, "detect_language"):
-                # Gọi detect_language trực tiếp trên mảng audio đã qua segmenter (không truyền dict vad_parameters
-                # vì faster-whisper detect_language đòi VadOptions object, truyền dict sẽ văng AttributeError!)
-                top_lang, top_prob, all_probs = self.model.detect_language(processed)
-                probs_map = dict(all_probs or [])
-                p_vi = float(probs_map.get("vi", 0.0))
-                p_en = float(probs_map.get("en", 0.0))
-                bi_sum = p_vi + p_en
+            active_model = self._ensure_en_model() if lang == "en" else self.model
+            if active_model is None:
+                raise RuntimeError("Whisper model is not loaded")
 
-                # Chỉ loại bỏ khi chắc chắn là ngôn ngữ thứ 3 (Hàn/Nhật/Trung >= 70%) và VI+EN rất thấp
-                if top_lang not in ("vi", "en") and bi_sum < 0.06 and float(top_prob or 0.0) >= 0.70:
+            if (
+                processed.size <= 16_000 * 28
+                and hasattr(active_model, "encode")
+                and hasattr(active_model, "feature_extractor")
+                and hasattr(active_model, "hf_tokenizer")
+            ):
+                try:
+                    return self._fast_single_pass_decode(active_model, processed, lang, effective_beam)
+                except Exception:
+                    logger.debug("Fallback sang transcribe chuẩn", exc_info=True)
+
+            kept, info = self._decode_with_vad_rescue(
+                active_model, processed, lang, effective_beam, rms
+            )
+            det_lang = lang or getattr(info, "language", None)
+            det_prob = 1.0 if lang else float(getattr(info, "language_probability", 0.0) or 0.0)
+
+            if lang is None and det_lang not in ("vi", "en"):
+                if det_prob >= 0.78:
                     return None
-
-                primary_lang = "en" if (top_lang == "en" or p_en > p_vi * 1.15) else "vi"
-                primary_model = self._ensure_en_model() if primary_lang == "en" else self.model
-                if primary_model is None:
-                    raise RuntimeError("Whisper model is not loaded")
-
-                strict_non_bi = top_lang not in ("vi", "en") and bi_sum < 0.08 and float(top_prob or 0.0) >= 0.55
-                kept, info = self._decode_with_model(
-                    primary_model,
-                    processed,
-                    primary_lang,
-                    effective_beam,
-                    max_no_speech=0.60 if strict_non_bi else 0.85,
+                kept, info = self._decode_with_vad_rescue(
+                    self.model, processed, "vi", effective_beam, rms, max_no_speech=0.75
                 )
-                avg_lp = (
-                    sum(float(getattr(s, "avg_logprob", 0.0) or 0.0) for s in kept) / len(kept)
-                    if kept
-                    else -99.0
-                )
-
-                en_model_ref = self._ensure_en_model()
-                if abs(p_en - p_vi) < 0.20 and (not kept or avg_lp < -0.78):  # chỉ để quyết định thử ngôn ngữ còn lại
-                    alt_lang = "vi" if primary_lang == "en" else "en"
-                    alt_model = (en_model_ref if en_model_ref is not None else self.model) if alt_lang == "en" else self.model
-                    if alt_model is not None:
-                        alt_kept, alt_info = self._decode_with_model(
-                            alt_model, processed, alt_lang, effective_beam,
-                            max_no_speech=0.60 if strict_non_bi else 0.85,
-                        )
-                        alt_lp = (
-                            sum(float(getattr(s, "avg_logprob", 0.0) or 0.0) for s in alt_kept) / len(alt_kept)
-                            if alt_kept
-                            else -99.0
-                        )
-                        if alt_kept and alt_lp > avg_lp + 0.10:
-                            kept, info, primary_lang, avg_lp = alt_kept, alt_info, alt_lang, alt_lp
-
-                if strict_non_bi and avg_lp < -1.10:
-                    return None
-
-                resolved_lang = primary_lang
-                resolved_prob = (
-                    (p_en if primary_lang == "en" else p_vi) / bi_sum
-                    if bi_sum > 1e-6
-                    else float(top_prob or 0.0)
-                )
-            else:
-                # Nhánh dự phòng khi dùng mock/engine không có detect_language
-                kept, info = self._decode_with_model(self.model, processed, None, effective_beam)
-                det_lang = getattr(info, "language", None)
-                det_prob = float(getattr(info, "language_probability", 0.0) or 0.0)
-                if kept and det_lang not in ("vi", "en"):
-                    if det_prob < 0.35:
-                        return None
-                    kept, info = self._decode_with_model(
-                        self.model, processed, "vi", effective_beam, max_no_speech=0.45
-                    )
-                    if kept and (sum(float(getattr(s, "avg_logprob", 0.0) or 0.0) for s in kept) / len(kept)) < -0.85:
-                        return None
-                    det_lang = "vi"
-                resolved_lang = det_lang
-                resolved_prob = det_prob
+                det_lang = "vi"
 
         if not kept:
             return None
         return SpeechResult(
             text=" ".join(s.text.strip() for s in kept),
-            language=resolved_lang or getattr(info, "language", None),
-            language_prob=resolved_prob,
+            language=det_lang,
+            language_prob=det_prob,
             no_speech_prob=max(float(getattr(s, "no_speech_prob", 0.0)) for s in kept),
             avg_logprob=sum(float(getattr(s, "avg_logprob", 0.0)) for s in kept) / len(kept),
             duration=float(getattr(info, "duration", 0.0) or 0.0),

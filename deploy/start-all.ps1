@@ -36,9 +36,10 @@ function Start-Window($title, $workdir, $command) {
 }
 
 $venvB = Join-Path $root "backend\.venv\Scripts\Activate.ps1"
-$venvA = Join-Path $root "ai-service\.venv\Scripts\Activate.ps1"
+$venvA_local = Join-Path $root "ai-service\.venv\Scripts\Activate.ps1"
+$venvA_parent = Join-Path (Split-Path -Parent $root) ".venv\Scripts\Activate.ps1"
 # Chỉ kích hoạt venv khi nó thật sự có thư viện (venv rỗng/chưa cài làm dịch vụ không khởi động được: dùng Python hệ thống).
-function Test-Venv($activate, $module) {
+function Test-Venv($activate, $module, [switch]$RequireCuda) {
     if (-not (Test-Path $activate)) { return $false }
     $py = Join-Path (Split-Path -Parent $activate) "python.exe"
     if (-not (Test-Path $py)) { return $false }
@@ -46,11 +47,29 @@ function Test-Venv($activate, $module) {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     $ok = $false
-    try { & $py -c "import $module" *> $null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false } finally { $ErrorActionPreference = $prev }
+    $code = if ($RequireCuda) { "import $module, torch; raise SystemExit(0 if torch.cuda.is_available() else 1)" } else { "import $module" }
+    try { & $py -c $code *> $null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false } finally { $ErrorActionPreference = $prev }
     return $ok
 }
 $actB = if (Test-Venv $venvB "waitress") { "& '$venvB'; " } else { "" }
-$actA = if (Test-Venv $venvA "uvicorn") { "& '$venvA'; " } else { "" }
+# Ưu tiên venv có CUDA (torch.cuda.is_available()) cho ai-service để cả Whisper và NLLB-200 chạy GPU RTX.
+$actA = ""
+foreach ($cand in @($venvA_local, $venvA_parent)) {
+    if (Test-Venv $cand "uvicorn" -RequireCuda) {
+        $actA = "& '$cand'; "
+        Write-Host "ai-service: chọn venv CUDA -> $cand"
+        break
+    }
+}
+if (-not $actA) {
+    foreach ($cand in @($venvA_local, $venvA_parent)) {
+        if (Test-Venv $cand "uvicorn") {
+            $actA = "& '$cand'; "
+            Write-Host "ai-service: chọn venv CPU (không có CUDA) -> $cand"
+            break
+        }
+    }
+}
 if (-not $actA) { Write-Host "ai-service: venv trống hoặc không có -> dùng Python hệ thống." }
 if (-not $actB) { Write-Host "backend: venv trống hoặc không có -> dùng Python hệ thống." }
 

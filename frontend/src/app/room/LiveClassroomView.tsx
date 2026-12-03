@@ -267,7 +267,15 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
     setSpeechPhase("opening");
     let stream: MediaStream | undefined;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          sampleRate: { ideal: 16000 },
+        },
+      });
       if (!speech.current?.open) {
         stream.getTracks().forEach(track => track.stop());
         setSpeechPhase("idle");

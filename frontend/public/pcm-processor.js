@@ -2,22 +2,90 @@
  * ClassBridge PCM Processor (AudioWorklet)
  *
  * Nhận audio float32 từ AudioContext (44.1 / 48 kHz / 16 kHz),
- * Downsample về đúng 16 kHz mono bằng bộ nội suy tuyến tính (Linear Interpolation)
- * độ chính xác cao, bảo toàn 100% cao độ (pitch) và âm sắc (timbre) của giọng nói.
+ * lọc thông thấp Butterworth bậc 4 chống răng cưa (khi sampleRate != 16 kHz)
+ * và downsample về 16 kHz mono bằng nội suy tuyến tính giữ trạng thái liên khối.
  *
- * Gửi từng block chuẩn 100ms (1600 mẫu float32) về main thread qua postMessage.
- * Output: PCM Float32 LE, 16.000 Hz, mono.
+ * Gửi từng khung chuẩn 50ms (800 mẫu float32) về main thread qua postMessage
+ * để giảm một nửa độ trễ gom mẫu phía trình duyệt.
  */
+function createLowpassBiquad(fc, fs, Q) {
+  const w0 = (2 * Math.PI * fc) / fs;
+  const cosw0 = Math.cos(w0);
+  const sinw0 = Math.sin(w0);
+  const alpha = sinw0 / (2 * Q);
+  const a0 = 1 + alpha;
+  return {
+    b0: (1 - cosw0) / 2 / a0,
+    b1: (1 - cosw0) / a0,
+    b2: (1 - cosw0) / 2 / a0,
+    a1: (-2 * cosw0) / a0,
+    a2: (1 - alpha) / a0,
+    x1: 0.0,
+    x2: 0.0,
+    y1: 0.0,
+    y2: 0.0,
+  };
+}
+
+function processBiquad(bq, x) {
+  let y =
+    bq.b0 * x +
+    bq.b1 * bq.x1 +
+    bq.b2 * bq.x2 -
+    bq.a1 * bq.y1 -
+    bq.a2 * bq.y2;
+  if (!Number.isFinite(y)) {
+    bq.x1 = 0.0;
+    bq.x2 = 0.0;
+    bq.y1 = 0.0;
+    bq.y2 = 0.0;
+    return 0.0;
+  }
+  if (Math.abs(y) < 1e-20) y = 0.0;
+  bq.x2 = bq.x1;
+  bq.x1 = x;
+  bq.y2 = bq.y1;
+  bq.y1 = y;
+  return y;
+}
+
 class PCMProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.targetSampleRate = 16000;
-    this.bufferSize = 1600; // Chuẩn 100ms mono PCM tại 16 kHz
+    this.bufferSize = 800; // 50ms mono PCM tại 16 kHz
     this.buffer = new Float32Array(this.bufferSize);
     this.bufferIndex = 0;
-    this.lastSample = 0.0;
-    this.offset = 0.0;
+    this.prev = 0.0;
+    this.t = 1.0;
+    this.filterRate = 0;
+    this.biquads = [];
+    this.stopped = false;
+    this.port.onmessage = (event) => {
+      if (event.data?.type !== "flush") return;
+      this.stopped = true;
+      if (this.bufferIndex > 0) {
+        const tail = this.buffer.slice(0, this.bufferIndex);
+        this.bufferIndex = 0;
+        this.port.postMessage(
+          { type: "pcm_data", buffer: tail.buffer, sampleRate: this.targetSampleRate },
+          [tail.buffer],
+        );
+      }
+      // MessagePort giữ thứ tự: main thread nhận PCM cuối trước khi được gửi WS end.
+      this.port.postMessage({ type: "flushed" });
+    };
     this.port.postMessage({ type: "pcm_processor_ready" });
+  }
+
+  ensureFilters(inRate) {
+    if (this.filterRate === inRate) return;
+    this.filterRate = inRate;
+    const fc = Math.min(7200, 0.45 * inRate);
+    this.biquads = [
+      createLowpassBiquad(fc, inRate, 0.5412),
+      createLowpassBiquad(fc, inRate, 1.3066),
+    ];
   }
 
   pushSample(sample) {
@@ -37,6 +105,7 @@ class PCMProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs) {
+    if (this.stopped) return false;
     const input = inputs[0];
     if (!input || !input[0]) return true;
 
@@ -44,30 +113,31 @@ class PCMProcessor extends AudioWorkletProcessor {
     const len = inputChannel.length;
     if (len === 0) return true;
 
-    const inRate = sampleRate || 48000;
+    const inRate =
+      typeof sampleRate === "number" && sampleRate > 0 ? sampleRate : 48000;
 
-    // Trường hợp 1: AudioContext chạy native ở 16kHz
-    if (Math.abs(inRate - this.targetSampleRate) < 100) {
+    if (Math.abs(inRate - this.targetSampleRate) < 1) {
       for (let i = 0; i < len; i++) {
         this.pushSample(inputChannel[i]);
       }
       return true;
     }
 
-    // Trường hợp 2: Downsample từ 48kHz hoặc 44.1kHz về 16kHz với Linear Interpolation liên tục, không click/pop
+    this.ensureFilters(inRate);
     const ratio = inRate / this.targetSampleRate;
-    let pos = this.offset;
-    while (pos < len) {
-      const i = Math.floor(pos);
-      const frac = pos - i;
-      const s0 = (i === 0) ? this.lastSample : inputChannel[i - 1];
-      const s1 = inputChannel[i];
-      const interpolated = s0 + frac * (s1 - s0);
-      this.pushSample(interpolated);
-      pos += ratio;
+    for (let i = 0; i < len; i++) {
+      let y = inputChannel[i];
+      if (!Number.isFinite(y)) y = 0.0;
+      for (let b = 0; b < this.biquads.length; b++) {
+        y = processBiquad(this.biquads[b], y);
+      }
+      while (this.t <= 1.0) {
+        this.pushSample(this.prev + (y - this.prev) * this.t);
+        this.t += ratio;
+      }
+      this.t -= 1.0;
+      this.prev = y;
     }
-    this.lastSample = inputChannel[len - 1];
-    this.offset = pos - len;
     return true;
   }
 }

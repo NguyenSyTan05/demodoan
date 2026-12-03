@@ -56,7 +56,7 @@ Token chỉ được kiểm lúc kết nối; kết nối đang mở không bị
 | `modules/summary/` | Tóm tắt bài học (luật hoặc LLM `SUMMARY_LLM_*`), ghi chú sinh viên; lưu JSON theo phiên (`app.state.summary_stores`). Xem lại được sau khi phiên kết thúc (`allow_closed`) |
 | `modules/rag_chatbot/` | Chatbot hỏi đáp theo nội dung buổi học (RAG); Qdrant tuỳ chọn (`QDRANT_URL`); guardrail, PII masker, governor (ngân sách token, `AI_KILL_SWITCH`) |
 | `modules/room_media.py`, `modules/qa/reply_events.py`, `modules/qa/room_audio.py` | WebSocket báo trả lời, âm thanh phòng, signaling presenter; cùng cơ chế token qua subprotocol |
-| `core/batcher.py` | Gom lô khi encode câu hỏi; `/api/v1/metrics` (cần token) đọc số liệu governor |
+| `core/batcher.py` | Gom lô khi encode câu hỏi; `/api/v1/metrics` (cần token) đọc số liệu governor và STT trực tiếp |
 | `core/flask_proxy.py` | Proxy Flask qua ai-service, **mặc định tắt** (`AI_FLASK_PROXY=1`) |
 | `POST /api/v1/transcribe`, `POST /api/v1/live-captions` | Phiên âm bản ghi ngắn cho ghi chú; giảng viên đẩy phụ đề thủ công |
 
@@ -92,15 +92,17 @@ Người vào muộn (progressive) nhận `{"type":"history","items":[...]}` (50
 ## STT (`modules/live_translate`)
 - `speech_engine.py`: `WhisperEngine` (faster-whisper). Chọn GPU bằng ctranslate2 và chạy thử thật; thiếu
   cuBLAS/cuDNN thì tự dùng CPU int8. Dùng model fine-tuned: đặt `WHISPER_MODEL_PATH=<thư mục CT2 có model.bin>`.
+- STT có một slot xử lý chung giữa các phòng, chờ bất đồng bộ để không làm nghẽn thread pool. Slot này giữ tính ổn định; model vẫn nhận dạng tuần tự, hàng chờ tổng chưa được stress-test nhiều phòng.
 - `segmenter.py`: cắt câu theo khoảng lặng (ý tưởng từ tan-main), không gối đoạn nên không lặp từ.
 - `text_filters.py`: làm sạch và lọc ảo giác. Câu ngắn ("yes", "thank you"...) chỉ bị chặn khi độ tin cậy thấp.
+- Đánh giá model, lần fine-tune vòng 10 bị loại theo WER và các lần thử code ngày 02/12/2026: [báo cáo STT](../docs/STT_DANH_GIA_2026-12-02.md).
 
 ## Nguồn gốc (theo CLAUDE.md)
 - Có sẵn: faster-whisper, NLLB-200, FastAPI; ý tưởng cắt câu theo ồn nền và bộ lọc ký tự lạ từ tan-main.
 - Do nhóm điều chỉnh: phòng theo phiên, giao thức progressive, chọn thiết bị có kiểm tra thật, không gối đoạn.
-- **Chưa có bằng chứng**: chưa đo WER/độ trễ trên giọng lớp học thật; ngưỡng RMS của segmenter chưa hiệu chỉnh.
+- Đã đo WER/độ trễ trên tập đọc công khai và câu học thuật tổng hợp; **chưa có bằng chứng** về độ chính xác, tải đồng thời hoặc p95 đầu-cuối trên giọng lớp học thật. Ngưỡng RMS của segmenter chưa hiệu chỉnh bằng ghi âm giảng viên.
 
 ## Giới hạn đã biết
 - Quyền phòng được nhớ tối đa 10 giây (`CACHE_TTL_S`): token bị thu hồi / sinh viên bị gỡ khỏi lớp vẫn còn quyền đến khi hết hạn cache.
 - Kho dữ liệu là in-memory (nguồn phục vụ realtime); bản lưu bền nằm trong DB qua Flask, nạp lại khi phòng được truy cập lần đầu. Slide-event vẫn chỉ ở RAM.
-- Trên máy hiện tại GPU chưa dùng được (thiếu `cublas64_12.dll`), STT chạy CPU.
+- Lần kiểm tra 02/12/2026 đã chạy được STT trên RTX 3050 (`cuda/int8_float16`). Máy khác vẫn cần cuBLAS/cuDNN phù hợp hoặc dùng CPU.

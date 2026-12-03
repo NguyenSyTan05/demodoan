@@ -21,3 +21,7 @@ frontend_vite_backup/
 # Cơ sở dữ liệu cục bộ và file tạm của Office
 *.db
 ~$*
+
+# Trọng số model STT (rất nặng): để ngoài Git, trỏ bằng WHISPER_MODEL_PATH
+ai-service/trained_models/
+ai-service/transcripts/

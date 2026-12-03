@@ -22,6 +22,7 @@ class AiService:
         self.nllb_tokenizer = None
         self.nllb_model: Any = None
         self.nllb_lang_map = {"en": "eng_Latn", "vi": "vie_Latn"}
+        self._translate_calls = 0
 
     def load_models(self, load_stt: bool = False) -> None:
         """Load NLLB-200 once. Called from the FastAPI lifespan."""
@@ -97,9 +98,17 @@ class AiService:
                     no_repeat_ngram_size=3,
                     use_cache=True,
                 )
-            return self.nllb_tokenizer.batch_decode(
+            out = self.nllb_tokenizer.batch_decode(
                 generated, skip_special_tokens=True
             )[0].strip()
+            del inputs, generated
+            self._translate_calls += 1
+            if self.device == "cuda" and (
+                self._translate_calls % 25 == 0
+                or (torch.cuda.memory_reserved() - torch.cuda.memory_allocated()) > 192 * 1024 * 1024
+            ):
+                torch.cuda.empty_cache()
+            return out
 
     @staticmethod
     def detect_language(text: str) -> str:

@@ -57,11 +57,12 @@ _SOUND_TAGS = re.compile(
 
 # Câu rác cố định do phụ đề YouTube / nhạc nền / nhại prompt khi im lặng: luôn chặn
 _ARTIFACTS = (
-    "subscribe", "la la school", "like and share", "like and subscribe", "dang ky kenh",
+    "la la school", "like and share", "like and subscribe", "dang ky kenh",
     "đăng ký kênh", "hãy đăng ký kênh", "đừng quên đăng ký", "hen gap lai", "hẹn gặp lại",
     "chia se video", "subtitles by", "captioned by", "transcribed by", "translated by",
     "để không bỏ lỡ", "bấm chuông", "nhấn chuông", "amara.org", "đón xem video",
-    "kênh youtube", "phụ đề được thực hiện bởi",
+    "kênh youtube", "phụ đề được thực hiện bởi", "video hấp dẫn", "những video hay",
+    "theo dõi kênh", "ủng hộ kênh", "cho kênh ", "thuyết minh bởi", "phụ đề bởi",
     "cảm ơn các bạn đã đón xem", "cảm ơn các bạn đã xem", "cảm ơn các bạn đã theo dõi",
     "cám ơn các bạn đã theo dõi", "cảm ơn các bạn đã lắng nghe", "cảm ơn quý vị và các bạn",
     "cảm ơn mọi người đã xem", "cám ơn các bạn, tạm biệt", "cảm ơn các bạn, tạm biệt",
@@ -69,8 +70,13 @@ _ARTIFACTS = (
     "nội dung bài giảng và thảo luận trên lớp học", "thảo luận trên lớp học bằng tiếng việt",
     "đầy đủ dấu thanh điệu", "dấu câu rõ ràng từng từ ngữ", "ghiền mì gõ", "fap tv",
     "storm meeting done", "thank you for listening", "thanks for listening",
-    "subscribe to my channel", "please subscribe", "don't forget to subscribe",
     "see you in the next video", "mbc news", "sbs news", "kbs news",
+    "aplausos", "applaudissements", "oh shit", "what the fuck",
+)
+
+# Chỉ chặn lời mời đăng ký kênh; "subscribe"/"subscriber" còn là thuật ngữ lập trình.
+_CHANNEL_SUBSCRIBE = re.compile(
+    r"\bsubscribe\s+to\s+(?:(?:my|our|the|this|a)\s+)?(?:youtube\s+)?channel\b"
 )
 
 # Cụm có thể là lời giảng thật ("hãy xem video này", "người dịch" trong bài về dịch thuật,
@@ -81,7 +87,7 @@ _WEAK_ARTIFACTS = (
 
 # Whisper ảo giác 1 từ khi nhìn slide/màn hình. Chỉ chặn khi CẢ CÂU là đúng từ đó; trước đây khớp theo
 # chuỗi con nên mất cả câu thật như "Today we process an image with a CNN" hay "In this video lecture...".
-_STANDALONE_ARTIFACT_WORDS = {"picture", "image", "photo", "video", "pictures", "images", "photos", "videos"}
+_STANDALONE_ARTIFACT_WORDS = {"picture", "image", "photo", "video", "pictures", "images", "photos", "videos", "subscribe"}
 
 # Mẫu câu cố định / câu "học vẹt" Whisper hay tự bịa khi không nói (im lặng, tiếng thở, tạp âm):
 # Chặn TUYỆT ĐỐI nếu cả câu chỉ khớp đúng mẫu này (không phụ thuộc no_speech_prob/avg_logprob).
@@ -90,8 +96,14 @@ _BLOCKED_STANDALONE_PHRASES = {
     "i'm not", "i am not", "i see the light", "i'm coming", "i am coming",
     "i'm cold", "i'm single", "that is so", "big way", "big big way",
     "welcome back", "the end", "storm meeting done",
-    "music", "silence", "applause", "laughter", "watching", "subtitles",
+    "music", "silence", "applause", "laughter", "laughing", "cheering",
+    "noise", "background noise", "inaudible", "watching", "subtitles",
+    "cough", "coughing", "cough cough", "sigh", "sighing", "clapping", "breathing", "static", "achoo",
+    "âm nhạc", "nhạc", "tiếng nhạc", "im lặng", "tiếng ồn", "tiếng nhiễu", "nhiễu",
+    "tiếng cười", "cười", "vỗ tay", "tiếng vỗ tay", "tiếng ho", "thở dài", "tiếng thở dài",
+    "không nghe rõ", "không rõ",
     "thanks for watching", "thank you for watching", "thank you for listening", "thanks for listening",
+    "please subscribe", "don't forget to subscribe",
 }
 
 # Lời chào, cảm ơn, tạm biệt và từ phản hồi siêu ngắn: giảng viên nói thật ở đầu/cuối buổi
@@ -112,9 +124,33 @@ _SILENCE_PHRASES = {
     "cảm ơn nhiều", "cám ơn nhiều",
     "tạm biệt", "tam biet", "tạm biệt các bạn", "xin chào", "xin chao",
     "xin chào các bạn", "xin chào tất cả các bạn", "chào các bạn",
+    "chào giáo viên", "xin chào giáo viên", "chào thầy", "chào cô", "chào thầy cô",
+    "em chào thầy", "em chào cô", "xin chào thầy", "xin chào cô",
+    "chào các em", "xin chào các em", "hello các em", "hello các bạn", "hi các em", "hi các bạn",
+    "chào cả lớp", "xin chào cả lớp", "chào mọi người", "xin chào mọi người",
+    "hello", "hi", "hey", "hello teacher", "hi teacher", "hey you guys", "hey guys", "hi guys",
+    "hello everyone", "hi everyone", "hello everybody", "good morning", "good afternoon", "good evening",
+    "i don't know", "i dont know", "i don't know i don't think so", "i dont know i dont think so",
+    "i don't know i don't care", "i dont know i dont care",
 }
 
-# Ảo giác tiếng Latin/Romance ngoại lai (Bồ Đào Nha, Pháp, Tây Ban Nha, Ý, Indonesia...)
+# Bắt tổng quát mọi câu chào / cảm ơn / tạm biệt ngắn đứng một mình ("Chào giáo viên!", "Hello các em!", "Hey, you guys!")
+_GREETING_FILLER_RE = re.compile(
+    r"^(?:em\s+|dạ\s+)?(?:xin\s+)?"
+    r"(?:chào|chao|hello|hi|hey|tạm\s+biệt|tam\s+biet|bye|goodbye|good\s+(?:morning|afternoon|evening)|"
+    r"cảm\s+ơn|cám\s+ơn|cam\s+on|thank\s+you|thanks)"
+    r"(?:\s+(?:tất\s+cả\s+)?(?:các\s+(?:bạn|em|anh\s+chị)|giáo\s+viên|giao\s+vien|giảng\s+viên|thầy|cô|thầy\s+cô|"
+    r"mọi\s+người|cả\s+lớp|cả\s+nhà|bạn|em|ạ|nhé|nha|"
+    r"teacher|professor|everyone|everybody|guys|you\s+guys|all|class|so\s+much|very\s+much))?$",
+    re.IGNORECASE,
+)
+
+# Âm tượng thanh tiếng ho / cười / gõ phím / còi hú lặp (ESC-50 -> "Cơ cơ", "Cough cough", "Há há hát", "Tick tick")
+_COUGH_ROOTS = {
+    "cơ", "khụ", "hụ", "ặc", "ờ", "ư", "hơ", "hờ", "khà", "khẹc", "hắt",
+    "há", "ha", "hihi", "hehe", "huhu", "tick",
+    "cough", "achoo", "ups", "oops", "uh", "um", "hm", "hmm",
+}
 _ROMANCE_LEAK = re.compile(
     r"\b(non\s+è|della|delle|nostra|nostro|allora|ematina|cabe\s+aí|vamos\s+a|jij\s+bent\s+het|"
     r"atenção|o\s+que\s+é|isso\s+aí|tá\s+pra|acertar\s+com|polícia|c'est|c'était|à\s+la\s+salle|"
@@ -272,7 +308,7 @@ def is_hallucination(
         return True
     if _GARBAGE_LATIN.search(text or ""):
         return True
-    if any(a in normalized for a in _ARTIFACTS):
+    if any(a in normalized for a in _ARTIFACTS) or _CHANNEL_SUBSCRIBE.search(normalized):
         return True
     if re.search(r"\b(\w+)(?:\s+\1\b){2,}", normalized):  # "live live live"
         return True
@@ -284,6 +320,13 @@ def is_hallucination(
     alpha_words = re.findall(r"[^\W\d_]+", normalized, flags=re.UNICODE)
     if alpha_words and all(len(w) <= 1 for w in alpha_words) and not _MATH_OR_DIGIT.search(normalized):
         return True
+    # Chặn tiếng ho / hắng giọng / còi hú bị phiên âm thành từ lặp tượng thanh ("Cơ cơ", "Cough cough", "Ups. Ups.")
+    if 2 <= len(alpha_words) <= 4 and alpha_words[0] in _COUGH_ROOTS:
+        prefix2 = alpha_words[0][:2]
+        has_adj_dup = any(alpha_words[i] == alpha_words[i + 1] for i in range(len(alpha_words) - 1))
+        if has_adj_dup and all(len(w) <= 6 and w.startswith(prefix2) for w in alpha_words):
+            return True
+
     if len(words) >= 5:
         unique = set(words)
         if len(unique) / len(words) < 0.35 or len(unique) <= 2:
@@ -309,7 +352,7 @@ def is_hallucination(
     low_confidence = no_speech_prob > NO_SPEECH_LIMIT or avg_logprob < LOGPROB_LIMIT
     if bare in _STANDALONE_ARTIFACT_WORDS:
         return True
-    if bare in _SILENCE_PHRASES:
+    if bare in _SILENCE_PHRASES or _GREETING_FILLER_RE.match(bare):
         return low_confidence
     if low_confidence and any(a in normalized for a in _WEAK_ARTIFACTS):
         return True
@@ -321,8 +364,9 @@ def _bare(text: str) -> str:
 
 
 def is_filler_phrase(text: str) -> bool:
-    """Câu chỉ gồm một cụm "xã giao" Whisper hay bịa khi có tiếng ồn ("thank you", "cảm ơn", "bye"...)."""
-    return _bare(text) in _SILENCE_PHRASES
+    """Câu chỉ gồm một cụm chào hỏi / xã giao Whisper hay bịa khi có tiếng ồn ("Chào giáo viên", "Hello các em", "thank you"...)."""
+    b = _bare(text)
+    return b in _SILENCE_PHRASES or bool(_GREETING_FILLER_RE.match(b))
 
 
 def should_drop_filler(text: str, *, rms: float, recent_texts: Iterable[str] = (), min_rms: float = 0.02) -> bool:
@@ -372,14 +416,57 @@ def decide_language(text: str, whisper_lang: str | None = None, whisper_prob: fl
     return "vi" if has_vi else "en"
 
 
+_TRAILING_NOISE = re.compile(
+    r"(?<=[.!?])\s+(?:picture|image|photo|video|music|silence|applause|laughter|laughing|cheering|"
+    r"noise|background noise|inaudible|cough|coughing|sigh|sighing|clapping|breathing|static|"
+    r"âm nhạc|nhạc|tiếng nhạc|im lặng|tiếng ồn|tiếng nhiễu|nhiễu|tiếng cười|cười|vỗ tay|tiếng vỗ tay|"
+    r"tiếng ho|thở dài|tiếng thở dài|không nghe rõ|không rõ)[.!?]?\s*$",
+    re.IGNORECASE,
+)
+
+
 def finalize_text(text: str) -> str:
     """Chuỗi chuẩn hoá hiển thị dùng sau khi STT: dọn ký tự + khử lặp + loại từ ảo giác cuối câu."""
     s = remove_repeated_phrases(clean_transcript_text(text))
     # Xoá từ ảo giác Whisper thêm vào cuối (VD: "...cloud architecture. Picture.")
     # Chỉ xoá khi nó là một CÂU riêng ở cuối (đứng sau dấu chấm), không xoá từ cuối của câu thật
-    _TRAILING_NOISE = re.compile(
-        r"(?<=[.!?])\s+(?:picture|image|photo|video|music|silence|applause|laughter)[.!?]?\s*$",
-        re.IGNORECASE,
-    )
     s = _TRAILING_NOISE.sub("", s).rstrip(" ,;")
     return s.strip()
+
+
+def verify_and_clean_stt(
+    result: object | None,
+    *,
+    rms: float = 0.0,
+    forced_lang: str | None = None,
+    recent_texts: Iterable[str] = (),
+    min_filler_rms: float = 0.02,
+) -> str:
+    """Chuỗi hậu kiểm hợp nhất cho mọi điểm gọi STT (WS giảng viên, POST mic sinh viên, CLI stt_main)."""
+    raw_text = getattr(result, "text", None) if result is not None else None
+    if not raw_text or is_decoder_loop(raw_text):
+        return ""
+    text = finalize_text(raw_text)
+    nsp = float(getattr(result, "no_speech_prob", 0.0) or 0.0)
+    lp = float(getattr(result, "avg_logprob", 0.0) or 0.0)
+    det_lang = getattr(result, "language", None)
+    lang_prob = float(getattr(result, "language_prob", 1.0) or 1.0)
+    if not text or is_hallucination(
+        text,
+        no_speech_prob=nsp,
+        avg_logprob=lp,
+        forced_lang=forced_lang,
+        detected_lang=det_lang,
+    ):
+        return ""
+    recent_list = list(recent_texts)
+    if should_drop_filler(text, rms=rms, recent_texts=recent_list, min_rms=min_filler_rms):
+        return ""
+    if recent_list and len(text.split()) <= 5 and (nsp > 0.15 or lp < -0.45):
+        norm_key = _bare(text)
+        if any(_bare(prev) == norm_key for prev in recent_list[-3:]):
+            return ""
+    lang_hint = forced_lang or det_lang
+    if lang_hint == "vi" or (lang_hint is None and lang_prob < 0.7):
+        text = apply_vi_tone_correction(text)
+    return text

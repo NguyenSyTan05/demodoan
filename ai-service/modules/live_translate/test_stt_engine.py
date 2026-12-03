@@ -5,10 +5,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from modules.live_translate import router as lt_router
 from modules.live_translate.audio_utils import decode_pcm16, decode_pcm32, preprocess_audio_for_stt
-from modules.live_translate.speech_engine import _keep_segment
+from modules.live_translate.speech_engine import WhisperEngine, _keep_segment
 
 
 def seg(text="hello", nsp=0.1, lp=-0.4, cr=1.2):
@@ -59,3 +60,82 @@ def test_recording_off_by_default_and_unique_names(monkeypatch, tmp_path):
     assert None not in paths and len(paths) == 5  # mỗi câu một file, không ghi đè
     full = tmp_path / "room_1_full_lecture.pcm16"
     assert full.stat().st_size == 5 * 8000 * 2  # nối đuôi, không ghi lại cả file
+
+
+def test_student_mic_transcribe_blocks_youtube_and_noise_greetings():
+    """Mic sinh viên (/api/v1/transcribe) phải chặn 'Hãy subscribe cho kênh La La School...' và câu chào ảo giác khi ồn."""
+    class DummyEngine:
+        name = "dummy"
+
+        def __init__(self, reply_text: str, nsp: float = 0.0, lp: float = -0.2):
+            self.reply = SimpleNamespace(
+                text=reply_text, language="vi", language_prob=0.95,
+                no_speech_prob=nsp, avg_logprob=lp, duration=2.0,
+            )
+
+        def load(self) -> None:
+            pass
+
+        def transcribe(self, audio: np.ndarray, language: str | None = None):
+            return self.reply
+
+    loud_audio = np.ones(16_000 * 2, dtype=np.float32) * 0.1
+    quiet_audio = np.ones(16_000 * 2, dtype=np.float32) * 0.005
+
+    # 1) Ảo giác YouTube cổ điển trên mic sinh viên -> rỗng tuyệt đối
+    yt_eng = DummyEngine("Hãy subscribe cho kênh La La School Để không bỏ lỡ những video hấp dẫn")
+    assert lt_router._transcribe_student_recording_sync(yt_eng, loud_audio) == ""
+
+    # 2) Câu chào mẫu do nhiễu ('Chào giáo viên!', 'Hello các em!') khi âm nhỏ hoặc logprob thấp -> rỗng
+    greet_low_lp = DummyEngine("Chào giáo viên!", nsp=0.0, lp=-0.95)
+    assert lt_router._transcribe_student_recording_sync(greet_low_lp, loud_audio) == ""
+    greet_quiet = DummyEngine("Chào giáo viên!", nsp=0.05, lp=-0.25)
+    assert lt_router._transcribe_student_recording_sync(greet_quiet, quiet_audio) == ""
+
+    # 3) Câu hỏi thật của sinh viên -> giữ nguyên đầy đủ
+    real_q = DummyEngine("Thưa thầy em muốn hỏi sự khác nhau giữa mutex và semaphore ạ", nsp=0.02, lp=-0.22)
+    out = lt_router._transcribe_student_recording_sync(real_q, loud_audio)
+    assert "mutex" in out.lower() and "semaphore" in out.lower()
+
+
+def test_lecturer_verified_text_blocks_consecutive_duplicate_on_noise():
+    audio = np.ones(16_000 * 2, dtype=np.float32) * 0.12
+    res = SimpleNamespace(
+        text="Chào giáo viên!", language="vi", language_prob=0.9, no_speech_prob=0.05, avg_logprob=-0.25
+    )
+    # Lần 1 nói rõ ràng -> cho qua; lần 2 lặp lại ngay sau đó trên nền ồn -> chặn
+    first = lt_router._clean_verified_stt_text(res, audio, recent_texts=[])
+    assert first == "Chào giáo viên!"
+    second = lt_router._clean_verified_stt_text(res, audio, recent_texts=[first])
+    assert second == ""
+
+
+@pytest.mark.parametrize("score", [-6.0, -0.4, None])
+def test_fast_decoder_preserves_confidence_and_rejects_uncertain_output(monkeypatch, score):
+    """CT2 scores are length-normalized; long weak output must never become confident."""
+    monkeypatch.delenv("STT_MIN_LOGPROB", raising=False)
+    engine = WhisperEngine(device="cpu")
+    token_ids = list(range(100))
+    generated = SimpleNamespace(
+        sequences_ids=[token_ids], scores=[] if score is None else [score], no_speech_prob=0.01,
+    )
+    text = "Students compare distributed systems with local database transactions."
+    active_model = SimpleNamespace(
+        feature_extractor=lambda audio: np.zeros((80, 12), dtype=np.float32),
+        encode=lambda features: object(),
+        hf_tokenizer=object(),
+        model=SimpleNamespace(generate=lambda *args, **kwargs: [generated]),
+    )
+    tokenizer = SimpleNamespace(eot=50_257, decode=lambda tokens: text)
+    monkeypatch.setattr(engine, "_get_cached_decoder_setup", lambda *args: (tokenizer, [50_258], []))
+    monkeypatch.setattr(engine, "_pre_vad_enabled", lambda: False)
+    engine.model = active_model
+    audio = (0.1 * np.sin(np.arange(16_000) * 2 * np.pi * 220 / 16_000)).astype(np.float32)
+
+    result = engine.transcribe(audio, language="en")
+
+    if score == -0.4:
+        assert result is not None and result.text == text
+        assert result.avg_logprob == pytest.approx(score * len(token_ids) / (len(token_ids) + 1))
+    else:
+        assert result is None

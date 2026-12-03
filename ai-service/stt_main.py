@@ -28,13 +28,11 @@ except Exception:
     pass
 
 from modules.live_translate.audio_utils import load_audio_file
-from modules.live_translate.segmenter import FRAME_SAMPLES, UtteranceSegmenter
+from modules.live_translate.segmenter import iter_utterances
 from modules.live_translate.speech_engine import WhisperEngine
 from modules.live_translate.text_filters import (
     decide_language,
-    finalize_text,
-    is_decoder_loop,
-    is_hallucination,
+    verify_and_clean_stt,
 )
 
 
@@ -42,23 +40,22 @@ def _transcribe_chunk(
     pcm_chunk: np.ndarray,
     engine: WhisperEngine,
     forced_lang: str | None,
+    recent_texts: list[str] | None = None,
 ) -> dict | None:
     """Gọi WhisperEngine (đã tự tiền xử lý PCM bên trong) và lọc ảo giác."""
     started = time.perf_counter()
     result = engine.transcribe(pcm_chunk, language=forced_lang)
     if result is None:
         return None
-    if is_decoder_loop(result.text):
-        return None
-
-    text = finalize_text(result.text)
-    if not text or is_hallucination(
-        text,
-        no_speech_prob=result.no_speech_prob,
-        avg_logprob=result.avg_logprob,
+    rms = float(np.sqrt(np.mean(np.square(pcm_chunk)))) if pcm_chunk.size else 0.0
+    text = verify_and_clean_stt(
+        result,
+        rms=rms,
         forced_lang=forced_lang,
-        detected_lang=result.language,
-    ):
+        recent_texts=recent_texts or (),
+        min_filler_rms=0.0,  # file offline: không dùng ngưỡng âm lượng của mic trực tiếp
+    )
+    if not text:
         return None
 
     lang = decide_language(text, result.language, result.language_prob)
@@ -83,25 +80,15 @@ def process_audio_pcm(
         return []
 
     forced_lang = None if language == "auto" else language
-    chunks: list[np.ndarray] = []
-
-    if segment:
-        seg = UtteranceSegmenter()
-        for start in range(0, len(pcm), FRAME_SAMPLES):
-            chunks.extend(seg.feed(pcm[start : start + FRAME_SAMPLES]))
-        tail = seg.flush()
-        if tail is not None:
-            chunks.append(tail)
-        if not chunks:
-            chunks = [pcm]
-    else:
-        chunks = [pcm]
+    chunks = iter_utterances(pcm) if segment else (pcm,)
 
     outputs: list[dict] = []
+    recent: list[str] = []
     for chunk in chunks:
-        item = _transcribe_chunk(chunk, engine, forced_lang)
+        item = _transcribe_chunk(chunk, engine, forced_lang, recent[-3:])
         if item is not None:
             outputs.append(item)
+            recent.append(item["text"])
     return outputs
 
 

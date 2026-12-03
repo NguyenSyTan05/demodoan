@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from modules.live_translate.segmenter import FRAME_SAMPLES, SAMPLE_RATE, UtteranceSegmenter
+from modules.live_translate.segmenter import FRAME_SAMPLES, SAMPLE_RATE, UtteranceSegmenter, iter_utterances
 
 RNG = np.random.default_rng(0)
 
@@ -97,3 +97,65 @@ class TestLatencyKnobs:
         assert len(feed_all(UtteranceSegmenter(), audio)) == 1
         monkeypatch.setenv("STT_SILENCE_MS", "400")
         assert len(feed_all(UtteranceSegmenter(), audio)) == 2
+
+    def test_explicit_silence_keeps_short_pause_inside_technical_phrase(self, monkeypatch):
+        monkeypatch.setenv("STT_SILENCE_MS", "400")
+        audio = np.concatenate([silence(0.3), speech(1.6), silence(0.15), speech(0.8), silence(0.7)])
+        out = feed_all(UtteranceSegmenter(max_utterance_s=8.0), audio)
+        assert len(out) == 1
+        assert len(out[0]) / SAMPLE_RATE >= 3.0
+
+    def test_default_and_explicit_silence_modes_have_documented_boundaries(self, monkeypatch):
+        monkeypatch.delenv("STT_SILENCE_MS", raising=False)
+        audio = np.concatenate([silence(0.3), speech(1.0), silence(0.3), speech(0.6), silence(0.8)])
+        default = feed_all(UtteranceSegmenter(max_utterance_s=8.0), audio)
+        monkeypatch.setenv("STT_SILENCE_MS", "400")
+        configured = feed_all(UtteranceSegmenter(max_utterance_s=8.0), audio)
+        assert len(default) == 2
+        assert len(configured) == 1
+
+
+def test_recording_iterator_keeps_last_unfinished_sentence():
+    audio = np.concatenate([silence(0.3), speech(1.0), silence(0.8), speech(0.8)])
+    utterances = list(iter_utterances(audio))
+    assert len(utterances) == 2
+    assert len(utterances[-1]) >= SAMPLE_RATE * 0.8
+
+
+def test_recording_iterator_handles_empty_and_unsegmented_input():
+    assert list(iter_utterances(np.empty(0, dtype=np.float32))) == []
+    audio = silence(1.0)
+    utterances = list(iter_utterances(audio))
+    # Giữ nguyên fallback của CLI/mic sinh viên để engine tự hậu kiểm.
+    assert len(utterances) == 1 and utterances[0] is audio
+
+
+class TestHighNoiseResilience:
+    """Chống kẹt khi ồn nền cao (RMS 0.02..0.08) nhưng vẫn bắt trọn lời nói thật."""
+
+    def test_high_steady_ambient_noise_does_not_spam_utterances(self):
+        rng = np.random.default_rng(7)
+        for bg_rms in (0.020, 0.040, 0.070):
+            seg = UtteranceSegmenter()
+            noise = (rng.normal(size=SAMPLE_RATE * 10) * bg_rms).astype(np.float32)
+            out = feed_all(seg, noise)
+            tail = seg.flush()
+            if tail is not None:
+                out.append(tail)
+            # Nền ồn đều tự thích nghi, không xả 100% thời lượng thành các câu giả
+            total_s = sum(len(u) for u in out) / SAMPLE_RATE
+            assert total_s < 2.0, f"bg_rms={bg_rms} leaked {total_s:.2f}s"
+            assert seg._noise_floor >= bg_rms * 0.65
+
+    def test_speech_over_high_background_noise_still_segments(self):
+        rng = np.random.default_rng(11)
+        bg = (rng.normal(size=SAMPLE_RATE * 5) * 0.025).astype(np.float32)
+        audio = bg.copy()
+        # Nói ở giây 1.5..2.7 với biên độ 0.14 trên nền ồn 0.025
+        audio[int(SAMPLE_RATE * 1.5) : int(SAMPLE_RATE * 2.7)] += (
+            rng.normal(size=int(SAMPLE_RATE * 1.2)) * 0.14
+        ).astype(np.float32)
+        seg = UtteranceSegmenter()
+        out = feed_all(seg, audio)
+        assert len(out) == 1
+        assert 1.0 <= len(out[0]) / SAMPLE_RATE <= 2.4

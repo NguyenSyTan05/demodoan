@@ -115,7 +115,21 @@ async def runtime_metrics(request: Request):
     batcher = getattr(request.app.state, "embedding_batcher", None)
     queue_depth = batcher.queue_depth if batcher is not None else 0
     fill = batcher.batch_fill_ratio if batcher is not None else 0.0
-    return governor.snapshot(queue_depth=queue_depth, batch_fill_ratio=fill)
+    snapshot = governor.snapshot(queue_depth=queue_depth, batch_fill_ratio=fill)
+    rooms = getattr(request.app.state, "live_rooms", None)
+    snapshot["live_translate"] = (
+        rooms.metrics_snapshot()
+        if rooms is not None
+        else {
+            "active_rooms": 0,
+            "connected_websockets": 0,
+            "audio_queue_dropped_total": 0,
+            "stt_attempts_total": 0,
+            "stt_accepted_total": 0,
+            "stt_latency_ms": {"p50": 0.0, "p95": 0.0, "p99": 0.0},
+        }
+    )
+    return snapshot
 
 
 # ---------------------------------------------------------------------------

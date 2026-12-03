@@ -1,21 +1,16 @@
 """
 rooms.py (modules/live_translate)
 ===================================
-[CUSTOM] Phòng dịch trực tiếp theo PHIÊN HỌC: giảng viên gửi âm thanh, mọi sinh viên cùng
-`session` nhận phụ đề. Bản gốc (`/ws/live-translate`) là kênh riêng cho từng kết nối nên
-sinh viên không nhận được gì.
-
-Mỗi người xem có thể chọn giao thức:
-- legacy (mặc định): MỘT tin nhắn khi đã dịch xong -> frontend cũ chạy không đổi.
-- progressive: tin "final" (lời gốc) gửi ngay, tin "translation" gửi sau -> lời gốc hiện sớm.
-Phòng giữ HISTORY_LIMIT dòng gần nhất để người vào muộn (giao thức progressive) thấy ngay.
-
-Chưa xác thực: ai biết session_id đều vào được. Xem README ai-service.
+Phòng dịch trực tiếp theo PHIÊN HỌC: giảng viên gửi âm thanh, mọi sinh viên cùng
+`session` nhận phụ đề song song (asyncio.gather) không chặn nhau.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
+import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,6 +21,7 @@ logger = logging.getLogger("classbridge.rooms")
 
 HISTORY_LIMIT = 50
 MAX_ROOMS = 200
+SEND_TIMEOUT_SECONDS = 2.5
 
 
 @dataclass
@@ -40,8 +36,9 @@ class Room:
     subscribers: list[_Subscriber] = field(default_factory=list)
     history: deque = field(default_factory=lambda: deque(maxlen=HISTORY_LIMIT))
     seq: int = 0
-    t0: float | None = None  # mốc thời gian (epoch) để tính start/end_seconds của phụ đề lưu DB
-    hydrated: bool = False  # đã nạp seq/lịch sử từ Flask chưa (core/flask_sync.py)
+    t0: float | None = None
+    hydrated: bool = False
+    order_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def next_segment_id(self) -> int:
         self.seq += 1
@@ -52,6 +49,62 @@ class RoomRegistry:
     def __init__(self, max_rooms: int = MAX_ROOMS) -> None:
         self._rooms: "OrderedDict[str, Room]" = OrderedDict()
         self._max = max_rooms
+        self.audio_queue_dropped_total = 0
+        self._audio_queue_drops_since_log = 0
+        self._last_audio_queue_drop_log = 0.0
+        self.stt_attempts_total = 0
+        self.stt_accepted_total = 0
+        self._stt_latency_ms: deque[float] = deque(maxlen=1_000)
+        # WhisperEngine already serializes its model; acquire asynchronously so
+        # other rooms do not occupy executor threads while waiting for that lock.
+        self.transcription_slots = asyncio.Semaphore(1)
+        self.translation_slots = asyncio.Semaphore(1)
+
+    def record_audio_queue_drop(self) -> int:
+        """Record a lost live-caption utterance and rate-limit overload warnings."""
+        self.audio_queue_dropped_total += 1
+        self._audio_queue_drops_since_log += 1
+        now = time.monotonic()
+        if self._last_audio_queue_drop_log == 0.0 or now - self._last_audio_queue_drop_log >= 30.0:
+            logger.warning(
+                "Live STT queue is full; dropped %d utterance(s) in the last interval "
+                "(process total=%d)",
+                self._audio_queue_drops_since_log,
+                self.audio_queue_dropped_total,
+            )
+            self._audio_queue_drops_since_log = 0
+            self._last_audio_queue_drop_log = now
+        return self.audio_queue_dropped_total
+
+    def record_stt_attempt(self, latency_ms: float, accepted: bool) -> None:
+        self.stt_attempts_total += 1
+        if accepted:
+            self.stt_accepted_total += 1
+        self._stt_latency_ms.append(max(0.0, float(latency_ms)))
+
+    def metrics_snapshot(self) -> dict[str, int]:
+        """Small process-local snapshot; deliberately omits room/session identifiers."""
+        active_rooms = [room for room in self._rooms.values() if room.subscribers]
+        latencies = sorted(self._stt_latency_ms)
+
+        def percentile(value: float) -> float:
+            if not latencies:
+                return 0.0
+            index = min(len(latencies) - 1, max(0, math.ceil(value * len(latencies)) - 1))
+            return round(latencies[index], 2)
+
+        return {
+            "active_rooms": len(active_rooms),
+            "connected_websockets": sum(len(room.subscribers) for room in active_rooms),
+            "audio_queue_dropped_total": self.audio_queue_dropped_total,
+            "stt_attempts_total": self.stt_attempts_total,
+            "stt_accepted_total": self.stt_accepted_total,
+            "stt_latency_ms": {
+                "p50": percentile(0.50),
+                "p95": percentile(0.95),
+                "p99": percentile(0.99),
+            },
+        }
 
     def room(self, session: str) -> Room:
         room = self._rooms.get(session)
@@ -84,22 +137,24 @@ class RoomRegistry:
     # ------------------------------------------------------------------
     async def _send(self, room: Room, subscriber: _Subscriber, message: dict[str, Any]) -> None:
         try:
-            await subscriber.websocket.send_json(message)
-        except Exception:  # kết nối đã chết -> bỏ khỏi phòng
+            await asyncio.wait_for(subscriber.websocket.send_json(message), timeout=SEND_TIMEOUT_SECONDS)
+        except Exception:
             self.leave(room.session, subscriber.websocket)
 
     async def publish_final(self, session: str, message: dict[str, Any]) -> None:
-        """Lời gốc vừa nhận dạng xong: chỉ người xem 'progressive' nhận ngay."""
         room = self.room(session)
-        for sub in list(room.subscribers):
-            if sub.progressive:
-                await self._send(room, sub, message)
+        targets = [sub for sub in room.subscribers if sub.progressive]
+        if targets:
+            await asyncio.gather(*(self._send(room, sub, message) for sub in targets), return_exceptions=True)
 
     async def publish_translation(
         self, session: str, translation_msg: dict[str, Any], combined_msg: dict[str, Any]
     ) -> None:
-        """Bản dịch xong: progressive nhận tin dịch, legacy nhận tin gộp một lần."""
         room = self.room(session)
         room.history.append(combined_msg)
-        for sub in list(room.subscribers):
-            await self._send(room, sub, translation_msg if sub.progressive else combined_msg)
+        targets = list(room.subscribers)
+        if targets:
+            await asyncio.gather(
+                *(self._send(room, sub, translation_msg if sub.progressive else combined_msg) for sub in targets),
+                return_exceptions=True,
+            )
