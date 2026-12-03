@@ -11,6 +11,9 @@ type AccountUser = {
   name?: string;
   email?: string;
   role?: string;
+  avatar_url?: string;
+  avatarUrl?: string;
+  avatar?: string;
 };
 
 export default function ProfileSettingsPage({
@@ -34,6 +37,7 @@ export default function ProfileSettingsPage({
   if (mode === "profile") {
     const name = user?.full_name || user?.name || (isEnglish ? "Lecturer" : "Giảng viên");
     const role = isEnglish ? "Lecturer" : "Giảng viên";
+    const avatar = user?.avatar_url || user?.avatarUrl || user?.avatar || "";
     return (
       <section className={styles.page}>
         <header className={styles.header}>
@@ -45,7 +49,9 @@ export default function ProfileSettingsPage({
         </header>
         <article className={styles.profileCard}>
           <div className={styles.avatar} aria-hidden="true">
-            {name.trim().charAt(0).toLocaleUpperCase()}
+            {avatar
+              ? <img src={avatar} alt="" />
+              : name.trim().charAt(0).toLocaleUpperCase()}
           </div>
           <dl>
             <div>

@@ -105,7 +105,7 @@ def login():
     email = email.lower()
     try:
         student = db.session.execute(
-            text("SELECT student_id, full_name, email, password_hash, is_active FROM students WHERE lower(email) = :email"),
+            text("SELECT student_id, full_name, email, password_hash, is_active, student_code FROM students WHERE lower(email) = :email"),
             {"email": email},
         ).mappings().first()
         lecturer = db.session.execute(
@@ -178,9 +178,15 @@ def login():
     if not audit_logged:
         current_app.logger.warning("Login succeeded but audit log was not recorded for %s", email)
 
+    user = {"email": row["email"], "full_name": row["full_name"], "role": role}
+    if role == "sinh_vien":
+        user["student_code"] = row["student_code"]
+    elif role == "giang_vien":
+        user["lecturer_code"] = _lecturer_code(row["email"])
+
     return jsonify({
         "access_token": token,
-        "user": {"email": row["email"], "full_name": row["full_name"], "role": role},
+        "user": user,
     }), 200
 
 
@@ -222,3 +228,40 @@ def logout():
     )
 
     return jsonify({"message": "Logged out successfully."}), 200
+
+
+def _lecturer_code(email):
+    """Mã giảng viên; cột có thể chưa tồn tại (chưa áp migration 001) nên lỗi chỉ trả None, không làm hỏng đăng nhập."""
+    try:
+        row = db.session.execute(
+            text("SELECT lecturer_code FROM lecturers WHERE lower(email) = lower(:email)"),
+            {"email": email},
+        ).mappings().first()
+        return row["lecturer_code"] if row else None
+    except Exception:
+        db.session.rollback()
+        return None
+
+
+@login_bp.route("/lecturer/profile", methods=["GET"])
+@jwt_required()
+def lecturer_profile():
+    if get_jwt().get("role") not in {"giang_vien", "lecturer"}:
+        return jsonify({"message": "Lecturer account required."}), 403
+    email = get_jwt_identity()
+    return jsonify({"lecturer_code": _lecturer_code(email)}), 200
+
+
+@login_bp.route("/student/profile", methods=["GET"])
+@jwt_required()
+def student_profile():
+    if get_jwt().get("role") not in {"sinh_vien", "student"}:
+        return jsonify({"message": "Student account required."}), 403
+    email = get_jwt_identity()
+    row = db.session.execute(
+        text("SELECT student_code FROM students WHERE lower(email) = lower(:email) AND is_active = TRUE"),
+        {"email": email},
+    ).mappings().first()
+    if not row:
+        return jsonify({"message": "Student account was not found."}), 404
+    return jsonify({"student_code": row["student_code"]}), 200

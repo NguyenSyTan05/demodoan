@@ -62,7 +62,7 @@
 }
 .panelHeading, .rowActions { display: flex; align-items: center; gap: .65rem; }
 .notificationControl { position: relative; }
-.notificationControl .bell { position: relative; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid #ffffff40; background: #ffffff18; color: white; }
+.notificationControl .bell { position: relative; display: flex; aspect-ratio: 1 / 1 !important; flex: 0 0 38px; align-items: center; justify-content: center; width: 38px !important; height: 38px !important; overflow: hidden; border: 1px solid #ffffff40; border-radius: 50% !important; background: #ffffff18; color: white; cursor: pointer; }
 .bell span { position: absolute; inset: -.45rem -.45rem auto auto; min-width: 1.1rem; padding-inline: .12rem; border-radius: 1rem; background: #b91c1c; color: white; font-size: .7rem; }
 .bottom > *, .more > * { display: flex; align-items: center; gap: .6rem; border-radius: .5rem; text-decoration: none; color: inherit; background: transparent; border: 0; }
 .bottom svg { flex-shrink: 0; }

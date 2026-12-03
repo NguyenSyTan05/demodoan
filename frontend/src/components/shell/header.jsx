@@ -9,6 +9,8 @@ import authService from "../../services/auth.service";
 import { setAppLanguage, useAppLanguage } from "../../lib/language";
 import HeaderSearch from "./HeaderSearch";
 import NotificationBell from "./NotificationBell";
+import LecturerProfileModal from "../../page/giangvien/LecturerProfileModal";
+import StudentProfileModal from "../../page/sinhvien/StudentProfileModal";
 import "./header.css";
 
 const getStoredUser = () => {
@@ -22,9 +24,11 @@ const getStoredUser = () => {
 
 /** @param {{user?: ReturnType<typeof getStoredUser>, notificationSlot?: import("react").ReactNode, onSearchChange?: (query: string) => void, onLogout?: () => void}} props */
 export default function Header({ user: authenticatedUser, notificationSlot, onSearchChange, onLogout }) {
-  const [user] = useState(() => authenticatedUser || getStoredUser());
+  const [user, setUser] = useState(() => authenticatedUser || getStoredUser());
   const language = useAppLanguage();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [showStudentProfile, setShowStudentProfile] = useState(false);
   const profileRef = useRef(null);
   const navigate = useNavigate();
   const isEnglish = language === "en";
@@ -39,6 +43,22 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+
+  useEffect(() => {
+    const syncUser = (event) => {
+      if (event.type === "storage") {
+        setUser(getStoredUser());
+      } else if (event.detail) {
+        setUser(event.detail);
+      }
+    };
+    window.addEventListener("classbridge:user-updated", syncUser);
+    window.addEventListener("storage", syncUser);
+    return () => {
+      window.removeEventListener("classbridge:user-updated", syncUser);
+      window.removeEventListener("storage", syncUser);
+    };
+  }, []);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -116,7 +136,9 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
             onClick={() => setIsProfileOpen((open) => !open)}
           >
             <span className="app-header-avatar" aria-hidden="true">
-              {avatarLetter}
+              {(user?.avatar_url || user?.avatarUrl || user?.avatar) ? (
+                <img src={user.avatar_url || user.avatarUrl || user.avatar} alt="" />
+              ) : avatarLetter}
             </span>
             <span className="app-header-name" title={displayName}>
               {displayName}
@@ -127,15 +149,25 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
             <div className="app-header-menu" role="menu">
               {isLecturer && (
                 <>
+                  <button type="button" role="menuitem" onClick={() => { setIsProfileOpen(false); setShowProfile(true); }}>
+                    {isEnglish ? "Personal profile" : "Hồ sơ cá nhân"}
+                  </button>
                   <NextLink
-                    href="/giangvien/profile"
+                    href="/giangvien/settings"
                     role="menuitem"
                     onClick={() => setIsProfileOpen(false)}
                   >
-                    {isEnglish ? "Personal profile" : "Hồ sơ cá nhân"}
+                    {isEnglish ? "Settings" : "Cài đặt"}
                   </NextLink>
+                </>
+              )}
+              {isStudent && (
+                <>
+                  <button type="button" role="menuitem" onClick={() => { setIsProfileOpen(false); setShowStudentProfile(true); }}>
+                    {isEnglish ? "Personal profile" : "Hồ sơ cá nhân"}
+                  </button>
                   <NextLink
-                    href="/giangvien/settings"
+                    href="/sinhvien/settings"
                     role="menuitem"
                     onClick={() => setIsProfileOpen(false)}
                   >
@@ -150,6 +182,8 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
           )}
         </div>
       </div>
+      {showProfile && <LecturerProfileModal isEnglish={isEnglish} onClose={() => setShowProfile(false)} />}
+      {showStudentProfile && <StudentProfileModal isEnglish={isEnglish} onClose={() => setShowStudentProfile(false)} />}
     </header>
   );
 }
