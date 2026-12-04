@@ -60,6 +60,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
     ap.add_argument("--tag", default="baseline")
+    ap.add_argument("--review", default="review.json", help="tên file danh sách đoạn đã soát trong <data>/bo_do")
     ap.add_argument("--model-dir", default=os.path.join(ROOT, "ai-service", "trained_models", "stt", "whisper-large-v3-turbo-ct2"))
     args = ap.parse_args()
 
@@ -67,7 +68,7 @@ def main() -> None:
     from modules.live_translate.speech_engine import WhisperEngine
     from modules.live_translate.text_filters import verify_and_clean_stt
 
-    review = json.load(open(os.path.join(args.data, "bo_do", "review.json"), encoding="utf8"))
+    review = json.load(open(os.path.join(args.data, "bo_do", args.review), encoding="utf8"))
     engine = WhisperEngine()
     t0 = time.time()
     engine.load()
