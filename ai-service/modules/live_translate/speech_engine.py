@@ -34,6 +34,14 @@ def _min_logprob(default: float = -1.0) -> float:
         return default
 
 
+def _quality_ok(text: str, avg_lp: float, nsp: float, cr: float) -> bool:
+    """Cổng chất lượng của đường giải mã nhanh (giữ nguyên điều kiện cũ).
+    Khi tiếng ồn cực lớn, Whisper thường trả nsp=0.00 nhưng avg_lp rất thấp (-0.95..-1.30) kèm câu chào/câu mẫu bịa."""
+    if not text:
+        return False
+    return not (nsp >= 0.85 or cr > 2.5 or avg_lp < _min_logprob(-0.92) or (nsp >= 0.55 and avg_lp < -0.60))
+
+
 def _keep_segment(s, max_no_speech: float = 0.85) -> bool:
     if not (getattr(s, "text", "") or "").strip():
         return False
@@ -516,12 +524,21 @@ class WhisperEngine:
                     det_lang = alt_lang
                     det_prob = max(det_prob, 0.75)
 
+        # Đoạn ngắn hay bị nhận sai ngôn ngữ (vd. tiếng Anh giọng Việt bị nhận là tiếng Việt) -> ra chữ vô nghĩa, điểm tin cậy rất thấp,
+        # bị cổng chất lượng loại và mất cả đoạn. Khi tự nhận ngôn ngữ mà lần giải mã bị loại, thử giải mã lại bằng ngôn ngữ còn lại,
+        # DÙNG LẠI đầu ra encoder (chỉ tốn thêm phần decoder). Vẫn qua đúng cổng chất lượng. Tắt: STT_RETRY_OTHER_LANG=0.
+        if lang is None and self._retry_other_lang_enabled() and not _quality_ok(text, avg_lp, nsp, cr):
+            alt_lang = "en" if det_lang == "vi" else "vi"
+            txt_r, lp_r, nsp_r, cr_r = _decode_from_enc(alt_lang, effective_beam)
+            if _quality_ok(txt_r, lp_r, nsp_r, cr_r):
+                logger.debug("Đoạn bị loại khi nhận %s, cứu bằng %s (logprob %.2f)", det_lang, alt_lang, lp_r)
+                text, avg_lp, nsp, cr = txt_r, lp_r, nsp_r, cr_r
+                det_lang = alt_lang
+                det_prob = max(det_prob, 0.75)
+
         del enc_out
 
-        if not text:
-            return None
-        # Khi tiếng ồn cực lớn, Whisper thường trả nsp=0.00 nhưng avg_lp rất thấp (-0.95..-1.30) kèm câu chào/câu mẫu bịa.
-        if nsp >= 0.85 or cr > 2.5 or avg_lp < _min_logprob(-0.92) or (nsp >= 0.55 and avg_lp < -0.60):
+        if not _quality_ok(text, avg_lp, nsp, cr):
             return None
 
         return SpeechResult(
@@ -534,6 +551,11 @@ class WhisperEngine:
         )
 
     # ------------------------------------------------------------------
+    @staticmethod
+    def _retry_other_lang_enabled() -> bool:
+        """Bật mặc định (PO duyệt 04/12/2026, xem docs SDD STT_accuracy 07-findings). Tắt: STT_RETRY_OTHER_LANG=0."""
+        return os.getenv("STT_RETRY_OTHER_LANG", "1").strip().lower() not in ("0", "false", "no")
+
     def transcribe(self, audio: np.ndarray, language: str | None = None) -> SpeechResult | None:
         if self.model is None:
             raise RuntimeError("Whisper model is not loaded")

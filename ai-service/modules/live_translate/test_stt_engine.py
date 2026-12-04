@@ -139,3 +139,25 @@ def test_fast_decoder_preserves_confidence_and_rejects_uncertain_output(monkeypa
         assert result.avg_logprob == pytest.approx(score * len(token_ids) / (len(token_ids) + 1))
     else:
         assert result is None
+
+
+# --- Cổng chất lượng và công tắc thử lại ngôn ngữ còn lại (PO duyệt 04/12/2026) ------------------------------------------
+
+def test_quality_gate_matches_previous_behaviour(monkeypatch):
+    from modules.live_translate.speech_engine import _quality_ok
+    monkeypatch.delenv("STT_MIN_LOGPROB", raising=False)
+    assert _quality_ok("hello there", -0.4, 0.1, 1.2)
+    assert not _quality_ok("", -0.1, 0.0, 1.0)                 # rỗng
+    assert not _quality_ok("x", -0.1, 0.9, 1.0)                # nsp cao
+    assert not _quality_ok("x", -0.1, 0.1, 2.6)                # nén quá cao (lặp)
+    assert not _quality_ok("đi chân ạ", -1.5, 0.0, 1.0)        # điểm tin cậy quá thấp: đúng ca nhận sai ngôn ngữ
+    assert not _quality_ok("x", -0.7, 0.6, 1.0)                # nsp vừa + logprob thấp
+
+
+@pytest.mark.parametrize("value,expected", [(None, True), ("1", True), ("0", False), ("false", False), ("no", False)])
+def test_retry_other_language_switch(monkeypatch, value, expected):
+    if value is None:
+        monkeypatch.delenv("STT_RETRY_OTHER_LANG", raising=False)
+    else:
+        monkeypatch.setenv("STT_RETRY_OTHER_LANG", value)
+    assert WhisperEngine._retry_other_lang_enabled() is expected
