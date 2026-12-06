@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_denied, role_required
 from extensions import db
+from keyword_document_index import index_uploaded_document
 from schema_features import has_column
 from timetable_conflicts import find_conflicting_schedule
 from routes.giangvien.classroom.classroom import (
@@ -1494,7 +1495,7 @@ def _store_lecture_file(class_id, session_id, lecturer_id):
     if len(file_data) > MAX_LECTURE_FILE_SIZE:
         return jsonify({"message": "Dung lượng file tối đa là 20 MB."}), 413
 
-    db.session.execute(
+    file_id = db.session.execute(
         text(
             """
             INSERT INTO lecture_files (
@@ -1509,6 +1510,7 @@ def _store_lecture_file(class_id, session_id, lecturer_id):
                 :mime_type, :file_extension, :file_size, 'BYTEA', :file_data,
                 'LECTURE', 'CLASS'
             )
+            RETURNING CAST(file_id AS TEXT)
             """
         ),
         {
@@ -1522,6 +1524,7 @@ def _store_lecture_file(class_id, session_id, lecturer_id):
             "file_size": len(file_data),
             "file_data": file_data,
         },
-    )
+    ).scalar_one()
+    index_uploaded_document(file_id, file_data, extension.lstrip("."))
     db.session.commit()
     return jsonify({"message": "Đã tải bài giảng lên.", "slides": 0}), 201

@@ -1,4 +1,3 @@
-from collections import defaultdict
 from uuid import UUID
 
 from flask import jsonify, request
@@ -6,55 +5,9 @@ from sqlalchemy import text
 
 from auth_utils import LECTURER_ROLE, STUDENT_ROLES, current_role, role_required
 from extensions import db
-from lesson_notes import transcript_definitions
-from routes.lesson_materials import materials_bp, accessible_sessions, session_or_404, VISIBLE_FILE
+from routes.lesson_materials import materials_bp, session_or_404
 from user_lookup import current_student_id
 from session_kick import kicked_by_student, kicked_response
-
-
-@materials_bp.get("/keywords")
-@role_required(*STUDENT_ROLES)
-def keywords():
-    sessions = [dict(s) for s in accessible_sessions()]
-    params = {"ids": [s["id"] for s in sessions]}
-    scope = "s.session_id = ANY(CAST(:ids AS uuid[]))"
-    terms = defaultdict(dict)
-    def add(sid, term, meaning, source, detail=None):
-        if isinstance(term, str) and term.strip() and isinstance(meaning, str) and meaning.strip():
-            terms[str(sid)].setdefault(term.strip().casefold(), dict(term=term.strip(), meaning=meaning,
-                                            source=source, detail=detail or meaning))
-
-    for row in db.session.execute(text(f"""SELECT s.session_id,k.* FROM sessions s JOIN classes c USING(class_id)
-        JOIN domain_keywords k ON k.summary_id IN (SELECT summary_id FROM lesson_summaries ls WHERE ls.session_id=s.session_id)
-          OR (k.summary_id IS NULL AND (k.class_id=c.class_id OR (k.class_id IS NULL AND k.course_id=c.course_id)))
-        WHERE {scope} ORDER BY k.summary_id NULLS LAST,k.class_id NULLS LAST,k.created_at DESC"""), params).mappings():
-        add(row["session_id"],row["term_en"],row["term_vi"] or row["explanation_vi"] or row["definition_en"],
-            {"LECTURER":"Giảng viên","IMPORTED":"Từ điển học phần"}.get(row["source_type"],"Học liệu"),
-            "\n".join(v for v in [row["explanation_vi"],row["definition_en"],row["example_text"]] if v))
-
-    for sid, entries in db.session.execute(text(f"""SELECT s.session_id,ls.vocabulary FROM sessions s
-        JOIN lesson_summaries ls USING(session_id) WHERE {scope} AND ls.generation_status='COMPLETED'
-        ORDER BY ls.updated_at DESC"""),params):
-        for e in entries or []:
-            if isinstance(e,dict):
-                add(sid,e.get("term_en") or e.get("term"),e.get("term_vi") or e.get("meaning") or e.get("explanation_vi"),
-                    "Tóm tắt bài giảng",e.get("explanation_vi") or e.get("definition_en"))
-
-    for sid, content in db.session.execute(text(f"""SELECT s.session_id,COALESCE(NULLIF(tt.translated_text,''),t.original_text)
-        FROM sessions s JOIN transcripts t USING(session_id) LEFT JOIN transcript_translations tt
-        ON tt.transcript_id=t.transcript_id AND tt.target_language='VI' LEFT JOIN lecture_files f ON f.file_id=t.file_id
-        WHERE {scope} AND (t.file_id IS NULL OR ({VISIBLE_FILE})) ORDER BY s.session_id,t.chunk_index"""),params):
-        for term, meaning in transcript_definitions(content):
-            add(sid, term, meaning, "Lời giảng", content)
-    for sid, number, content in db.session.execute(text(f"""SELECT s.session_id,sl.slide_number,sl.extracted_text
-        FROM sessions s JOIN lecture_slides sl USING(session_id) LEFT JOIN lecture_files f ON f.file_id=sl.file_id
-        WHERE {scope} AND (sl.file_id IS NULL OR ({VISIBLE_FILE})) ORDER BY s.session_id,sl.slide_number"""),params):
-        for term, meaning in transcript_definitions(content):
-            add(sid, term, meaning, f"Slide {number}", content)
-
-    return jsonify(sessions=[dict(id=s["id"], title=s["title"], className=s["className"], classId=s["classId"],
-                                  courseName=s["courseName"], courseId=s["courseId"] or s["classId"],
-                                  terms=sorted(terms[s["id"]].values(),key=lambda t:t["term"].casefold())) for s in sessions])
 
 
 @materials_bp.get("/sessions/<uuid:sid>/polls")

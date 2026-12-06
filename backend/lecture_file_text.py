@@ -1,6 +1,7 @@
 """Read searchable text from stored course files. Keep page/slide boundaries for citations."""
 from io import BytesIO
 from pathlib import PurePath
+import posixpath
 import re
 from xml.etree import ElementTree
 from zipfile import ZipFile
@@ -11,7 +12,35 @@ from extensions import db
 MAX_XML_BYTES = 32 * 1024 * 1024
 
 
-def passages(data, extension):
+def presentation_slides(archive):
+    presentation = "ppt/presentation.xml"
+    relationships = "ppt/_rels/presentation.xml.rels"
+    entries = set(archive.namelist())
+    slide_parts = {name for name in entries if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)}
+    if presentation not in entries or relationships not in entries:
+        return sorted(slide_parts,key=lambda name: int(re.search(r"\d+",name)[0]))
+    if sum(archive.getinfo(part).file_size for part in (presentation,relationships)) > MAX_XML_BYTES:
+        raise ValueError("PowerPoint presentation index is too large")
+    targets = {
+        entry.get("Id"): posixpath.normpath(entry.get("Target","").lstrip("/") if entry.get("Target","").startswith("/")
+                                           else posixpath.join("ppt",entry.get("Target","")))
+        for entry in ElementTree.fromstring(archive.read(relationships))
+        if entry.get("Type","").endswith("/slide") and entry.get("TargetMode")!="External"
+    }
+    ordered = []
+    for element in ElementTree.fromstring(archive.read(presentation)).iter():
+        if element.tag.rsplit("}",1)[-1] != "sldId":
+            continue
+        relationship = next((value for attr,value in element.attrib.items()
+                             if attr.startswith("{") and attr.rsplit("}",1)[-1]=="id"),None)
+        target = targets.get(relationship)
+        if target not in slide_parts:
+            raise ValueError("PowerPoint slide reference is invalid")
+        ordered.append(target)
+    return ordered
+
+
+def passages(data, extension, *, presentation_order=False):
     if extension == "pdf":
         reader = PdfReader(BytesIO(data), strict=False)
         if not reader.is_encrypted:
@@ -23,8 +52,9 @@ def passages(data, extension):
         return
     with ZipFile(BytesIO(data)) as archive:
         if extension == "pptx":
-            parts = sorted((name for name in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)),
-                           key=lambda name: int(re.search(r"\d+", name)[0]))
+            parts = presentation_slides(archive) if presentation_order else sorted(
+                (name for name in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)),
+                key=lambda name: int(re.search(r"\d+", name)[0]))
         else:
             parts = ["word/document.xml" if extension == "docx" else "content.xml"]
         if sum(archive.getinfo(part).file_size for part in parts) > MAX_XML_BYTES:

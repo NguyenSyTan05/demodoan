@@ -12,6 +12,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_denied, role_required
 from extensions import db
+from keyword_document_index import index_uploaded_document
 from schema_features import has_column
 from session_expiry import expire_sessions
 
@@ -649,6 +650,7 @@ def upload_lecturer_session_material(session_id):
                 text("UPDATE sessions SET presenting_file_id = CAST(:file_id AS uuid) WHERE session_id = CAST(:session_id AS uuid)"),
                 {"file_id": new_file_id, "session_id": normalized_id},
             )
+        index_uploaded_document(new_file_id, file_data, extension.lstrip("."))
         db.session.commit()
         material = _get_lecture_material(normalized_id)
         material = dict(material) if material else None

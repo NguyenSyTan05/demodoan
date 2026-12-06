@@ -4,6 +4,7 @@ from routes.check_registration_email import check_registration_email_bp
 from routes.chat import chat_bp
 from routes.chatbot import chatbot_bp
 from routes.student_learning import materials_bp
+from routes import learning_notebooks, specialized_keywords  # noqa: F401  (gắn route học tập AI vào materials_bp)
 from routes.notifications import notifications_bp
 from routes.search import search_bp
 from routes.activity import activity_bp

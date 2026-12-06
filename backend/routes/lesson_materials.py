@@ -73,8 +73,8 @@ def lesson(session_id):
         SELECT 1 FROM lecture_files f JOIN sessions s ON s.session_id=t.session_id
         WHERE f.file_id=t.file_id AND """ + VISIBLE_FILE + """)) ORDER BY t.chunk_index LIMIT 1000"""), params).scalars().all()
     keywords = db.session.execute(text("""SELECT term_en,term_vi,explanation_vi,definition_en FROM domain_keywords k
-        WHERE k.summary_id IN (SELECT summary_id FROM lesson_summaries WHERE session_id=:sid)
-        OR (k.summary_id IS NULL AND (k.class_id=:cid OR (k.class_id IS NULL AND k.course_id=:course)))
+        WHERE k.term_key IS NULL AND (k.summary_id IN (SELECT summary_id FROM lesson_summaries WHERE session_id=:sid)
+          OR (k.summary_id IS NULL AND (k.class_id=:cid OR (k.class_id IS NULL AND k.course_id=:course))))
         ORDER BY term_en"""), params).mappings()
     result = notebook(chunks, saved, [dict(k) for k in keywords], bilingual=current_role() in STUDENT_ROLES)
     if manual is not None:
@@ -136,33 +136,6 @@ def scription(session_id):
     return jsonify(markdown="\n".join(markdown), mode="extractive")
 
 
-@materials_bp.get("/keywords")
-@role_required(*STUDENT_ROLES)
-def student_keywords():
-    uid = current_student_id()
-    rows = db.session.execute(text("""
-        SELECT k.keyword_id::text AS id, k.term_en AS en, k.term_vi AS vi,
-               k.definition_en AS "definitionEn", k.explanation_vi AS "definitionVi",
-               k.example_text AS example, k.source_type AS source,
-               c.class_id::text AS "classId", c.class_code AS "classCode", c.class_name AS "className",
-               c.course_id::text AS "courseId", co.course_name AS "courseName",
-               s.session_id::text AS "sessionId", s.session_title AS "sessionTitle"
-        FROM class_members m JOIN classes c ON c.class_id=m.class_id AND c.status='ACTIVE'
-        LEFT JOIN courses co ON co.course_id=c.course_id
-        JOIN domain_keywords k ON k.class_id=c.class_id OR
-            (k.class_id IS NULL AND k.course_id=c.course_id) OR
-            EXISTS (SELECT 1 FROM lesson_summaries x JOIN sessions z ON z.session_id=x.session_id
-                    WHERE x.summary_id=k.summary_id AND z.class_id=c.class_id)
-        LEFT JOIN lesson_summaries ls ON ls.summary_id=k.summary_id
-        LEFT JOIN sessions s ON s.session_id=ls.session_id AND s.class_id=c.class_id
-        WHERE m.student_id=:uid AND m.status='ACTIVE'
-          AND (k.class_id IS NULL OR k.class_id=c.class_id)
-          AND (k.summary_id IS NULL OR (s.session_id IS NOT NULL AND s.status<>'CANCELLED'))
-        ORDER BY k.term_en, c.class_code
-    """), {"uid":uid}).mappings().all()
-    return jsonify(items=[dict(row) for row in rows])
-
-
 @materials_bp.get("/sessions/<uuid:session_id>/questions")
 @role_required(LECTURER_ROLE)
 def session_questions(session_id):
@@ -219,6 +192,10 @@ def download(session_id, file_id):
     f = db.session.execute(text(f"""SELECT f.file_data,f.file_url,f.file_name,f.original_file_name,f.mime_type
         FROM sessions s JOIN lecture_files f ON {VISIBLE_FILE} WHERE s.session_id=:sid AND f.file_id=:fid
         """), {"sid":sid,"fid":str(file_id)}).mappings().first()
+    return send_learning_file(f)
+
+
+def send_learning_file(f):
     if not f:
         abort(404)
     if f["file_data"] is None:
