@@ -15,6 +15,9 @@ WEEKDAYS = {
     6: "Thứ 7",
     7: "Chủ nhật",
 }
+ENGLISH_WEEKDAYS = (
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+)
 
 
 def _local(value):
@@ -29,7 +32,7 @@ def find_conflicting_schedule(
     exclude_class_id=None,
     session=None,
 ):
-    """Return a user-facing description of the first overlapping class session."""
+    """Return both localized descriptions of the first overlapping class session."""
     if not sessions:
         return None
 
@@ -81,10 +84,12 @@ def find_conflicting_schedule(
             existing_end = _local(row["end_time"])
             if candidate_start >= existing_end or existing_start >= candidate_end:
                 continue
-            existing_weekday = WEEKDAYS[existing_start.isoweekday()]
-            return (
-                f"Trùng với lịch {existing_weekday} {existing_start:%Y-%m-%d} "
-                f"{existing_start:%H:%M}-{existing_end:%H:%M} của lớp "
-                f"{row['class_code']} - {row['class_name']}."
-            )
+            weekday = existing_start.isoweekday()
+            schedule = f"{existing_start:%Y-%m-%d} {existing_start:%H:%M}-{existing_end:%H:%M}"
+            class_label = f"{row['class_code']} - {row['class_name']}"
+            return {
+                "code": "schedule_conflict",
+                "message": f"Trùng với lịch {WEEKDAYS[weekday]} {schedule} của lớp {class_label}.",
+                "message_en": f"Overlaps with class {class_label} on {ENGLISH_WEEKDAYS[weekday - 1]}, {schedule}.",
+            }
     return None

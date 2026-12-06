@@ -4,11 +4,15 @@ import Link from "next/link";
 import { openDialog } from "@/lib/compat";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, Bell, BookOpen, Eye, CalendarDays, ChevronLeft, FileText, Tag, House, LogOut, Menu, MessageSquare, MoreHorizontal, Settings, X } from "lucide-react";
+import { AlertTriangle, Bell, BookOpen, Eye, CalendarDays, ChevronLeft, FileText, Tag, House, LogOut, Menu, MessageSquare, Settings, X } from "lucide-react";
 import ChatbotWidget from "@/components/chatbot/ChatbotWidget";
 import Header from "@/components/shell/header";
+import MobileNavigation from "@/components/shell/MobileNavigation";
+import { useAccountSettings } from "@/components/settings/AccountSettings";
+import "@/components/shell/workspace-typography.css";
+import metricStyles from "../giangvien/mobile-metrics.module.css";
 import sidebarStyles from "../giangvien/sidebar.module.css";
-import { setAppLanguage, useAppLanguage } from "@/lib/language";
+import { useAppLanguage } from "@/lib/language";
 import type { AppNotification } from "@/services/notification.service";
 import { isUrgentStudentNotification } from "./student-notification";
 import api from "../../services/api";
@@ -113,8 +117,7 @@ export default function StudentDashboard({
   const [bellOpen, setBellOpen] = useState(false);
   const bellButton = useRef<HTMLButtonElement>(null);
   const notificationList = useRef<HTMLElementTagNameMap["section"]>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const sectionDialog = useRef<HTMLDialogElement>(null);
+  const { openSettings } = useAccountSettings();
   const [selected, setSelected] = useState<Item | null>(null);
   const [activeHash, setActiveHash] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -354,7 +357,7 @@ export default function StudentDashboard({
   });
   const renderAccountActions = (desktop: boolean) => {
     const settings = <button key="settings" type="button" className={desktop ? sidebarStyles.navItem + " " + styles.studentNavItem : undefined}
-      title={sections.settings} aria-label={sections.settings} onClick={() => openDialog(sectionDialog.current)}>
+      title={sections.settings} aria-label={sections.settings} onClick={() => openSettings()}>
       <Settings size={20} /><span className={desktop ? sidebarStyles.navLabel : undefined}>{sections.settings}</span>
     </button>;
     const logout = <button key="logout" type="button" className={desktop ? sidebarStyles.navItem + " " + sidebarStyles.navLogout + " " + styles.studentNavItem + " " + styles.studentNavLogout : undefined}
@@ -363,7 +366,6 @@ export default function StudentDashboard({
     </button>;
     return <>{settings}{logout}</>;
   };
-  const changeLanguage = () => setAppLanguage(language === "vi" ? "en" : "vi");
   const renderAlert = (alert: Alert) => (
     <button type="button" className={styles.alertContent} onClick={() => openAlert(alert)}>
       <strong>{alert.destination.startsWith("response-") ? t("Có phản hồi mới từ giảng viên", "New lecturer response") : alert.title}</strong>
@@ -371,7 +373,7 @@ export default function StudentDashboard({
     </button>
   );
   return (
-    <div className={`${styles.page} ${showMyClasses ? styles.classesPage : ""}`} lang={language}>
+    <div className={`${styles.page} ${showMyClasses ? styles.classesPage : ""}`} lang={language} data-workspace-typography>
       <Header onSearchChange={setQuery} onLogout={onLogout} notificationSlot={
         <div className={styles.notificationControl}>
           <button ref={bellButton} type="button" className={styles.bell} aria-label={t("Thông báo", "Notifications")} aria-expanded={bellOpen} onClick={() => setBellOpen(!bellOpen)}>
@@ -455,8 +457,12 @@ export default function StudentDashboard({
               ))}
             </section>
           ) : <>
-            <div className={styles.stats}>
-              <Link href={classes}><BookOpen /><strong>{t("Tổng số lớp", "Total classes")}</strong><b>{number(data?.attendance.length ?? 0)}</b></Link>
+            <div className={styles.stats + " " + metricStyles.grid}>
+              <Link className={metricStyles.card} href={classes}>
+                <BookOpen className={metricStyles.icon} />
+                <strong className={metricStyles.label}>{t("Tổng số lớp", "Total classes")}</strong>
+                <b className={metricStyles.value}>{number(data?.attendance.length ?? 0)}</b>
+              </Link>
             </div>
             {joinNotice && <p role="status">{t("Đã tham gia lớp", "Joined class")} {joinNotice}</p>}
             <section className={styles.panel} aria-labelledby="today-heading">
@@ -508,30 +514,11 @@ export default function StudentDashboard({
           </>}
         </main>
       </div>
-      <nav className={styles.bottom} aria-label={t("Điều hướng di động", "Mobile navigation")}
-        onKeyDown={event => {
-          if (event.key === "Escape" && moreOpen) {
-            setMoreOpen(false);
-            document.getElementById("student-mobile-more-toggle")?.focus();
-          }
-        }}>
+      <MobileNavigation label={t("Điều hướng di động", "Mobile navigation")}
+        moreLabel={t("Thêm điều hướng", "More navigation")} moreText={t("Thêm", "More")}
+        more={<>{renderNav(false).slice(4)}{renderAccountActions(false)}</>}>
         {renderNav(false).slice(0, 4)}
-        <button id="student-mobile-more-toggle" type="button" aria-label={t("Thêm điều hướng", "More navigation")} aria-expanded={moreOpen}
-          aria-controls="student-mobile-more" onClick={() => setMoreOpen(open => !open)}>
-          <MoreHorizontal size={20} /><span>{t("Thêm", "More")}</span>
-        </button>
-        {moreOpen && <div id="student-mobile-more" className={styles.more}
-          onClick={() => setMoreOpen(false)}>
-          {renderNav(false).slice(4)}{renderAccountActions(false)}
-        </div>}
-      </nav>
-            <dialog ref={sectionDialog} className={styles.dialog} aria-labelledby="student-section-heading">
-        <div className={styles.panelHeading}>
-          <h2 id="student-section-heading">{sections.settings}</h2>
-          <button type="button" aria-label={t("Đóng", "Close")} onClick={() => sectionDialog.current?.close()}><X size={20} /></button>
-        </div>
-        <button type="button" onClick={changeLanguage}>{t("Ngôn ngữ: Tiếng Việt", "Language: English")}</button>
-      </dialog>
+      </MobileNavigation>
       <dialog ref={dialog} className={`${styles.dialog} ${styles.classDetail}`} aria-labelledby="class-detail-heading"
         onClose={() => setSelected(null)}>
         {selected && <>

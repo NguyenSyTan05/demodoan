@@ -5,7 +5,7 @@
   padding: 10px;
   border: 1px solid #e5eaf3;
   border-radius: 14px;
-  background: #fff;
+  background: light-dark(#fff, #182537);
 }
 .fields { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.2fr) minmax(0, .75fr); gap: 9px; }
 .fields select, .search {
@@ -48,7 +48,7 @@
   padding: 13px 15px;
   border: 1px solid #dce5f0;
   border-radius: 14px;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   box-shadow: 0 2px 4px #1327490a;
   overflow-wrap: anywhere;
 }
@@ -86,7 +86,7 @@
   border: 1px solid #dfe6ee;
   border-radius: 8px;
   color: #26374c;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   font: inherit;
   font-size: .73rem;
   text-decoration: none;
@@ -95,7 +95,7 @@
 .actions a { border-color: #1b56d4; color: #fff; background: #1b56d4; font-weight: 650; }
 .actions button:hover { background: #f0f5fc; }
 .actions a:hover { background: #1344b0; }
-.message { margin: 0; padding: 12px; border: 1px solid #e1e7ee; border-radius: 8px; color: #425369; background: #fff; }
+.message { margin: 0; padding: 12px; border: 1px solid #e1e7ee; border-radius: 8px; color: #425369; background: light-dark(#fff, #182537); }
 .message button { border: 0; background: transparent; color: #154dba; text-decoration: underline; cursor: pointer; }
 
 @media (max-width: 690px) {
@@ -103,16 +103,4 @@
   .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .search { grid-column: 1 / -1; }
   .card { padding: 12px; }
-}
-
-/* Cảm ứng: nút lọc thời gian và ô tìm kiếm đủ lớn */
-@media (pointer: coarse) {
-  .periods button { min-height: 40px; padding-inline: 12px; }
-  .search { min-height: 40px; }
-  .search input { min-height: 36px; }
-}
-
-@media (pointer: coarse) {
-  .actions button { min-height: 40px; }
-  .page h2 button { min-height: 40px; }
 }

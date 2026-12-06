@@ -62,7 +62,7 @@ def create_class_from_timetable():
         )
         if conflict:
             db.session.rollback()
-            return jsonify({"message": conflict}), 409
+            return jsonify(conflict), 409
 
         course_id = db.session.execute(
             text(

@@ -1,6 +1,14 @@
 import api from "./api";
 import type { ClassDraft } from "@/lib/timetable-parser";
 import type { ClassItem } from "@/page/giangvien/classes/classTypes";
+import type { LocalizedMessage } from "@/lib/language";
+
+export function localizedTimetableError(data: unknown, fallback: LocalizedMessage): LocalizedMessage {
+  if (!data || typeof data !== "object") return fallback;
+  const vi = "message" in data && typeof data.message === "string" ? data.message : fallback[0];
+  const en = "message_en" in data && typeof data.message_en === "string" ? data.message_en : fallback[1];
+  return [vi || fallback[0], en || fallback[1]];
+}
 
 export async function listLecturerClasses(signal?: AbortSignal): Promise<ClassItem[]> {
   const response = await api.get<{ classes: ClassItem[] }>("/auth/lecturer/classes", {

@@ -297,6 +297,30 @@ Nhánh: `merge-duyen` (từ `Hoan_branch` `2838b9e`).
 3. Giảng viên bấm Kết thúc buổi: sinh viên (đang xem hoặc đang thu nhỏ) thấy "Buổi học đã kết thúc" và nút Hỏi đáp; mời sinh viên ra: sinh viên thấy màn hình "bị mời ra" kèm lý do.
 4. Nút "Dịch Việt → Anh" ở ô hỏi của sinh viên; chọn chiều dịch ở ô trả lời nhóm của giảng viên.
 
+### Kết quả đợt 6 (2026-12-06) — xong, chờ bạn duyệt
+
+**F8 — quản lý lớp:**
+- [x] `ClassDetailModal`: nút **sao chép mã lớp** và **sao chép liên kết tham gia** (có thông báo thành công/lỗi). Không lấy phần Duyên đổi cách vào phòng (bỏ nhánh "không LIVE thì vào trang chi tiết buổi"), vì bạn đang giữ luồng đó.
+- [x] `EditClassModal`: nút **xóa buổi học lẻ** (có hỏi xác nhận; buổi đã có trong cơ sở dữ liệu thì chuyển `active=false`, buổi mới thêm thì bỏ khỏi danh sách), ô tích **"Hiện buổi đã hủy"**.
+- [x] `class.tsx`: menu **Thêm lớp** tự đóng khi bấm ra ngoài hoặc nhấn Esc. (Phần "xóa lớp từ hộp sửa": bản Duyên chỉ đổi `handleDeleteClass` trả về true/false, chưa thấy có nút mới nên mình **không lấy**; nếu bạn thấy Duyên có nút xóa lớp trong hộp sửa thì báo mình.)
+- [x] Backend `POST /auth/student/classes/join` nhận cả **liên kết tham gia** (`…?join=MÃ`, `code`, `classCode`), mã tra không phân biệt khoảng trắng đầu/cuối. Test mới `test_join_by_link.py` (6 ca: liên kết không có mã, mã quá dài, thiếu mã, không token…).
+
+**F6 còn lại — thông báo trùng lịch song ngữ:**
+- [x] `timetable_conflicts.find_conflicting_schedule` trả `{code: "schedule_conflict", message, message_en}` (trước là chuỗi); `class.py`, `timetable.py` trả thẳng object đó với HTTP 409 (`message` tiếng Việt vẫn giữ nên giao diện cũ không hỏng). `localizedTimetableError` ở `class-timetable.service`; `AddClassModal` và `EditClassModal` hiện lỗi theo ngôn ngữ đang chọn. 3 file test của Duyên (`test_timetable*.py`) cập nhật theo.
+
+**F5 — giao diện di động:**
+- [x] File mới: `MobileNavigation.tsx` + `mobile-navigation.module.css` (thanh dưới màu navy, nút "Thêm" mở menu, đóng bằng Esc/bấm ngoài/chọn mục), `workspace-typography.css` (cỡ chữ thống nhất, bật bằng thuộc tính `data-workspace-typography`).
+- [x] **Sinh viên** (`StudentDashboard`): dùng `MobileNavigation`; nút Cài đặt mở hộp Cài đặt chung của đợt 3 (bỏ hộp thoại ngôn ngữ cũ); thẻ "Tổng số lớp" dùng `mobile-metrics`. **Giảng viên**: `BottomNav` thay bằng bản dùng `MobileNavigation` (4 mục chính + "Thêm" chứa toàn bộ menu), `layoutGV` bỏ trạng thái mở menu cũ; `components/shell/layout.jsx` bật kiểu chữ chung cho giảng viên.
+- [x] **CSS lấy nguyên bản Duyên (11 file):** `learning`, `notification-bell`, `addclassmodal`, `class-roster`, `edit-class-modal`, `lecturer-summary`, `lecturerMaterials`, `lichhoc`, `studentClasses`, `studentLearning`, `studentQA`; `class-detail` lấy bản Duyên + giữ lớp `copyButton`. Điều kiện an toàn: file đó bạn chưa sửa riêng sau lần gộp nhóm, và mọi class mà TSX của bạn đang dùng đều còn trong CSS mới (đã kiểm tự động, 13/13 file).
+- **Cố ý KHÔNG lấy:** `studentDashboard.module.css` (có sửa riêng của bạn: nút chuông `!important`, tiêu đề sidebar thu gọn, vùng bấm cảm ứng); `classroom.module.css` (30 đoạn xung đột) và `chitiet.module.css` (12) — trang phòng giảng viên bạn đã chỉnh; `sidebar.module.css`, `header.css`, `class.module.css`, `login`/`landing`/`home.module.css` (xung đột; sidebar bạn có nút thu gọn riêng). `StudentMaterials`, `app/dashboard/teacher/page.tsx`, `SlideFollower` kiểu F6 cũng không lấy (xem mục dưới).
+
+**Chưa làm / ghi nhận:**
+- `npm run audit:responsive` (11 cỡ màn hình) **chưa chạy**: cần bản build mới đang chạy ở `localhost:4000` và trình duyệt Playwright; chạy sau khi bạn build.
+- `app/dashboard/teacher/page.tsx` (Duyên thiết kế lại cả trang) và các CSS có xung đột nêu trên: chỉ nên lấy khi bạn muốn đổi giao diện các trang đó; để quyết định riêng.
+- Các file trang giảng viên/sinh viên cũ không còn dùng sau đợt 3 (`bottomnav.module.css` cũng vậy) vẫn chưa xóa.
+
+**Test (nhóm liên quan):** backend `test_timetable`, `test_timetable_conflicts`, `test_class_edit`, `test_join_by_link` (mới), `test_route_auth_coverage`, `test_session_closed`, `test_class_detail`, `test_lecturer_dashboard_counts`: **254 passed**; `tsc --noEmit` 0 lỗi; `eslint src` 0 lỗi (7 cảnh báo cũ, không thêm).
+
 **Không làm:** F10 (STT của Duyên — giữ module STT của bạn), và các phần F3/F6/F9 ghi "Bỏ qua" ở mục 5.
 
 ## 7. Kế hoạch cũ (đã được thay bằng mục 6)
@@ -374,6 +398,18 @@ Nhánh: `merge-duyen` (từ `Hoan_branch` `2838b9e`).
 - [ ] **Dịch trong phòng:** sinh viên gõ câu hỏi tiếng Việt → "Dịch Việt → Anh" thay nội dung bằng bản tiếng Anh, "Dùng bản tiếng Việt" khôi phục; dịch xong vẫn gửi được. Giảng viên: chọn chiều dịch ở ô trả lời nhóm, "Khôi phục bản gốc". Tắt ai-service rồi bấm dịch: báo lỗi và **giữ nguyên nội dung đã nhập**.
 - [ ] **Không bị hỏng so với trước:** bút vẽ trên slide (giảng viên vẽ, sinh viên thấy), chia sẻ màn hình, bình chọn nhanh, phụ đề EN/VI, STT của Tân, đẩy slide đổi trang.
 - [ ] **Mở ghi nhận:** bút **chưa vẽ được** lên màn hình chia sẻ (không phải lỗi; xem mục 8 quyết định).
+
+### 9.7 Đợt 6 — Quản lý lớp, điều hướng di động, lỗi trùng lịch
+
+- [ ] **Giảng viên → Lớp học → mở chi tiết một lớp:** nút sao chép **mã lớp** và **liên kết tham gia** hoạt động (dán ra nơi khác kiểm tra), có thông báo "Đã sao chép…". Thử trên http thường (không phải https/localhost): thông báo lỗi sao chép hiện đúng.
+- [ ] **Sinh viên dán liên kết tham gia** (hoặc mã) ở nút "Tham gia lớp": liên kết dạng `…/sinhvien?join=MÃ` vào đúng lớp; dán linh tinh báo "Mã lớp không hợp lệ".
+- [ ] **Sửa lớp:** xóa một buổi học đã có (hỏi xác nhận → Lưu → buổi đó không còn/chuyển "đã hủy"); tích "Hiện buổi đã hủy" thì thấy lại; buổi đã diễn ra/đang diễn ra không bị xóa/đổi giờ được; buổi mới thêm bấm thùng rác thì bỏ ngay.
+- [ ] **Trùng lịch:** tạo hoặc sửa lớp để trùng giờ với lớp khác của cùng giảng viên → thông báo đúng tiếng Việt, đổi sang tiếng Anh thì thông báo tiếng Anh ("Overlaps with class …").
+- [ ] **Menu "Thêm lớp"** (trang Lớp học): bấm ra ngoài hoặc Esc thì đóng.
+- [ ] **Điện thoại (DevTools hoặc máy thật):** thanh dưới của **sinh viên** và **giảng viên** màu navy, nút "Thêm" mở danh sách còn lại, chọn một mục thì đóng; Esc đóng và trả focus; mục hiện tại sáng lên. Giảng viên không còn nút 3 gạch mở sidebar (đã thay bằng "Thêm"); thử mọi trang giảng viên vẫn vào được từ "Thêm".
+- [ ] Sinh viên: nút **Cài đặt** trong menu mở đúng hộp Cài đặt chung (đợt 3), không còn hộp "Ngôn ngữ" nhỏ cũ.
+- [ ] Giao diện không vỡ sau khi đổi 11 file CSS: xem nhanh **Lịch học** (`/giangvien/schedule`, `/sinhvien/schedule`), **Lớp học của tôi** (sinh viên), **Từ khóa/Học liệu** (sinh viên), **Hỏi đáp** (sinh viên), **Học liệu** (giảng viên), **tóm tắt buổi học** (giảng viên) — ở cả máy tính và điện thoại, sáng và tối.
+- [ ] Chạy `cd frontend; npm run audit:responsive` (cần server đã build, `localhost:4000`) và gửi mình kết quả nếu có cỡ màn hình nào lỗi.
 
 ### 9.6 Kiểm tra chung (sau khi thử xong các mục trên)
 

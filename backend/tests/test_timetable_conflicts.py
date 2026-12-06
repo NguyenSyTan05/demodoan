@@ -57,10 +57,11 @@ def test_conflict_message_only_identifies_existing_schedule_and_class(monkeypatc
         proposed,
     )
 
-    assert message == (
-        "Trùng với lịch Thứ 3 2026-09-01 09:00-10:00 "
-        "của lớp MATH-01 - Lớp Toán A."
-    )
+    assert message == {
+        "code": "schedule_conflict",
+        "message": "Trùng với lịch Thứ 3 2026-09-01 09:00-10:00 của lớp MATH-01 - Lớp Toán A.",
+        "message_en": "Overlaps with class MATH-01 - Lớp Toán A on Tuesday, 2026-09-01 09:00-10:00.",
+    }
 
 
 def test_conflict_check_excludes_current_class_when_editing(monkeypatch):

@@ -53,9 +53,9 @@
   max-height: min(70vh, 480px);
   display: flex;
   flex-direction: column;
-  color: #172033;
-  background: #fff;
-  border: 1px solid #e5eaf1;
+  color: light-dark(#172033, #e9eff9);
+  background: light-dark(#fff, #182537);
+  border: 1px solid light-dark(#e5eaf1, #354861);
   border-radius: 12px;
   box-shadow: 0 16px 40px rgb(15 35 65 / 22%);
   overflow: hidden;
@@ -71,7 +71,7 @@
 .nb-empty {
   margin: 0;
   padding: 28px 16px;
-  color: #62708a;
+  color: light-dark(#62708a, #b8c6db);
   font-size: 13px;
   text-align: center;
 }
@@ -99,7 +99,7 @@
 
 .nb-item:hover,
 .nb-item:focus-visible {
-  background: #f1f6fc;
+  background: light-dark(#f1f6fc, #233756);
   outline: none;
 }
 
@@ -113,8 +113,8 @@
   width: 30px;
   height: 30px;
   place-items: center;
-  color: #2563eb;
-  background: #e7efff;
+  color: light-dark(#2563eb, #8bb6ff);
+  background: light-dark(#e7efff, #243b5d);
   border-radius: 50%;
 }
 
@@ -132,7 +132,7 @@
 
 .nb-item-detail {
   overflow: hidden;
-  color: #475569;
+  color: light-dark(#475569, #c0cde0);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;

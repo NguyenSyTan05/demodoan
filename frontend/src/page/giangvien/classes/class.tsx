@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 import {
@@ -299,6 +299,27 @@ export default function ClassManagement() {
     new Set(classes.map((cls) => completionPercentage(cls))),
   ).sort((left, right) => Number(left) - Number(right));
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
+  const addMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isAddMenuOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !addMenuRef.current?.contains(event.target)) {
+        setIsAddMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setIsAddMenuOpen(false);
+      addMenuRef.current?.querySelector("button")?.focus();
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isAddMenuOpen]);
   const [createSource, setCreateSource] = useState<AddSource | null>(null);
 
   // State cho Modal CRUD (Thêm / Chỉnh sửa)
@@ -495,7 +516,7 @@ export default function ClassManagement() {
           >
             <Download size={17} /> {t.export}
           </button>
-          <div className={styles.addMenuWrap}>
+          <div className={styles.addMenuWrap} ref={addMenuRef}>
             <button
               type="button"
               className={styles.addIconButton}

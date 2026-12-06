@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { isAxiosError } from "axios";
 import { Plus, Trash2, X } from "lucide-react";
-import { useAppLanguage } from "@/lib/language";
+import { localizeMessage, useAppLanguage, type LocalizedMessage } from "@/lib/language";
+import { localizedTimetableError } from "@/services/class-timetable.service";
 import api from "../../../services/api";
 import type { ClassItem } from "./classTypes";
 import styles from "./edit-class-modal.module.css";
@@ -68,7 +70,9 @@ const COPY = {
     offline: "Offline",
     active: "Đang hoạt động",
     locked: "Buổi đã diễn ra/đang diễn ra: không thể đổi giờ hoặc hủy.",
-    remove: "Xóa lịch mới",
+    remove: "Xóa buổi học",
+    confirmRemove: "Xóa buổi học này khi lưu thay đổi?",
+    showCancelled: "Hiện buổi đã hủy",
     cancel: "Hủy",
     save: "Lưu thay đổi",
     saving: "Đang lưu...",
@@ -106,7 +110,9 @@ const COPY = {
     offline: "Offline",
     active: "Active",
     locked: "Past/live sessions cannot have their time changed or be cancelled.",
-    remove: "Remove new schedule",
+    remove: "Remove session",
+    confirmRemove: "Remove this session when you save the changes?",
+    showCancelled: "Show cancelled sessions",
     cancel: "Cancel",
     save: "Save changes",
     saving: "Saving...",
@@ -134,24 +140,6 @@ const newSchedule = (): ScheduleDraft => ({
   sessionStatus: "",
 });
 
-function responseMessage(error: unknown, fallback: string): string {
-  if (
-    error &&
-    typeof error === "object" &&
-    "response" in error &&
-    error.response &&
-    typeof error.response === "object" &&
-    "data" in error.response &&
-    error.response.data &&
-    typeof error.response.data === "object" &&
-    "message" in error.response.data &&
-    typeof error.response.data.message === "string"
-  ) {
-    return error.response.data.message;
-  }
-  return fallback;
-}
-
 export default function EditClassModal({ classItem, onClose, onSaved }: Props) {
   const language = useAppLanguage();
   const t = COPY[language];
@@ -159,7 +147,8 @@ export default function EditClassModal({ classItem, onClose, onSaved }: Props) {
   const [schedules, setSchedules] = useState<ScheduleDraft[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [showCancelled, setShowCancelled] = useState(false);
+  const [error, setError] = useState<string | LocalizedMessage>("");
 
   useEffect(() => {
     let active = true;
@@ -276,7 +265,8 @@ export default function EditClassModal({ classItem, onClose, onSaved }: Props) {
       onSaved();
       onClose();
     } catch (saveError) {
-      setError(responseMessage(saveError, t.saveError));
+      setError(localizedTimetableError(isAxiosError(saveError) ? saveError.response?.data : undefined,
+        [COPY.vi.saveError, COPY.en.saveError]));
     } finally {
       setSaving(false);
     }
@@ -322,12 +312,16 @@ export default function EditClassModal({ classItem, onClose, onSaved }: Props) {
 
             <div className={styles.scheduleHeading}>
               <h3>{t.schedules}</h3>
+              {schedules.some(schedule => !schedule.active) && (
+                <label className={styles.active}><input type="checkbox" checked={showCancelled}
+                  onChange={event => setShowCancelled(event.target.checked)} />{t.showCancelled}</label>
+              )}
               <button type="button" className={styles.secondary} onClick={() => setSchedules((current) => [...current, newSchedule()])}>
                 <Plus size={16} /> {t.addSchedule}
               </button>
             </div>
             <div className={styles.scheduleList}>
-              {schedules.map((schedule, index) => (
+              {schedules.map((schedule, index) => (schedule.active || showCancelled) && (
                 <fieldset className={styles.schedule} key={schedule.id ?? `new-${index}`}>
                   <legend>{index + 1}</legend>
                   <label>{t.date}<input type="date" required={schedule.active} disabled={!schedule.active || locked(schedule)} value={schedule.date} onChange={(event) => patchSchedule(index, { date: event.target.value })} /></label>
@@ -347,16 +341,25 @@ export default function EditClassModal({ classItem, onClose, onSaved }: Props) {
                       <input type="checkbox" checked={schedule.active} disabled={locked(schedule)} onChange={(event) => patchSchedule(index, { active: event.target.checked })} />
                       {t.active}
                     </label>
-                  ) : (
-                    <button type="button" className={styles.remove} onClick={() => setSchedules((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={t.remove}>
-                      <Trash2 size={16} />
+                  ) : null}
+                  {!locked(schedule) && (
+                    <button type="button" className={styles.remove} disabled={saving}
+                      aria-label={t.remove + " " + (index + 1)} title={t.remove}
+                      onClick={() => {
+                        if (schedule.id) {
+                          if (window.confirm(t.confirmRemove)) patchSchedule(index, { active: false });
+                        } else {
+                          setSchedules(current => current.filter((_, itemIndex) => itemIndex !== index));
+                        }
+                      }}>
+                      <Trash2 size={16} aria-hidden="true" />
                     </button>
                   )}
                   {locked(schedule) && <small className={styles.locked}>{t.locked}</small>}
                 </fieldset>
               ))}
             </div>
-            {error && <p className={styles.error} role="alert">{error}</p>}
+            {error && <p className={styles.error} role="alert">{typeof error === "string" ? error : localizeMessage(error, language)}</p>}
             <footer className={styles.actions}>
               <button type="button" className={styles.secondary} disabled={saving} onClick={onClose}>{t.cancel}</button>
               <button type="submit" className={styles.primary} disabled={saving}>{saving ? t.saving : t.save}</button>

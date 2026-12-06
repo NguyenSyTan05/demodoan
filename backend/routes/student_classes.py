@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from threading import Lock
 from time import monotonic
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 from uuid import UUID
 
@@ -132,8 +132,16 @@ def join_class_by_code():
     code = body.get("code") if isinstance(body, dict) else None
     if not isinstance(code, str) or not code.strip():
         return jsonify({"message": "Vui lòng nhập mã lớp."}), 400
-    code = code.strip().upper()
-    if len(code) > MAX_CODE_LENGTH:
+    code = code.strip()
+    # Cho phép dán cả liên kết tham gia (…?join=MÃ) thay vì chỉ mã lớp.
+    if len(code) <= 2048 and code.lower().startswith(("http://", "https://", "/")):
+        try:
+            params = parse_qs(urlsplit(code).query)
+        except ValueError:
+            return jsonify({"message": "Mã lớp không hợp lệ."}), 400
+        code = (params.get("join") or params.get("code") or params.get("classCode") or [""])[0].strip()
+    code = code.upper()
+    if not code or len(code) > MAX_CODE_LENGTH:
         return jsonify({"message": "Mã lớp không hợp lệ."}), 400
 
     # Giữ thứ tự cũ: kiểm tra dữ liệu đầu vào trước, rồi mới kiểm tra vai trò.
@@ -152,7 +160,7 @@ def join_class_by_code():
                        l.full_name AS lecturer_name
                 FROM classes c
                 JOIN lecturers l ON l.lecturer_id = c.lecturer_id
-                WHERE upper(c.class_code) = :code AND c.status = 'ACTIVE'
+                WHERE upper(trim(c.class_code)) = :code AND c.status = 'ACTIVE'
                 """
             ),
             {"code": code},

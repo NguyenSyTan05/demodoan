@@ -1015,7 +1015,7 @@ def _update_class_with_schedules(class_id, body):
         session=db.session,
     )
     if conflict:
-        return jsonify({"message": conflict}), 409
+        return jsonify(conflict), 409
 
     current_course = db.session.execute(
         text(

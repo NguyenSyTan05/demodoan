@@ -1,8 +1,8 @@
 .page {
   min-height: 100%;
   padding: 24px;
-  color: #172033;
-  background: #f8fafc;
+  color: light-dark(#172033, #e9eff9);
+  background: light-dark(#f8fafc, #142235);
   font-family: Inter, system-ui, -apple-system, sans-serif;
   box-sizing: border-box;
 }
@@ -16,7 +16,7 @@
 
 .header p {
   margin: 4px 0 16px;
-  color: #64748b;
+  color: light-dark(#64748b, #b3c3d7);
   font-size: 0.85rem;
 }
 
@@ -32,8 +32,8 @@
 .pills {
   display: inline-flex;
   padding: 3px;
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: light-dark(#fff, #182537);
+  border: 1px solid light-dark(#e2e8f0, #34485e);
   border-radius: 999px;
 }
 
@@ -49,7 +49,7 @@
 }
 
 .pill {
-  color: #475569;
+  color: light-dark(#475569, #c0cde0);
   background: transparent;
 }
 
@@ -71,9 +71,9 @@
   height: 32px;
   align-items: center;
   justify-content: center;
-  color: #1e293b;
-  background: #fff;
-  border: 1px solid #cbd5e1;
+  color: light-dark(#1e293b, #e7edf7);
+  background: light-dark(#fff, #182537);
+  border: 1px solid light-dark(#cbd5e1, #4b6079);
   border-radius: 8px;
   cursor: pointer;
   font: inherit;
@@ -117,7 +117,7 @@
 
 .state {
   margin: 10px 0 18px;
-  color: #64748b;
+  color: light-dark(#64748b, #b3c3d7);
   font-size: 13px;
 }
 
@@ -166,8 +166,8 @@
 /* Lưới tuần */
 .weekGrid {
   overflow-x: auto;
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: light-dark(#fff, #182537);
+  border: 1px solid light-dark(#e2e8f0, #34485e);
   border-radius: 12px;
 }
 
@@ -189,8 +189,8 @@
 .timeHead,
 .dayHead {
   padding: 10px 8px;
-  color: #475569;
-  background: #f8fafc;
+  color: light-dark(#475569, #c0cde0);
+  background: light-dark(#f8fafc, #142235);
   font-size: 12px;
   font-weight: 700;
   text-align: center;
@@ -203,8 +203,8 @@
 }
 
 .dayHeadToday {
-  color: #1d4ed8;
-  background: #eff6ff;
+  color: light-dark(#1d4ed8, #94bfff);
+  background: light-dark(#eff6ff, #203650);
 }
 
 .timeCell {
@@ -229,8 +229,8 @@
   align-items: flex-start;
   gap: 4px;
   padding: 8px;
-  background: #fff;
-  border: 1px solid #dbe3ef;
+  background: light-dark(#fff, #182537);
+  border: 1px solid light-dark(#dbe3ef, #30445c);
   border-left: 3px solid #2563eb;
   border-radius: 8px;
   box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
@@ -242,12 +242,12 @@
 }
 
 .cardTime {
-  color: #64748b;
+  color: light-dark(#64748b, #b3c3d7);
   font-size: 10.5px;
 }
 
 .cardMeta {
-  color: #64748b;
+  color: light-dark(#64748b, #b3c3d7);
   font-size: 10.5px;
 }
 
@@ -280,8 +280,8 @@
   gap: 14px;
   margin-bottom: 8px;
   padding: 14px;
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: light-dark(#fff, #182537);
+  border: 1px solid light-dark(#e2e8f0, #34485e);
   border-radius: 10px;
 }
 
@@ -291,7 +291,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  color: #475569;
+  color: light-dark(#475569, #c0cde0);
   font-size: 13px;
   font-weight: 600;
 }
@@ -320,7 +320,7 @@
 
 .listBody p {
   margin: 0;
-  color: #334155;
+  color: light-dark(#334155, #c9d6e9);
   font-size: 13px;
 }
 
@@ -329,15 +329,15 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   overflow: hidden;
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: light-dark(#fff, #182537);
+  border: 1px solid light-dark(#e2e8f0, #34485e);
   border-radius: 12px;
 }
 
 .monthHead {
   padding: 8px 4px;
-  color: #475569;
-  background: #f8fafc;
+  color: light-dark(#475569, #c0cde0);
+  background: light-dark(#f8fafc, #142235);
   border-bottom: 1px solid #eef2f7;
   font-size: 12px;
   font-weight: 700;
@@ -354,7 +354,7 @@
   padding: 6px;
   color: inherit;
   text-align: left;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   border: 0;
   border-right: 1px solid #eef2f7;
   border-bottom: 1px solid #eef2f7;
@@ -367,7 +367,7 @@
 }
 
 .monthOutside {
-  background: #f8fafc;
+  background: light-dark(#f8fafc, #142235);
   color: #94a3b8;
 }
 
@@ -399,7 +399,7 @@
 }
 
 .monthMore {
-  color: #64748b;
+  color: light-dark(#64748b, #b3c3d7);
   font-size: 10.5px;
 }
 

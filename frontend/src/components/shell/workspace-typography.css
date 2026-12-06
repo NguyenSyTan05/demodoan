@@ -1,0 +1,42 @@
+[data-workspace-typography] {
+  --workspace-font: Inter, system-ui, -apple-system, sans-serif;
+  --workspace-body-size: .875rem;
+  --workspace-title-size: clamp(1.375rem, 2.5vw, 1.75rem);
+  --workspace-panel-size: 1rem;
+  --workspace-subheading-size: .92rem;
+  --workspace-description-size: .8125rem;
+  --workspace-control-size: .8125rem;
+  --workspace-body-line-height: 1.5;
+  --workspace-heading-line-height: 1.2;
+  --workspace-panel-line-height: 1.4;
+
+  font-family: var(--workspace-font);
+  font-size: var(--workspace-body-size);
+  font-weight: 400;
+  line-height: var(--workspace-body-line-height);
+}
+
+[data-workspace-typography] :is(main, dialog) h1 {
+  font: 700 var(--workspace-title-size) / var(--workspace-heading-line-height) var(--workspace-font);
+  letter-spacing: normal;
+}
+
+[data-workspace-typography] :is(main, dialog) :is(h2, [data-workspace-text="panel-title"]) {
+  font: 700 var(--workspace-panel-size) / var(--workspace-panel-line-height) var(--workspace-font);
+  letter-spacing: normal;
+}
+
+[data-workspace-typography] :is(main, dialog) :is(h3, h4):not([data-workspace-text="panel-title"]) {
+  font: 650 var(--workspace-subheading-size) / var(--workspace-panel-line-height) var(--workspace-font);
+  letter-spacing: normal;
+}
+
+[data-workspace-typography] :is(main, dialog) :is(header > p, [data-workspace-text="description"]) {
+  font: 400 var(--workspace-description-size) / var(--workspace-body-line-height) var(--workspace-font);
+}
+
+[data-workspace-typography] :is(main, dialog) :is(button:not(:has(> svg:only-child)), [role="button"], [data-workspace-text="control"]) {
+  font-family: var(--workspace-font);
+  font-size: var(--workspace-control-size);
+  line-height: var(--workspace-panel-line-height);
+}

@@ -4,7 +4,7 @@ import { useRef, useState, type ChangeEvent } from "react";
 import axios from "axios";
 import * as XLSX from "xlsx";
 import { Download, FileSpreadsheet, ImageIcon, Paperclip, PencilLine, Plus, Trash2, X } from "lucide-react";
-import { useAppLanguage } from "@/lib/language";
+import { localizeMessage, useAppLanguage, type LocalizedMessage } from "@/lib/language";
 import { recognizeImageText } from "@/lib/ocr-image";
 import {
   COURSE_TYPES,
@@ -18,7 +18,7 @@ import {
   type ExtraDraft,
   type SlotDraft,
 } from "@/lib/timetable-parser";
-import { createClassFromTimetable, uploadLecture } from "@/services/class-timetable.service";
+import { createClassFromTimetable, localizedTimetableError, uploadLecture } from "@/services/class-timetable.service";
 import styles from "./addclassmodal.module.css";
 
 export type AddSource = "manual" | "file" | "image";
@@ -537,7 +537,7 @@ export default function AddClassModal({ initialSource, onClose, onCreated }: Pro
   const [reading, setReading] = useState<number | null>(null);
   const [pasted, setPasted] = useState("");
   const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, LocalizedMessage>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [created, setCreated] = useState<Set<string>>(new Set());
   const modalRef = useRef<HTMLDivElement>(null);
@@ -644,7 +644,7 @@ export default function AddClassModal({ initialSource, onClose, onCreated }: Pro
   const submit = async () => {
     if (saving) return;
     const pending = drafts.filter((d) => !created.has(d.key));
-    const nextErrors: Record<string, string> = {};
+    const nextErrors: Record<string, LocalizedMessage> = {};
     const nextFieldErrors: Record<string, string> = {};
     if (!semesterStart) nextFieldErrors.semesterStart = t.needSemester;
     else if (semesterStart < minimumWeekOneDate()) nextFieldErrors.semesterStart = t.semesterStartTooOld;
@@ -693,14 +693,12 @@ export default function AddClassModal({ initialSource, onClose, onCreated }: Pro
         const outcomes = await Promise.allSettled(uploads);
         if (outcomes.some((o) => o.status === "rejected")) uploadProblem = true;
       } catch (error) {
-        nextErrors[draft.key] =
-          axios.isAxiosError(error) && typeof error.response?.data?.message === "string"
-            ? error.response.data.message
-            : axios.isAxiosError(error) && error.response
-              ? t.httpError(error.response.status)
-              : axios.isAxiosError(error) && error.request
-                ? t.networkError
-                : t.saveError;
+        const requestError = axios.isAxiosError(error) ? error : null;
+        const status = requestError?.response?.status;
+        const fallback: LocalizedMessage = status ? [COPY.vi.httpError(status), COPY.en.httpError(status)]
+          : requestError?.request ? [COPY.vi.networkError, COPY.en.networkError]
+            : [COPY.vi.saveError, COPY.en.saveError];
+        nextErrors[draft.key] = localizedTimetableError(requestError?.response?.data, fallback);
       }
     }
     setSaving(false);
@@ -1066,7 +1064,7 @@ export default function AddClassModal({ initialSource, onClose, onCreated }: Pro
                     </label>
                   </>
                 )}
-                {errors[draft.key] && <p className={styles.error} role="alert">{errors[draft.key]}</p>}
+                {errors[draft.key] && <p className={styles.error} role="alert">{localizeMessage(errors[draft.key], language)}</p>}
               </section>
             );
           })}

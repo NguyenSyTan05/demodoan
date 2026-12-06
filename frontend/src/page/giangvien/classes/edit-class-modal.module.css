@@ -16,7 +16,7 @@
   max-height: min(92vh, 960px);
   overflow: hidden;
   border-radius: 0.9rem;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   box-shadow: 0 24px 70px rgba(15, 23, 42, 0.25);
 }
 
@@ -27,13 +27,13 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem 1.25rem;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid light-dark(#e2e8f0, #34485e);
 }
 
 .header h2,
 .scheduleHeading h3 {
   margin: 0;
-  color: #0f172a;
+  color: light-dark(#0f172a, #f1f5f9);
 }
 
 .iconButton,
@@ -43,10 +43,10 @@
   justify-content: center;
   min-width: 2.25rem;
   min-height: 2.25rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid light-dark(#cbd5e1, #4b6079);
   border-radius: 0.5rem;
-  background: #fff;
-  color: #334155;
+  background: light-dark(#fff, #182537);
+  color: light-dark(#334155, #c9d6e9);
   cursor: pointer;
 }
 
@@ -67,7 +67,7 @@
   flex-direction: column;
   gap: 0.35rem;
   min-width: 0;
-  color: #334155;
+  color: light-dark(#334155, #c9d6e9);
   font-size: 0.82rem;
   font-weight: 600;
 }
@@ -81,10 +81,10 @@
   min-height: 2.4rem;
   box-sizing: border-box;
   padding: 0.45rem 0.6rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid light-dark(#cbd5e1, #4b6079);
   border-radius: 0.45rem;
-  background: #fff;
-  color: #0f172a;
+  background: light-dark(#fff, #182537);
+  color: light-dark(#0f172a, #f1f5f9);
   font: inherit;
 }
 
@@ -121,14 +121,14 @@
 
 .schedule legend {
   padding: 0 0.35rem;
-  color: #475569;
+  color: light-dark(#475569, #c0cde0);
   font-size: 0.8rem;
   font-weight: 700;
 }
 
 .schedule input:disabled {
-  background: #f1f5f9;
-  color: #64748b;
+  background: light-dark(#f1f5f9, #1e2e43);
+  color: light-dark(#64748b, #b3c3d7);
 }
 
 .active {
@@ -153,7 +153,7 @@
 .remove {
   align-self: end;
   justify-self: start;
-  color: #b91c1c;
+  color: light-dark(#b91c1c, #fda4af);
 }
 
 .primary,
@@ -177,9 +177,9 @@
 }
 
 .secondary {
-  border-color: #cbd5e1;
-  background: #fff;
-  color: #334155;
+  border-color: light-dark(#cbd5e1, #4b6079);
+  background: light-dark(#fff, #182537);
+  color: light-dark(#334155, #c9d6e9);
 }
 
 .primary:disabled,
@@ -190,21 +190,22 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.65rem;
   margin-top: 1.25rem;
   padding-top: 1rem;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid light-dark(#e2e8f0, #34485e);
 }
 
 .error {
   margin: 1rem 0 0;
-  color: #b91c1c;
+  color: light-dark(#b91c1c, #fda4af);
 }
 
 .message {
   padding: 1rem 1.25rem;
-  color: #475569;
+  color: light-dark(#475569, #c0cde0);
 }
 
 @media (max-width: 760px) {

@@ -305,10 +305,11 @@ def test_endpoint_reports_conflicting_existing_class(client, make_token, monkeyp
     monkeypatch.setattr(
         timetable_route,
         "find_conflicting_schedule",
-        lambda *_args, **_kwargs: (
-            "Trùng với lịch Thứ 2 2026-09-07 10:00-12:00 "
-            "của lớp ABC-123 - Lớp A."
-        ),
+        lambda *_args, **_kwargs: {
+            "code": "schedule_conflict",
+            "message": "Trùng với lịch Thứ 2 2026-09-07 10:00-12:00 của lớp ABC-123 - Lớp A.",
+            "message_en": "Overlaps with class ABC-123 - Lớp A on Monday, 2026-09-07 10:00-12:00.",
+        },
     )
 
     response = client.post(
@@ -323,8 +324,12 @@ def test_endpoint_reports_conflicting_existing_class(client, make_token, monkeyp
     )
 
     assert response.status_code == 409
+    assert response.get_json()["code"] == "schedule_conflict"
     assert response.get_json()["message"] == (
         "Trùng với lịch Thứ 2 2026-09-07 10:00-12:00 của lớp ABC-123 - Lớp A."
+    )
+    assert response.get_json()["message_en"] == (
+        "Overlaps with class ABC-123 - Lớp A on Monday, 2026-09-07 10:00-12:00."
     )
 
 

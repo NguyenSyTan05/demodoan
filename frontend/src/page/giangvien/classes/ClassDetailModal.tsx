@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { LogIn, UserPlus, X } from "lucide-react";
+import { Copy, LogIn, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { studentJoinPath } from "@/lib/class-join";
@@ -27,6 +27,12 @@ const COPY = {
     qrTitle: "Mã QR tham gia lớp",
     joinCode: "Mã tham gia",
     joinLink: "Liên kết tham gia",
+    copyLink: "Sao chép liên kết",
+    copyCode: "Sao chép mã lớp",
+    codeCopied: "Đã sao chép mã lớp.",
+    copyCodeError: "Không thể sao chép mã lớp.",
+    linkCopied: "Đã sao chép liên kết tham gia lớp.",
+    copyLinkError: "Không thể sao chép. Bạn có thể sao chép trực tiếp từ liên kết.",
     classId: "ID lớp",
     qrHint: "Sinh viên quét mã bằng điện thoại, đăng nhập và xác nhận tham gia lớp.",
     qrLocalWarning: "Địa chỉ localhost không truy cập được từ điện thoại khác. Hãy mở ClassBridge bằng địa chỉ mà điện thoại truy cập được.",
@@ -147,6 +153,12 @@ const COPY = {
     qrTitle: "Class join QR code",
     joinCode: "Join code",
     joinLink: "Join link",
+    copyLink: "Copy link",
+    copyCode: "Copy class code",
+    codeCopied: "Class code copied.",
+    copyCodeError: "Could not copy the class code.",
+    linkCopied: "Class join link copied.",
+    copyLinkError: "Could not copy. You can copy the link directly.",
     classId: "Class ID",
     qrHint: "Students scan the code, sign in and confirm to join the class.",
     qrLocalWarning: "A localhost address cannot be accessed from another phone. Open ClassBridge using an address reachable by the phone.",
@@ -323,6 +335,7 @@ export default function ClassDetailModal({ classId, studentCount, onClose, onSav
   const [rosterOpen, setRosterOpen] = useState(false);
   const rosterDialog = useRef<HTMLDialogElement>(null);
   const [origin, setOrigin] = useState("");
+  const [copyStatus, setCopyStatus] = useState<{ value: string; kind: "code" | "link"; ok: boolean } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState<{
     target: string; kind: "success" | "error" | "invalid" | "empty" | "large";
@@ -357,6 +370,15 @@ export default function ClassDetailModal({ classId, studentCount, onClose, onSav
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [onClose, editing]);
+
+  const copyJoinValue = async (value: string, kind: "code" | "link") => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyStatus({ value, kind, ok: true });
+    } catch {
+      setCopyStatus({ value, kind, ok: false });
+    }
+  };
 
   const upload = async (event: ChangeEvent<HTMLInputElement>, sessionId?: string) => {
     const input = event.currentTarget;
@@ -452,8 +474,30 @@ export default function ClassDetailModal({ classId, studentCount, onClose, onSav
                   <h3>{t.qrTitle}</h3>
                   <QRCodeSVG value={joinUrl} size={180} marginSize={4} title={t.qrTitle} />
                   <dl className={detailStyles.joinDetails}>
-                    <Field name={t.joinCode} value={detail.class.classCode} />
-                    <div><dt>{t.joinLink}</dt><dd><a href={joinUrl}>{joinUrl}</a></dd></div>
+                    <div>
+                      <dt>{t.joinCode}</dt>
+                      <dd className={detailStyles.joinLink}>
+                        <span>{detail.class.classCode}</span>
+                        <button type="button" className={detailStyles.copyButton} aria-label={t.copyCode} title={t.copyCode}
+                          onClick={() => void copyJoinValue(detail.class.classCode, "code")}>
+                          <Copy size={14} aria-hidden="true" />
+                        </button>
+                      </dd>
+                      <p role="status">{copyStatus?.kind === "code" && copyStatus.value === detail.class.classCode &&
+                        (copyStatus.ok ? t.codeCopied : t.copyCodeError)}</p>
+                    </div>
+                    <div>
+                      <dt>{t.joinLink}</dt>
+                      <dd className={detailStyles.joinLink}>
+                        <a href={joinUrl}>{joinUrl}</a>
+                        <button type="button" className={detailStyles.copyButton} onClick={() => void copyJoinValue(joinUrl, "link")} aria-label={t.copyLink} title={t.copyLink}>
+                          <Copy size={14} aria-hidden="true" />
+                        </button>
+                      </dd>
+                      <p role="status">
+                        {copyStatus?.kind === "link" && copyStatus.value === joinUrl && (copyStatus.ok ? t.linkCopied : t.copyLinkError)}
+                      </p>
+                    </div>
                     <Field name={t.classId} value={classId} />
                   </dl>
                   <p>{t.qrHint}</p>

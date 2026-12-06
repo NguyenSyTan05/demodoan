@@ -1,48 +1,38 @@
 "use client";
 
-import { NavLink } from "@/lib/router-compat";
-import { Menu, X } from "lucide-react";
+import Link from "next/link";
+import MobileNavigation from "@/components/shell/MobileNavigation";
+import { usePathname } from "next/navigation";
 import { useAppLanguage } from "../../lib/language";
 import { PRIMARY_ITEMS } from "./sidebar";
-import styles from "./bottomnav.module.css";
 
-/** Thanh điều hướng dưới cùng trên điện thoại: nút menu (3 gạch) + icon từng chức năng; trang hiện tại nổi lên. */
-export default function LecturerBottomNav({ isMenuOpen = false, onMenuToggle = () => {}, onNavigate = () => {} }) {
+const quickLinks = {
+  "/giangvien/dashboard": { vi: "Tổng quan", en: "Overview" },
+  "/giangvien/classes": { vi: "Lớp học", en: "Classes" },
+  "/giangvien/classroom": { vi: "Phòng học", en: "Classroom" },
+  "/giangvien/qna": { vi: "Chat & Q&A", en: "Chat & Q&A" },
+};
+
+export default function LecturerBottomNav() {
   const language = useAppLanguage();
-  const menuLabel = isMenuOpen
-    ? language === "en" ? "Close menu" : "Đóng menu"
-    : language === "en" ? "Open menu" : "Mở menu";
+  const pathname = usePathname() || "";
+  const isActive = href => pathname === href || pathname.startsWith(href + "/") ||
+    (href === "/giangvien/qna" && pathname === "/dashboard/teacher");
+  const moreActive = PRIMARY_ITEMS.some(({ href }) => !quickLinks[href] && isActive(href));
 
-  return (
-    <nav
-      className={styles.bar}
-      aria-label={language === "en" ? "Lecturer navigation" : "Điều hướng giảng viên"}
-    >
-      <button
-        type="button"
-        className={`${styles.item} ${styles.menuButton}`}
-        onClick={onMenuToggle}
-        aria-label={menuLabel}
-        aria-expanded={isMenuOpen}
-      >
-        <span className={styles.icon}>
-          {isMenuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
-        </span>
-      </button>
-      {PRIMARY_ITEMS.map(({ label, href, icon: Icon }) => (
-        <NavLink
-          key={href}
-          to={href}
-          onClick={onNavigate}
-          aria-label={label[language]}
-          title={label[language]}
-          className={({ isActive }) => `${styles.item} ${isActive ? styles.active : ""}`}
-        >
-          <span className={styles.icon}>
-            <Icon size={19} aria-hidden="true" />
-          </span>
-        </NavLink>
-      ))}
-    </nav>
-  );
+  function renderLink({ label, href, icon: Icon }, compact = false) {
+    return <Link key={href} href={href} title={label[language]} aria-current={isActive(href) ? "page" : undefined}>
+      <Icon size={20} aria-hidden="true" />
+      <span>{compact ? quickLinks[href][language] : label[language]}</span>
+    </Link>;
+  }
+
+  return <MobileNavigation
+    label={language === "vi" ? "Điều hướng giảng viên" : "Lecturer navigation"}
+    moreLabel={language === "vi" ? "Thêm điều hướng" : "More navigation"}
+    moreText={language === "vi" ? "Thêm" : "More"}
+    moreActive={moreActive}
+    more={PRIMARY_ITEMS.map(item => renderLink(item))}>
+    {PRIMARY_ITEMS.filter(({ href }) => quickLinks[href]).map(item => renderLink(item, true))}
+  </MobileNavigation>;
 }
