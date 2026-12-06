@@ -8,6 +8,9 @@ from routes import learning_notebooks, specialized_keywords  # noqa: F401  (gắ
 from routes.notifications import notifications_bp
 from routes.search import search_bp
 from routes.activity import activity_bp
+from routes.account_profile import lecturer_profile_bp
+from routes.account_settings import account_settings_bp
+from routes.student_profile import student_profile_bp
 from routes.admin.admin_accounts import admin_accounts_bp
 from routes.admin.admin_dashboard import admin_dashboard_bp
 from routes.admin.ghilog import admin_logs_bp
@@ -36,6 +39,9 @@ from routes.session_access import session_access_bp
 from routes.verify_verification import verify_verification_bp
 
 route_blueprints = (
+    account_settings_bp,
+    lecturer_profile_bp,
+    student_profile_bp,
     activity_bp,
     check_registration_email_bp,
     chat_bp,

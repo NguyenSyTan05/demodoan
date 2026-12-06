@@ -1,10 +1,18 @@
 "use client";
 
+import { useAppLanguage } from "@/lib/language";
+import { isAxiosError } from "axios";
 import React, { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import studentService from "../../services/student.service";
 import { aiFetch, aiWebSocket, aiWsProtocols, aiWsUrl, isAiAccessStatus } from "../../lib/ai";
 import QAToast from "../../components/room/QAToast/QAToast";
+
+type CaptionMessage =
+  | { type: "history"; items?: CaptionMessage[] }
+  | { type: "final"; segment_id: number; source_lang: string; original_text: string; timestamp: string }
+  | { type: "translation"; segment_id: number; target_lang: string; translated_text: string }
+  | { type: "result"; segment_id: number; source_lang: string; target_lang: string; original_text: string; translated_text: string; timestamp: string };
 
 interface QuestionItem {
   id: string;
@@ -21,11 +29,11 @@ interface SessionInfo {
   lecturerName: string;
 }
 
-const STATUS_LABEL: Record<string, { text: string; color: string }> = {
-  LIVE: { text: "Trực tiếp", color: "#10b981" },
-  SCHEDULED: { text: "Chưa bắt đầu", color: "#f59e0b" },
-  ENDED: { text: "Đã kết thúc", color: "#64748b" },
-  CANCELLED: { text: "Đã hủy", color: "#ef4444" },
+const STATUS_LABEL: Record<string, { text: string; en: string; color: string }> = {
+  LIVE: { text: "Trực tiếp", en: "Live", color: "#10b981" },
+  SCHEDULED: { text: "Chưa bắt đầu", en: "Not started", color: "#f59e0b" },
+  ENDED: { text: "Đã kết thúc", en: "Ended", color: "#64748b" },
+  CANCELLED: { text: "Đã hủy", en: "Cancelled", color: "#ef4444" },
 };
 
 interface AnswerOutput {
@@ -37,12 +45,14 @@ interface AnswerOutput {
 }
 
 export default function StudentClassroom() {
+  const language = useAppLanguage();
+  const t = (vi: string, en: string) => language === "vi" ? vi : en;
   // sessionId có khi vào từ /sinhvien/classroom/[sessionId]; không có khi mở /student (chế độ cũ)
   const { sessionId } = useParams<{ sessionId?: string }>();
   const router = useRouter();
   const [info, setInfo] = useState<SessionInfo | null>(null);
   const [loading, setLoading] = useState(Boolean(sessionId));
-  const [loadError, setLoadError] = useState("");
+  const [loadError, setLoadError] = useState<"load" | "network" | "closed" | null>(null);
   const joinedRef = useRef(false);
 
   // Tải thông tin phiên + điểm danh vào lớp (chỉ khi LIVE); rời lớp khi thoát trang
@@ -58,11 +68,10 @@ export default function StudentClassroom() {
           await studentService.joinSession(sessionId);
           joinedRef.current = true;
         }
-      } catch (err: any) {
+      } catch (err) {
         if (!cancelled) {
           setLoadError(
-            err.response?.data?.message ||
-              (err.response ? "Không thể tải phiên học." : "Không kết nối được máy chủ."),
+            isAxiosError(err) && err.response ? "load" : "network",
           );
         }
       } finally {
@@ -95,7 +104,7 @@ export default function StudentClassroom() {
         // Phiên bị huỷ trong lúc chờ -> báo lỗi; lỗi khác: thử lại ở lượt sau
         const data = (err as { response?: { data?: { code?: string; message?: string } } }).response?.data;
         if (!stopped && data?.code === "session_closed") {
-          setLoadError(data.message || "Phiên học đã kết thúc hoặc bị huỷ.");
+          setLoadError("closed");
         }
       }
     }, 8000);
@@ -161,7 +170,7 @@ export default function StudentClassroom() {
         return next;
       });
 
-    const handle = (data: any) => {
+    const handle = (data: CaptionMessage) => {
       if (data.type === "history") {
         (data.items ?? []).forEach(handle);
         return;
@@ -238,9 +247,9 @@ export default function StudentClassroom() {
       setQuestionText("");
       setSuccessNotif(true);
       setTimeout(() => setSuccessNotif(false), 2500);
-    } catch (error: any) {
+    } catch (error) {
       console.error("Lỗi gửi câu hỏi:", error);
-      alert("Không kết nối được Backend AI (Port 8000). Vui lòng kiểm tra lại server!");
+      alert(t("Không gửi được câu hỏi. Vui lòng thử lại.", "Could not send the question. Please try again."));
     } finally {
       clearTimeout(timeoutId);
       setIsSending(false);
@@ -250,7 +259,7 @@ export default function StudentClassroom() {
   if (sessionId && loading) {
     return (
       <div style={{ minHeight: "100dvh", display: "grid", placeItems: "center", background: "#0b1120", color: "#94a3b8" }}>
-        Đang vào lớp học...
+        {t("Đang vào lớp học...", "Joining the classroom…")}
       </div>
     );
   }
@@ -258,18 +267,20 @@ export default function StudentClassroom() {
   if (sessionId && loadError) {
     return (
       <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column", gap: 16, alignItems: "center", justifyContent: "center", background: "#0b1120", color: "#fca5a5", padding: 24, textAlign: "center" }}>
-        <p>{loadError}</p>
+        <p>{loadError === "closed" ? t("Phiên học đã kết thúc hoặc bị huỷ.", "The session has ended or was cancelled.")
+          : loadError === "network" ? t("Không kết nối được máy chủ.", "Could not reach the server.")
+          : t("Không thể tải phiên học.", "Could not load the session.")}</p>
         <button
           onClick={() => router.push("/sinhvien")}
           style={{ background: "#2563eb", color: "#fff", border: "none", borderRadius: 6, padding: "10px 18px", fontWeight: 600, cursor: "pointer" }}
         >
-          Về trang chủ sinh viên
+          {t("Về trang chủ sinh viên", "Back to student home")}
         </button>
       </div>
     );
   }
 
-  const status = info ? (STATUS_LABEL[info.status] ?? { text: info.status, color: "#64748b" }) : null;
+  const status = info ? (STATUS_LABEL[info.status] ?? { text: info.status, en: info.status, color: "#64748b" }) : null;
   const isLive = !info || info.status === "LIVE";
 
   return (
@@ -293,7 +304,7 @@ export default function StudentClassroom() {
           {sessionId && (
             <button
               onClick={() => router.push("/sinhvien")}
-              aria-label="Rời lớp"
+              aria-label={t("Rời lớp", "Leave class")}
               style={{ background: "transparent", border: "1px solid #475569", color: "#cbd5e1", borderRadius: 6, padding: "4px 8px", cursor: "pointer", flexShrink: 0 }}
             >
               ←
@@ -304,7 +315,7 @@ export default function StudentClassroom() {
               {info ? info.class.name : "ClassBridge Live"}
             </h2>
             <small style={{ color: "#94a3b8" }}>
-              {info ? `${info.title} · GV ${info.lecturerName}` : "Phòng học EMI trực tuyến"}
+              {info ? `${info.title} · ${t("GV", "Lecturer")} ${info.lecturerName}` : t("Phòng học EMI trực tuyến", "Online EMI classroom")}
             </small>
           </div>
         </div>
@@ -314,11 +325,11 @@ export default function StudentClassroom() {
               onClick={() => router.push(`/sinhvien/classroom/${encodeURIComponent(sessionId)}/chat`)}
               style={{ background: "transparent", border: "1px solid #475569", color: "#cbd5e1", borderRadius: 6, padding: "3px 8px", fontSize: 11, cursor: "pointer" }}
             >
-              Chat lớp
+              {t("Chat lớp", "Class chat")}
             </button>
           )}
           <span style={{ fontSize: "11px", background: status?.color ?? "#10b981", color: "#fff", padding: "2px 8px", borderRadius: "12px", fontWeight: "bold" }}>
-            {status?.text ?? "Trực tiếp"}
+            {status ? t(status.text, status.en) : t("Trực tiếp", "Live")}
           </span>
         </div>
       </header>
@@ -326,8 +337,8 @@ export default function StudentClassroom() {
       {!isLive && info && (
         <div style={{ background: "#422006", color: "#fcd34d", fontSize: 12, padding: "8px 16px", textAlign: "center", flexShrink: 0 }}>
           {info.status === "SCHEDULED"
-            ? "Phòng chờ: giảng viên chưa bắt đầu buổi học. Trang sẽ tự cập nhật và phụ đề sẽ xuất hiện khi buổi học bắt đầu."
-            : "Buổi học này không còn diễn ra."}
+            ? t("Phòng chờ: giảng viên chưa bắt đầu buổi học. Trang sẽ tự cập nhật và phụ đề sẽ xuất hiện khi buổi học bắt đầu.", "Waiting room. The page will update and captions will appear when the lecturer starts the session.")
+            : t("Buổi học này không còn diễn ra.", "This session is no longer running.")}
         </div>
       )}
 
@@ -342,7 +353,7 @@ export default function StudentClassroom() {
             borderBottom: viewMode === "transcript" ? "2px solid #38bdf8" : "2px solid transparent",
           }}
         >
-          Phụ đề
+          {t("Phụ đề", "Captions")}
         </button>
         <button
           onClick={() => setViewMode("qa")}
@@ -362,8 +373,8 @@ export default function StudentClassroom() {
         <main style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
           {transcripts.length === 0 ? (
             <div style={{ textAlign: "center", color: "#64748b", marginTop: "40px" }}>
-              <p>Đang chờ giảng viên phát âm thanh...</p>
-              <small>Phụ đề song ngữ sẽ hiển thị trực tiếp tại đây.</small>
+              <p>{t("Đang chờ giảng viên phát âm thanh...", "Waiting for the lecturer’s audio…")}</p>
+              <small>{t("Phụ đề song ngữ sẽ hiển thị trực tiếp tại đây.", "Live bilingual captions will appear here.")}</small>
             </div>
           ) : (
             transcripts.map((t) => (
@@ -380,16 +391,16 @@ export default function StudentClassroom() {
         <main style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
           {answers.length === 0 ? (
             <div style={{ textAlign: "center", color: "#64748b", marginTop: "40px" }}>
-              <p>Chưa có câu hỏi nào được trả lời.</p>
-              <small>Câu trả lời của giảng viên sẽ hiện tại đây, chủ đề nhiều bạn hỏi nhất lên đầu.</small>
+              <p>{t("Chưa có câu hỏi nào được trả lời.", "No questions have been answered yet.")}</p>
+              <small>{t("Câu trả lời của giảng viên sẽ hiện tại đây, chủ đề nhiều bạn hỏi nhất lên đầu.", "Lecturer replies appear here, with the most frequently asked topics first.")}</small>
             </div>
           ) : (
             answers.map((a) => (
               <div key={a.representative_id} style={{ background: "#1e293b", padding: "12px 14px", borderRadius: "8px", borderLeft: "3px solid #10b981", wordBreak: "break-word" }}>
                 <div style={{ fontSize: "11px", color: "#38bdf8", fontWeight: 600, marginBottom: "4px" }}>
-                  {a.total_count} bạn hỏi tương tự
+                  {a.total_count} {t("bạn hỏi tương tự", "asked a similar question")}
                 </div>
-                <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "2px" }}>ID: ẩn danh</div>
+                <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "2px" }}>{t("ID: ẩn danh", "Anonymous")}</div>
                 <div style={{ fontSize: "14px", color: "#f1f5f9", marginBottom: "6px" }}>{a.representative_text}</div>
                 <div style={{ fontSize: "13px", color: "#a7f3d0", background: "#0b1120", padding: "8px 10px", borderRadius: "6px" }}>
                   {a.answer_text}
@@ -404,13 +415,13 @@ export default function StudentClassroom() {
       <footer style={{ padding: "12px 16px", background: "#1e293b", borderTop: "1px solid #334155", flexShrink: 0 }}>
         {successNotif && (
           <div style={{ background: "#065f46", color: "#a7f3d0", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", marginBottom: "8px", textAlign: "center" }}>
-            ✓ Đã gửi câu hỏi ẩn danh thành công!
+            {t("✓ Đã gửi câu hỏi ẩn danh thành công!", "✓ Anonymous question sent")}
           </div>
         )}
         <form onSubmit={handleSendQuestion} style={{ display: "flex", gap: "8px" }}>
           <input
             type="text"
-            placeholder="Hỏi ẩn danh (EN hoặc VI)..."
+            placeholder={t("Hỏi ẩn danh (EN hoặc VI)...", "Ask anonymously in English or Vietnamese…")}
             value={questionText}
             onChange={(e) => setQuestionText(e.target.value)}
             style={{ flex: 1, minWidth: 0, padding: "10px 14px", borderRadius: "6px", border: "1px solid #475569", background: "#0f172a", color: "#fff", fontSize: "14px", outline: "none" }}
@@ -431,7 +442,7 @@ export default function StudentClassroom() {
               transition: "background-color 0.2s"
             }}
           >
-            {isSending ? "Đang gửi..." : "Gửi"}
+            {isSending ? t("Đang gửi...", "Sending…") : t("Gửi", "Send")}
           </button>
         </form>
       </footer>

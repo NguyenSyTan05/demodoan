@@ -62,7 +62,7 @@ finalDemo/
 ### 4.1. Cơ sở dữ liệu
 **Cách A (khuyến nghị): dùng chung DB của nhóm.** Xin trưởng nhóm chuỗi `DATABASE_URL` qua kênh riêng (không gửi trong chat công khai, không commit lên GitHub).
 
-**Cách B: tự tạo DB mới** (PostgreSQL 15+): chạy `db.sql`, rồi lần lượt các file trong `backend/migrations/` (`001` → `019`, theo thứ tự; bỏ qua lỗi “đã tồn tại” nếu có). Sau đó tạo tài khoản giảng viên theo mục 6.3.
+**Cách B: tự tạo DB mới** (PostgreSQL 15+): chạy `db.sql`, rồi lần lượt các file trong `backend/migrations/` (`001` → `020`, theo thứ tự; bỏ qua lỗi “đã tồn tại” nếu có). Sau đó tạo tài khoản giảng viên theo mục 6.3.
 
 ### 4.2. Backend Flask (`backend/`)
 ```powershell

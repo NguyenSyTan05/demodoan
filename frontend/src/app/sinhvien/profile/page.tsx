@@ -1,5 +1,5 @@
-import StudentAccountPage from "../../../page/sinhvien/StudentAccountPage";
+import StudentProfile from "../../../page/sinhvien/Profile";
 
 export default function Page() {
-  return <StudentAccountPage mode="profile" />;
+  return <StudentProfile />;
 }

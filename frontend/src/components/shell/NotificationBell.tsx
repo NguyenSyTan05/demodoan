@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bell,
@@ -20,6 +20,7 @@ import {
   type AppNotification,
   type NotificationType,
 } from "@/services/notification.service";
+import { useNotificationSound } from "../settings/useNotificationSound";
 import "./notification-bell.css";
 
 const POLL_INTERVAL_MS = 60_000;
@@ -70,16 +71,17 @@ const COPY = {
 function describe(item: AppNotification, language: AppLanguage) {
   const vi = language === "vi";
   const count = item.count ?? 1;
+  const plural = count === 1 ? "" : "s";
   const place = [item.title, item.className].filter(Boolean).join(" · ");
   switch (item.type) {
     case "student_question":
-      return { headline: vi ? `${count} câu hỏi mới từ sinh viên` : `${count} new student question(s)`, detail: place };
+      return { headline: vi ? `${count} câu hỏi mới từ sinh viên` : `${count} new student question${plural}`, detail: place };
     case "student_message":
-      return { headline: vi ? `${count} tin nhắn mới từ sinh viên` : `${count} new student message(s)`, detail: place };
+      return { headline: vi ? `${count} tin nhắn mới từ sinh viên` : `${count} new student message${plural}`, detail: place };
     case "new_students":
-      return { headline: vi ? `${count} sinh viên mới tham gia lớp` : `${count} new student(s) joined`, detail: item.className ?? "" };
+      return { headline: vi ? `${count} sinh viên mới tham gia lớp` : `${count} new student${plural} joined`, detail: item.className ?? "" };
     case "new_feedback":
-      return { headline: vi ? `${count} phản hồi mới về buổi học` : `${count} new session feedback`, detail: place };
+      return { headline: vi ? `${count} phản hồi mới về buổi học` : `${count} new session feedback response${plural}`, detail: place };
     case "class_soon":
       return { headline: vi ? "Lớp học sắp diễn ra" : "Class starting soon", detail: place };
     case "class_live":
@@ -87,7 +89,7 @@ function describe(item: AppNotification, language: AppLanguage) {
     case "new_answer":
       return { headline: vi ? "Giảng viên đã trả lời câu hỏi của bạn" : "Your lecturer answered a question", detail: place };
     case "lecturer_message":
-      return { headline: vi ? `${count} tin nhắn mới từ giảng viên` : `${count} new message(s) from your lecturer`, detail: place };
+      return { headline: vi ? `${count} tin nhắn mới từ giảng viên` : `${count} new message${plural} from your lecturer`, detail: place };
   }
 }
 
@@ -126,7 +128,7 @@ export default function NotificationBell() {
   const t = COPY[language];
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [items, setItems] = useState<AppNotification[]>([]);
+  const [incoming, setItems] = useState<AppNotification[] | null>(null);
   const [seen, setSeen] = useState<Set<string>>(new Set());
   const [highlight, setHighlight] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState(false);
@@ -183,10 +185,9 @@ export default function NotificationBell() {
     };
   }, [open]);
 
-  const unreadCount = useMemo(
-    () => items.filter((item) => !seen.has(item.id)).length,
-    [items, seen],
-  );
+  useNotificationSound(incoming?.map(item => item.id) ?? null);
+  const items = incoming ?? [];
+  const unreadCount = items.filter((item) => !seen.has(item.id)).length;
 
   const markAllSeen = (list: AppNotification[]) => {
     const all = new Set(list.map((item) => item.id));

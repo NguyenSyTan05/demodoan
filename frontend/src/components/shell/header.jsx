@@ -9,8 +9,8 @@ import authService from "../../services/auth.service";
 import { setAppLanguage, useAppLanguage } from "../../lib/language";
 import HeaderSearch from "./HeaderSearch";
 import NotificationBell from "./NotificationBell";
-import LecturerProfileModal from "../../page/giangvien/LecturerProfileModal";
-import StudentProfileModal from "../../page/sinhvien/StudentProfileModal";
+import { AccountProfileDialog } from "../account/AccountProfile";
+import { useAccountSettings } from "../settings/AccountSettings";
 import "./header.css";
 
 const getStoredUser = () => {
@@ -26,10 +26,11 @@ const getStoredUser = () => {
 export default function Header({ user: authenticatedUser, notificationSlot, onSearchChange, onLogout }) {
   const [user, setUser] = useState(() => authenticatedUser || getStoredUser());
   const language = useAppLanguage();
+  const { preferences, available, update, openSettings } = useAccountSettings();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [showProfile, setShowProfile] = useState(false);
-  const [showStudentProfile, setShowStudentProfile] = useState(false);
+  const [showAccountProfile, setShowAccountProfile] = useState(false);
   const profileRef = useRef(null);
+  const profileButton = useRef(null);
   const navigate = useNavigate();
   const isEnglish = language === "en";
   const isLecturer = user?.role === "giang_vien";
@@ -52,10 +53,13 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
         setUser(event.detail);
       }
     };
+    const refreshStoredUser = () => setUser(getStoredUser());
     window.addEventListener("classbridge:user-updated", syncUser);
+    window.addEventListener("classbridge-account-profile-change", refreshStoredUser);
     window.addEventListener("storage", syncUser);
     return () => {
       window.removeEventListener("classbridge:user-updated", syncUser);
+      window.removeEventListener("classbridge-account-profile-change", refreshStoredUser);
       window.removeEventListener("storage", syncUser);
     };
   }, []);
@@ -72,7 +76,10 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
   }, []);
 
   const changeLanguage = (nextLanguage) => {
-    setAppLanguage(nextLanguage.toLowerCase());
+    const language = nextLanguage.toLowerCase();
+    setAppLanguage(language);
+    // Đã đăng nhập: lưu ngôn ngữ lên máy chủ để giữ khi đổi thiết bị/trình duyệt.
+    if (available) void update({ language }).catch(() => {});
   };
 
   const handleLogout = () => {
@@ -103,7 +110,7 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
       <HeaderSearch role={user?.role} onQueryChange={onSearchChange} />
 
       <div className="app-header-actions">
-        {notificationSlot ?? (hasNotifications && <NotificationBell />)}
+        {preferences.notifications && (notificationSlot ?? (hasNotifications && <NotificationBell />))}
         <div
           className="app-header-language"
           role="group"
@@ -130,6 +137,7 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
         <div className="app-header-profile" ref={profileRef}>
           <button
             type="button"
+            ref={profileButton}
             className="app-header-profile-button"
             aria-expanded={isProfileOpen}
             aria-haspopup="menu"
@@ -147,32 +155,14 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
           </button>
           {isProfileOpen && (
             <div className="app-header-menu" role="menu">
-              {isLecturer && (
+              {hasNotifications && (
                 <>
-                  <button type="button" role="menuitem" onClick={() => { setIsProfileOpen(false); setShowProfile(true); }}>
+                  <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => { setIsProfileOpen(false); setShowAccountProfile(true); }}>
                     {isEnglish ? "Personal profile" : "Hồ sơ cá nhân"}
                   </button>
-                  <NextLink
-                    href="/giangvien/settings"
-                    role="menuitem"
-                    onClick={() => setIsProfileOpen(false)}
-                  >
+                  <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => { setIsProfileOpen(false); openSettings(); }}>
                     {isEnglish ? "Settings" : "Cài đặt"}
-                  </NextLink>
-                </>
-              )}
-              {isStudent && (
-                <>
-                  <button type="button" role="menuitem" onClick={() => { setIsProfileOpen(false); setShowStudentProfile(true); }}>
-                    {isEnglish ? "Personal profile" : "Hồ sơ cá nhân"}
                   </button>
-                  <NextLink
-                    href="/sinhvien/settings"
-                    role="menuitem"
-                    onClick={() => setIsProfileOpen(false)}
-                  >
-                    {isEnglish ? "Settings" : "Cài đặt"}
-                  </NextLink>
                 </>
               )}
               <button type="button" role="menuitem" onClick={handleLogout}>
@@ -182,8 +172,12 @@ export default function Header({ user: authenticatedUser, notificationSlot, onSe
           )}
         </div>
       </div>
-      {showProfile && <LecturerProfileModal isEnglish={isEnglish} onClose={() => setShowProfile(false)} />}
-      {showStudentProfile && <StudentProfileModal isEnglish={isEnglish} onClose={() => setShowStudentProfile(false)} />}
+      {showAccountProfile && hasNotifications && (
+        <AccountProfileDialog role={isLecturer ? "lecturer" : "student"} onClose={() => {
+          setShowAccountProfile(false);
+          window.requestAnimationFrame(() => profileButton.current?.focus());
+        }} />
+      )}
     </header>
   );
 }

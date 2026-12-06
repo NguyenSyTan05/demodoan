@@ -5,6 +5,7 @@ import { closeDialog, openDialog } from "@/lib/compat";
 import { isAxiosError } from "axios";
 import { useNavigate } from "@/lib/router-compat";
 import { classJoinCode } from "@/lib/class-join";
+import { localizeMessage, type LocalizedMessage } from "@/lib/language";
 import {
   X,
   CameraIcon,
@@ -21,6 +22,12 @@ import ClassQrScanner from "./ClassQrScanner";
 import dashboardStyles from "./studentDashboard.module.css";
 
 type JoinScreen = "none" | "scanQr" | "enterCode";
+const joinErrors: Partial<Record<number, LocalizedMessage>> = {
+  400: ["Mã lớp không hợp lệ.", "The class code is invalid."],
+  403: ["Bạn không có quyền tham gia lớp này.", "You do not have permission to join this class."],
+  404: ["Mã lớp không hợp lệ hoặc lớp không còn hoạt động.", "The class code is invalid or the class is no longer active."],
+  429: ["Bạn thử quá nhiều lần. Vui lòng thử lại sau.", "Too many attempts. Please try again later."],
+};
 
 export default function StudentHome({ showMyClasses = false, showSchedulePage = false, showKeywords = false, materialFilter, initialClassId }: {
   showMyClasses?: boolean;
@@ -37,7 +44,7 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
   const [initialJoinCode] = useState(() => typeof window === "undefined" ? null : classJoinCode(window.location.search));
   const [joinScreen, setJoinScreen] = useState<JoinScreen>(initialJoinCode ? "enterCode" : "none");
   const [classCodeInput, setClassCodeInput] = useState(initialJoinCode ?? "");
-  const [joinError, setJoinError] = useState("");
+  const [joinError, setJoinError] = useState<LocalizedMessage | null>(null);
   const [joining, setJoining] = useState(false);
   const [classes, setClasses] = useState<StudentClass[]>([]);
   const [classesLoading, setClassesLoading] = useState(true);
@@ -94,7 +101,7 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
     const code = classCodeInput.trim();
     if (!code || joining) return;
     setJoining(true);
-    setJoinError("");
+    setJoinError(null);
     try {
       const result = await studentService.joinClassByCode(code);
       setClassCodeInput("");
@@ -102,8 +109,8 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
       setClassesNotice(result.class?.name ?? code);
       setMembershipVersion(version => version + 1);
     } catch (error: unknown) {
-      const response = isAxiosError<{ message?: string }>(error) ? error.response : undefined;
-      setJoinError(response?.data?.message || "Không thể tham gia lớp. Vui lòng thử lại.");
+      const status = isAxiosError(error) ? error.response?.status : undefined;
+      setJoinError((status ? joinErrors[status] : undefined) ?? ["Không thể tham gia lớp. Vui lòng thử lại.", "Could not join the class. Please try again."]);
     } finally {
       setJoining(false);
     }
@@ -120,7 +127,7 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
   };
 
   const closeJoin = () => {
-    setJoinError("");
+    setJoinError(null);
     setJoinScreen("none");
   };
 
@@ -138,7 +145,7 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
     }
     if (!/^[\p{L}\p{N}_-]{1,30}$/u.test(code)) return false;
     setClassCodeInput(code.toUpperCase());
-    setJoinError("");
+    setJoinError(null);
     setJoinScreen("enterCode");
     return true;
   }, []);
@@ -222,9 +229,9 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
                   <Hash size={16} aria-hidden="true" />
                   <input className={styles.selectFieldInput} maxLength={30} value={classCodeInput}
                     aria-label={language === "vi" ? "Mã lớp" : "Class code"}
-                    onChange={(event) => { setClassCodeInput(event.target.value.toUpperCase()); setJoinError(""); }} />
+                    onChange={(event) => { setClassCodeInput(event.target.value.toUpperCase()); setJoinError(null); }} />
                 </label>
-                {joinError && <p className={styles.errorText} role="alert">{language === "vi" ? joinError : "Could not join the class. Check the code and try again."}</p>}
+                {joinError && <p className={styles.errorText} role="alert">{localizeMessage(joinError, language)}</p>}
                 <div className={styles.modalActions}>
                   <button type="button" className={styles.cancelBtn} onClick={closeJoin}>{language === "vi" ? "Hủy" : "Cancel"}</button>
                   <button type="submit" className={styles.joinBtn} disabled={!classCodeInput.trim() || joining}>

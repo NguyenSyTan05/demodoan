@@ -2,6 +2,7 @@
 
 import { aiWsProtocols, aiWsUrl } from '../../../lib/ai';
 import { useEffect, useState } from "react";
+import { useAppLanguage } from "@/lib/language";
 import styles from "./QAToast.module.css";
 
 interface AnswerOutput {
@@ -30,6 +31,7 @@ const TOAST_DURATION_MS = 6000;
  * một loạt thông báo cũ ngay khi vừa vào phòng.
  */
 export default function QAToast() {
+  const vi = useAppLanguage() === "vi";
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
@@ -64,10 +66,10 @@ export default function QAToast() {
       {toasts.map((toast) => (
         <div key={toast.toastId} className={styles.toast}>
           <div className={styles.badge}>
-            {toast.total_count} asked · New answer
+            {vi ? `${toast.total_count} lượt hỏi · Có câu trả lời mới` : `${toast.total_count} asked · New answer`}
           </div>
           <div className={styles.question}>
-            <small style={{ opacity: 0.7 }}>ID: ẩn danh</small>
+            <small style={{ opacity: 0.7 }}>{vi ? "Ẩn danh" : "Anonymous"}</small>
             <br />
             {toast.representative_text}
           </div>

@@ -22,7 +22,7 @@ Admin thêm, sửa, xóa tài khoản **an toàn** và đặt/đổi vai trò ch
 - **Chặn** đổi vai trò khi tài khoản đã có dữ liệu học tập (trả 409, không âm thầm xóa dữ liệu).
 - Giữ nguyên mật khẩu (`password_hash`), tên, email, SĐT, avatar, ngôn ngữ, trạng thái.
 - Người được đổi vai trò phải đăng nhập lại (có hiệu lực ngay nhờ `token_version`, không còn đợi token hết hạn).
-- ~~Không cần migration.~~ **Đổi 2026-12-01:** cần migration 020 (011 đã dùng cho file đang trình chiếu, mục 4 kế hoạch Duyên; 012–019 đã dùng cho phần học tập AI của Duyên, xem docs/baocao/GopCode_Duyen_2026-12-06.md; lịch sử đổi vai trò, `token_version`) — xem Bước 0.
+- ~~Không cần migration.~~ **Đổi 2026-12-01:** cần migration 021 (011 đã dùng cho file đang trình chiếu, mục 4 kế hoạch Duyên; 012–019 đã dùng cho phần học tập AI của Duyên, xem docs/baocao/GopCode_Duyen_2026-12-06.md; lịch sử đổi vai trò, `token_version`) — xem Bước 0.
 
 ## Bổ sung 2026-12-01: kiểm tra thêm / sửa / xóa hiện có (đã đọc `admin_accounts.py`)
 Đã có và dùng được: liệt kê/lọc/sắp xếp, `POST` tạo (chọn vai trò, kiểm email/SĐT/mã), `PATCH` sửa (họ tên, email, SĐT, mã, trạng thái, đặt mật khẩu), `DELETE`.
@@ -45,8 +45,8 @@ Lỗ hổng phải vá trước khi cho dùng rộng:
 5. Email là duy nhất **trên cả ba bảng** (kiểm trong cùng transaction, khóa tư vấn theo email để tránh đua).
 6. **Nhật ký (`audit_logs`) khi xóa vĩnh viễn (đã chốt: phương án 1):** **giữ** các dòng nhật ký (khóa ngoại tự về NULL) nhưng **xóa email/tên khỏi `actor_email`, `entity_name`, `details`** của những dòng liên quan tài khoản đó, và ghi một dòng "xóa vĩnh viễn tài khoản <mã ẩn>" do admin thực hiện.
 
-## Bước 0 — Cập nhật DB (migration 020) — làm đầu tiên
-- [ ] `backend/migrations/020_account_admin.sql` (cập nhật cả `db.sql`, `schema_features.OPTIONAL_SCHEMA`):
+## Bước 0 — Cập nhật DB (migration 021) — làm đầu tiên
+- [ ] `backend/migrations/021_account_admin.sql` (cập nhật cả `db.sql`, `schema_features.OPTIONAL_SCHEMA`):
   - bảng **`account_role_changes`**: `change_id`, `old_role`, `new_role`, `old_account_id UUID`, `new_account_id UUID`, `email`, `full_name`, `changed_by_admin_id` (FK `ON DELETE SET NULL`), `reason`, `created_at`; chỉ thêm, không sửa
   - cột **`token_version INTEGER NOT NULL DEFAULT 0`** ở `admins`, `lecturers`, `students` (nếu chọn quyết định bổ sung số 2)
   - cột **`deactivated_at TIMESTAMPTZ`** và **`deactivated_by_admin_id UUID`** (FK `ON DELETE SET NULL`) ở ba bảng: hiện "vô hiệu hóa lúc nào, bởi ai" trong mục Đã vô hiệu hóa; kích hoạt lại thì đặt về NULL

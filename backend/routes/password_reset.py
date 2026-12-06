@@ -56,6 +56,21 @@ PASSWORD_RULES = (
 GENERIC_EXPIRED = "Yêu cầu đã hết hạn hoặc không hợp lệ. Hãy xin mã mới."
 
 
+
+def password_validation_error(password, confirm_password):
+    """Thông báo lỗi (tiếng Việt) nếu mật khẩu mới không đạt chính sách, ngược lại None. Dùng chung với đổi mật khẩu."""
+    if not isinstance(password, str) or not 8 <= len(password) <= 64:
+        return "Mật khẩu phải từ 8 đến 64 ký tự."
+    for pattern, message in PASSWORD_RULES:
+        if not re.search(pattern, password):
+            return message
+    if password.casefold() in COMMON_PASSWORDS:
+        return "Hãy chọn mật khẩu ít phổ biến hơn."
+    if password != confirm_password:
+        return "Mật khẩu nhập lại không khớp."
+    return None
+
+
 def _hash_code(challenge_id, code):
     key = (current_app.config.get("SECRET_KEY") or "").encode("utf-8")
     return hmac.new(key, f"{challenge_id}:{code}".encode("utf-8"), hashlib.sha256).hexdigest()
@@ -212,15 +227,9 @@ def reset_password():
             return jsonify({"message": "Hãy xác minh email trước khi đặt lại mật khẩu."}), 400
         email, role = challenge["email"], challenge["role"]
 
-    if not isinstance(password, str) or not 8 <= len(password) <= 64:
-        return jsonify({"message": "Mật khẩu phải từ 8 đến 64 ký tự."}), 400
-    for pattern, message in PASSWORD_RULES:
-        if not re.search(pattern, password):
-            return jsonify({"message": message}), 400
-    if password.casefold() in COMMON_PASSWORDS:
-        return jsonify({"message": "Hãy chọn mật khẩu ít phổ biến hơn."}), 400
-    if password != confirm_password:
-        return jsonify({"message": "Mật khẩu nhập lại không khớp."}), 400
+    invalid_password = password_validation_error(password, confirm_password)
+    if invalid_password:
+        return jsonify({"message": invalid_password}), 400
 
     table = TABLES_BY_ROLE[role]
     try:

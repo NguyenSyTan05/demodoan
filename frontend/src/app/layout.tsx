@@ -4,6 +4,7 @@ import ActivityTracker from "../components/shell/ActivityTracker";
 import ReplyNotice from "@/components/chatbot/ReplyNotice";
 import AiAccessNotice from "../components/shell/AiAccessNotice";
 import SiteShell from "../components/shell/site-shell";
+import AccountSettings from "@/components/settings/AccountSettings";
 import EmbedGate from "../components/shell/EmbedGate";
 import { RoomHostProvider } from "../components/room/RoomHost";
 
@@ -41,15 +42,17 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-[#0b1120] text-slate-200 antialiased">
-        {/* Phòng học trong khung (embed=1) dùng chung phiên đăng nhập với trang chính: không chạy lại các bộ theo dõi này lần hai. */}
-        <EmbedGate>
-          <ActivityTracker />
-          <ReplyNotice />
-        </EmbedGate>
-        <AiAccessNotice />
-        <RoomHostProvider>
-          <SiteShell>{children}</SiteShell>
-        </RoomHostProvider>
+        <AccountSettings>
+          {/* Phòng học trong khung (embed=1) dùng chung phiên đăng nhập với trang chính: không chạy lại các bộ theo dõi này lần hai. */}
+          <EmbedGate>
+            <ActivityTracker />
+            <ReplyNotice />
+          </EmbedGate>
+          <AiAccessNotice />
+          <RoomHostProvider>
+            <SiteShell>{children}</SiteShell>
+          </RoomHostProvider>
+        </AccountSettings>
       </body>
     </html>
   );

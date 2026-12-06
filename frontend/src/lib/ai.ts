@@ -53,24 +53,28 @@ export function aiAuthHeaders(): Record<string, string> {
 
 // ---- Thông báo lỗi quyền vào phòng (dùng chung, hiển thị bởi components/shell/AiAccessNotice) ----
 
-const AI_ACCESS_MESSAGES = {
-  missingSession: "Thiếu phiên học — hãy vào phòng từ lớp học.",
-  invalidSession: "Mã phiên học không hợp lệ — hãy vào phòng từ lớp học.",
-  sessionClosed: "Phiên học đã kết thúc hoặc bị huỷ.",
-  sessionKicked: "Bạn đã được giảng viên mời ra khỏi buổi học này.",
-  sessionNotFound: "Không tìm thấy phiên học.",
-  sessionForbidden: "Bạn không có quyền vào phòng này.",
-  roleForbidden: "Bạn không có quyền thực hiện thao tác này trong phòng học.",
+export type AiAccessNoticeCode = "missingSession" | "invalidSession" | "sessionClosed" | "sessionKicked" |
+  "sessionNotFound" | "sessionForbidden" | "roleForbidden";
+
+// Mã lỗi, không phải chữ hiển thị: AiAccessNotice dịch theo ngôn ngữ người dùng đang chọn.
+const AI_ACCESS_MESSAGES: { [code in AiAccessNoticeCode]: code } = {
+  missingSession: "missingSession",
+  invalidSession: "invalidSession",
+  sessionClosed: "sessionClosed",
+  sessionKicked: "sessionKicked",
+  sessionNotFound: "sessionNotFound",
+  sessionForbidden: "sessionForbidden",
+  roleForbidden: "roleForbidden",
 };
 
 // Route REST theo phòng (cần ?session=); /questions/aggregate và /translate chỉ cần token.
 const ROOM_PATH = /^\/api\/v1\/(answers|slides|questions(?!\/aggregate))(\/|\?|$)/;
 
-let aiAccessMessage = "";
+let aiAccessMessage: AiAccessNoticeCode | "" = "";
 let redirectingToLogin = false;
 const aiAccessListeners = new Set<() => void>();
 
-function setAiAccessMessage(message: string): void {
+function setAiAccessMessage(message: AiAccessNoticeCode | ""): void {
   if (message === aiAccessMessage) return;
   aiAccessMessage = message;
   aiAccessListeners.forEach((listener) => listener());
@@ -83,7 +87,7 @@ export function subscribeAiAccessMessage(listener: () => void): () => void {
   };
 }
 
-export function getAiAccessMessage(): string {
+export function getAiAccessMessage(): AiAccessNoticeCode | "" {
   return aiAccessMessage;
 }
 

@@ -35,6 +35,9 @@ CREATE TABLE lecturers (
     password_hash TEXT NOT NULL,
     department VARCHAR(150),
     lecturer_code VARCHAR(30),  -- migration 001
+    contact_email VARCHAR(255),  -- migration 020
+    birth_date DATE,
+    gender VARCHAR(20) CHECK (gender IN ('female', 'male', 'other', 'undisclosed')),
     avatar_url TEXT,
     preferred_language VARCHAR(2) NOT NULL DEFAULT 'vi' CHECK (preferred_language IN ('en','vi')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -54,6 +57,9 @@ CREATE TABLE students (
     email VARCHAR(255) UNIQUE,
     phone VARCHAR(30) UNIQUE,
     password_hash TEXT NOT NULL,
+    contact_email VARCHAR(255),  -- migration 020
+    birth_date DATE,
+    gender VARCHAR(20) CHECK (gender IN ('female', 'male', 'other', 'undisclosed')),
     avatar_url TEXT,
     preferred_language VARCHAR(2) NOT NULL DEFAULT 'vi' CHECK (preferred_language IN ('en','vi')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,

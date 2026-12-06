@@ -4,6 +4,12 @@ import { useSyncExternalStore } from "react";
 
 export type AppLanguage = "vi" | "en";
 
+export type LocalizedMessage = readonly [vi: string, en: string];
+
+export function localizeMessage(message: LocalizedMessage, language: AppLanguage): string {
+  return message[language === "en" ? 1 : 0];
+}
+
 const LANGUAGE_CHANGE_EVENT = "classbridge-language-change";
 
 const subscribe = (onStoreChange: () => void) => {

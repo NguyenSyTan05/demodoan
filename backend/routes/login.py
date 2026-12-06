@@ -241,27 +241,3 @@ def _lecturer_code(email):
     except Exception:
         db.session.rollback()
         return None
-
-
-@login_bp.route("/lecturer/profile", methods=["GET"])
-@jwt_required()
-def lecturer_profile():
-    if get_jwt().get("role") not in {"giang_vien", "lecturer"}:
-        return jsonify({"message": "Lecturer account required."}), 403
-    email = get_jwt_identity()
-    return jsonify({"lecturer_code": _lecturer_code(email)}), 200
-
-
-@login_bp.route("/student/profile", methods=["GET"])
-@jwt_required()
-def student_profile():
-    if get_jwt().get("role") not in {"sinh_vien", "student"}:
-        return jsonify({"message": "Student account required."}), 403
-    email = get_jwt_identity()
-    row = db.session.execute(
-        text("SELECT student_code FROM students WHERE lower(email) = lower(:email) AND is_active = TRUE"),
-        {"email": email},
-    ).mappings().first()
-    if not row:
-        return jsonify({"message": "Student account was not found."}), 404
-    return jsonify({"student_code": row["student_code"]}), 200
