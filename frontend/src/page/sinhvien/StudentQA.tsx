@@ -120,7 +120,11 @@ function QuestionCard({ group, en, t, formatDate, onRemove }: {
   );
 }
 
-export default function StudentQA({ initialClassId = "", initialSessionId = "" }: { initialClassId?: string; initialSessionId?: string } = {}) {
+export default function StudentQA({ initialClassId = "", initialSessionId = "", showAnswered = false }: {
+  initialClassId?: string;
+  initialSessionId?: string;
+  showAnswered?: boolean;
+} = {}) {
   const user = authService.getCurrentUser();
   const en = useAppLanguage() === "en";
   const navigate = useNavigate();
@@ -139,9 +143,9 @@ export default function StudentQA({ initialClassId = "", initialSessionId = "" }
   const [selectedSessionId, setSelectedSessionId] = useState(initialSessionId);
   const [sending, setSending] = useState(false);
   const [sendState, setSendState] = useState<"idle" | "success" | "invalid" | "forbidden" | "error">("idle");
-  const [tab, setTab] = useState<Tab>("all");
+  const [tab, setTab] = useState<Tab>(showAnswered ? "answered" : "all");
   const [search, setSearch] = useState("");
-  const [filterClass, setFilterClass] = useState("");
+  const [filterClass, setFilterClass] = useState(showAnswered ? initialClassId : "");
   const [filterSession, setFilterSession] = useState("");
   const [filterLecturer, setFilterLecturer] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);

@@ -285,3 +285,14 @@
 @media (pointer: coarse) {
   .studentSidebarHeader button { min-width: 40px; min-height: 40px; }
 }
+
+/* Trang Phản hồi (F4) */
+.responseCard { display: grid; gap: .25rem; margin-top: .65rem; padding: .75rem; border: 1px solid var(--border); border-radius: .5rem; color: var(--text); text-decoration: none; }
+.responseCard:hover, .responseCard:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.responseCard time, .responseDetail time { color: var(--text-muted); font-size: .8125rem; }
+.responseView { color: #1746ac; font-weight: 700; }
+.responsePreview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.responseDetail { scroll-margin-top: calc(var(--app-header-height, 64px) + 1rem); }
+.responseDetail:target { border-color: var(--accent); }
+.responseDetail p { white-space: pre-wrap; }
+.floating .alertContent .responsePreview { overflow: hidden; }

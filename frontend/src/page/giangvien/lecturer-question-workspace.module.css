@@ -1,4 +1,5 @@
 .page {
+  container: lecturer-qa / inline-size;
   min-height: 100%;
   padding: 24px clamp(14px, 3vw, 34px) 38px;
   color: #172b4d;
@@ -71,12 +72,14 @@
 
 .metricCard {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 6px 9px;
   min-height: 92px;
   padding: 14px;
   color: #5272a0;
-  background: #fff;
+  text-align: start;
+  cursor: pointer;
+  background: light-dark(#fff, #182537);
   border: 1px solid #dfe7f3;
   border-radius: 12px;
   box-shadow: 0 2px 8px rgb(36 65 110 / 4%);
@@ -85,55 +88,62 @@
 .metricCard svg { grid-row: span 2; align-self: center; color: #2f6fed; }
 .metricCard span { align-self: end; color: #617794; font-size: 12px; }
 .metricCard strong { align-self: start; color: #174a9f; font-size: 26px; line-height: 1; }
-.metricCard .pendingNumber { color: #b65b00; }
-.metricCard .answeredNumber { color: #07845d; }
-.metricCard .botNumber { color: #7c3aed; }
+.metricCard[data-metric="pending"] strong { color: #b65b00; }
+.metricCard[data-metric="answered"] strong { color: #07845d; }
+.metricCard[data-metric="open"] strong { color: #7c3aed; }
+.metricCard:hover, .metricCard[aria-pressed="true"] { border-color: #8aaaf0; }
+.metricCard:focus-visible { outline: 2px solid #315be8; outline-offset: 2px; }
 
 .toolbar {
   justify-content: space-between;
   gap: 14px;
   padding: 0 12px;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   border: 1px solid #dfe7f3;
   border-radius: 12px 12px 0 0;
 }
 
-.tabs { align-self: stretch; gap: 20px; }
+.tabs { flex: none; align-self: stretch; gap: clamp(8px, 1.25vw, 20px); }
 .tab,
 .tabActive {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   position: relative;
   align-self: stretch;
   border: 0;
   padding: 0 1px;
-  color: #64748b;
+  color: light-dark(#64748b, #b3c3d7);
   background: transparent;
   cursor: pointer;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .tab span,
-.tabActive span { margin-left: 4px; color: #956305; font-size: 11px; }
+.tabActive span { color: #956305; font-size: 11px; }
 .tabActive { color: #1d63ed; }
 .tabActive::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 3px; background: #1d63ed; border-radius: 3px 3px 0 0; content: ""; }
 
-.toolbarActions { gap: 9px; padding: 9px 0; }
-.sessionPicker { display: flex; align-items: center; gap: 7px; color: #617794; font-size: 12px; font-weight: 650; }
+.toolbarActions { flex: 0 1 780px; min-width: 0; gap: 9px; padding: 9px 0; }
+.sessionPicker { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: 7px; color: #617794; font-size: 12px; font-weight: 650; }
+.sessionPicker span { flex: none; white-space: nowrap; }
 .sessionPicker select,
 .refreshButton {
   height: 34px;
   border: 1px solid #d6e0ef;
   border-radius: 7px;
   color: #405978;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   font: inherit;
   font-size: 12px;
 }
-.sessionPicker select { max-width: 265px; padding: 0 9px; }
+.sessionPicker select { width: 100%; min-width: 0; padding: 0 9px; text-overflow: ellipsis; }
 .refreshButton,
 .sendButton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
-.refreshButton { padding: 0 11px; }
+.refreshButton { flex: none; padding: 0 11px; white-space: nowrap; }
 .refreshButton:hover:not(:disabled) { color: #1d63ed; border-color: #8fb4ef; background: #f7fbff; }
 .refreshButton:disabled,
 .sendButton:disabled { cursor: not-allowed; opacity: .58; }
@@ -152,7 +162,7 @@
 .listPanel,
 .detailPanel {
   min-width: 0;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   border: 1px solid #dfe7f3;
   border-radius: 12px;
   box-shadow: 0 2px 9px rgb(36 65 110 / 4%);
@@ -175,7 +185,7 @@
   border: 1px solid #dde6f2;
   border-radius: 9px;
   color: #38506f;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   cursor: pointer;
   text-align: left;
   font: inherit;
@@ -208,7 +218,7 @@
 .detailHeader h2 { max-width: 680px; font-size: 19px; }
 .questionsLabel { margin: 18px 0 8px; color: #506987; font-size: 13px; font-weight: 750; }
 .questionList { display: grid; gap: 8px; max-height: 200px; overflow-y: auto; }
-.questionCard { align-items: flex-start; gap: 9px; padding: 10px; background: #f8fbff; border: 1px solid #e1eaf5; border-radius: 9px; }
+.questionCard { align-items: flex-start; gap: 9px; padding: 10px; background: light-dark(#f8fbff, #1b2b40); border: 1px solid #e1eaf5; border-radius: 9px; }
 .questionCard > span { display: grid; width: 22px; height: 22px; flex: 0 0 22px; place-items: center; color: #416baf; background: #e2edff; border-radius: 50%; font-size: 11px; font-weight: 800; }
 .questionCard p { margin: 0; color: #2d4666; font-size: 13px; line-height: 1.5; }
 .questionCard time,
@@ -222,7 +232,7 @@
 .forwardedQuestion p { margin: 7px 0 0; font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
 
 .composer { display: block; margin-top: 14px; color: #3d5779; font-size: 12px; font-weight: 700; }
-.composer textarea { box-sizing: border-box; width: 100%; min-height: 86px; margin-top: 7px; padding: 10px; resize: vertical; border: 1px solid #d6e1f0; border-radius: 9px; color: #203b60; background: #fff; font: inherit; font-size: 13px; line-height: 1.5; }
+.composer textarea { box-sizing: border-box; width: 100%; min-height: 86px; margin-top: 7px; padding: 10px; resize: vertical; border: 1px solid #d6e1f0; border-radius: 9px; color: #203b60; background: light-dark(#fff, #182537); font: inherit; font-size: 13px; line-height: 1.5; }
 .composer textarea:focus { border-color: #75a3ed; outline: 3px solid rgb(47 111 237 / 11%); }
 .composerFooter { justify-content: space-between; gap: 12px; margin-top: 8px; color: #71839c; font-size: 12px; }
 .sendButton { min-height: 34px; padding: 0 13px; border: 0; border-radius: 8px; color: #fff; background: #1d63ed; font: inherit; font-size: 12px; font-weight: 750; }
@@ -245,16 +255,18 @@
   .itemList { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 }
 
+@container lecturer-qa (max-width: 62rem) {
+  .toolbar { flex-direction: column; align-items: stretch; gap: 0; }
+  .tabs { min-height: 42px; }
+  .toolbarActions { flex: auto; flex-wrap: wrap; }
+  .sessionPicker { flex: 1 1 145px; }
+}
+
 @media (max-width: 660px) {
   .page { padding: 16px 12px 90px; }
   .intro,
-  .toolbar,
   .composerFooter { align-items: flex-start; flex-direction: column; }
   .refreshHint { align-self: flex-start; }
-  .tabs { width: 100%; min-height: 42px; gap: 15px; }
-  .toolbarActions { width: 100%; }
-  .sessionPicker { flex: 1; min-width: 0; }
-  .sessionPicker select { width: 100%; min-width: 0; }
   .metrics { grid-template-columns: 1fr 1fr; gap: 8px; }
   .metricCard { min-height: 80px; padding: 11px; }
   .metricCard strong { font-size: 22px; }

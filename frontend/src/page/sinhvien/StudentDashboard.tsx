@@ -50,7 +50,7 @@ type Dashboard = {
   materials?: { id: string; name: string; classId: string; sessionId: string | null }[];
   keywords?: { id: string; en: string; vi: string | null; definitionEn: string | null; definitionVi: string | null }[];
   attendance: { id: string; name: string; total: number; attended: number }[];
-  responses: { id: string; vi: string; en: string; time: string; className: string }[];
+  responses: { id: string; vi: string; en: string; time: string; className: string; classId: string }[];
 };
 type Alert = { id: string; title: string; body: string; time: string; destination: string; item?: Item; href?: string; startsAt?: string | null };
 type Preferences = { collapsed: boolean; read: string[]; dismissed: string[]; history: Alert[] };
@@ -59,6 +59,13 @@ const soon = 15 * 60_000;
 const home = "/sinhvien";
 const classes = home + "/my-class";
 const questionFeed = home + "/chat";
+const responsesPage = home + "/responses";
+const responseAnchor = (id: string) => "response-" + id;
+
+function responsePreview(text: string) {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > 160 ? line.slice(0, 159).trimEnd() + "…" : line;
+}
 const materials = home + "/materials";
 const schedule = home + "/schedule";
 const keywords = home + "/keywords";
@@ -77,7 +84,7 @@ function status(item: Item, now: number) {
 }
 
 export default function StudentDashboard({
-  children, joinActions, account, showMyClasses, showQAPage, showSchedulePage, showKeywords, materialFilter, onLogout, joinNotice, membershipVersion,
+  children, joinActions, account, showMyClasses, showQAPage, showSchedulePage, showKeywords, showResponses, materialFilter, onLogout, joinNotice, membershipVersion,
 }: {
   children: (query: string, language: "vi" | "en", openDetails: (item: Item) => void) => ReactNode;
   joinActions: (language: "vi" | "en") => ReactNode;
@@ -86,11 +93,13 @@ export default function StudentDashboard({
   showQAPage?: boolean;
   showSchedulePage?: boolean;
   showKeywords?: boolean;
+  showResponses?: boolean;
   materialFilter?: { classId?: string; sessionId?: string };
   onLogout: () => void;
   joinNotice: string;
   membershipVersion: number;
 }) {
+  const isHome = !showQAPage && !showMyClasses && !showSchedulePage && !showKeywords && !showResponses && !materialFilter;
   const storageKey = "classbridge:student-home:" + account;
   const router = useRouter();
   const [prefs, setPrefs] = useState<Preferences>(defaults);
@@ -253,9 +262,9 @@ export default function StudentDashboard({
     ...(data?.responses ?? []).map(answer => ({
       id: answer.id,
       title: t("Phản hồi từ giảng viên", "Lecturer response"),
-      body: (language === "vi" ? answer.vi || answer.en : answer.en || answer.vi),
+      body: responsePreview(language === "vi" ? answer.vi || answer.en : answer.en || answer.vi),
       time: answer.time,
-      destination: "response-" + answer.id,
+      destination: responseAnchor(answer.id),
     })),
   ];
   const alerts = [...currentAlerts, ...prefs.history.filter(previous => !currentAlerts.some(alert => alert.id === previous.id))]
@@ -289,13 +298,10 @@ export default function StudentDashboard({
     }
   }, [prefs, prefsStorageKeyLoaded, storageKey]);
   useEffect(() => {
-    if (showMyClasses || showSchedulePage || showKeywords || materialFilter || !activeHash.startsWith("#response-")) return;
-    const response = document.getElementById(activeHash.slice(1));
-    if (response instanceof HTMLDetailsElement) {
-      response.open = true;
-      response.scrollIntoView();
-    }
-  }, [activeHash, data, showMyClasses, showSchedulePage, showKeywords, materialFilter]);
+    if (!activeHash.startsWith("#response-")) return;
+    if (isHome) router.replace(responsesPage + activeHash);
+    else if (showResponses && data) document.getElementById(activeHash.slice(1))?.scrollIntoView();
+  }, [activeHash, data, isHome, router, showResponses]);
 
   const markRead = (ids: string[]) => setPrefs(previous => ({
     ...previous, read: [...new Set([...previous.read, ...ids])],
@@ -324,17 +330,8 @@ export default function StudentDashboard({
     }
     const item = data?.items.find(entry => alert.destination === "class-" + entry.id) ?? alert.item;
     if (item) open(item);
-    else {
-      const response = document.getElementById(alert.destination);
-      if (response instanceof HTMLDetailsElement) {
-        response.open = true;
-        response.scrollIntoView();
-      } else if ((showMyClasses || showSchedulePage || showKeywords || materialFilter) && alert.destination.startsWith("response-")) {
-        router.push(home + "#" + alert.destination);
-      } else {
-        setBellOpen(true);
-      }
-    }
+    else if (alert.destination.startsWith("response-")) router.push(responsesPage + "#" + alert.destination);
+    else setBellOpen(true);
   };
 
   const sections = {
@@ -430,9 +427,9 @@ export default function StudentDashboard({
             </div>
             {!showMyClasses && !materialFilter && <div className={styles.joinAction}>{joinActions(language)}</div>}
           </div>}
-          {!showQAPage && !showMyClasses && !showSchedulePage && !showKeywords && !materialFilter && error && <p role="alert">{t("Không tải được dữ liệu mới.", "Could not refresh dashboard data.")}{" "}
+          {(isHome || showResponses) && error && <p role="alert">{t("Không tải được dữ liệu mới.", "Could not refresh dashboard data.")}{" "}
             <button type="button" onClick={() => setRetry(retry + 1)}>{t("Thử lại", "Retry")}</button></p>}
-          {!showQAPage && !showMyClasses && !showSchedulePage && !showKeywords && !materialFilter && !data && !error && <p role="status">{t("Đang tải…", "Loading…")}</p>}
+          {(isHome || showResponses) && !data && !error && <p role="status">{t("Đang tải…", "Loading…")}</p>}
           {showQAPage || showMyClasses ? children(query, language, item => open(item, true)) : showSchedulePage ? (
             <SchedulePage onStudentDetails={item => open({
               id: item.id, kind: "CLASS", title: item.title, description: item.description,
@@ -445,6 +442,18 @@ export default function StudentDashboard({
             <StudentMaterials key={JSON.stringify(materialFilter)} language={language} filter={materialFilter} />
           ) : showKeywords ? (
             <StudentKeywords language={language} />
+          ) : showResponses ? (
+            <section aria-labelledby="student-responses-heading">
+              <h1 id="student-responses-heading">{t("Phản hồi", "Responses")}</h1>
+              {data && !data.responses.length && <p>{t("Chưa có phản hồi.", "No responses yet.")}</p>}
+              {data?.responses.map(answer => (
+                <article key={answer.id} id={responseAnchor(answer.id)} className={`${styles.panel} ${styles.responseDetail}`}>
+                  <h2>{t("Phản hồi từ giảng viên", "Lecturer response")} · {answer.className}</h2>
+                  <time dateTime={answer.time}>{date(answer.time)}</time>
+                  <p>{language === "vi" ? answer.vi || answer.en : answer.en || answer.vi}</p>
+                </article>
+              ))}
+            </section>
           ) : <>
             <div className={styles.stats}>
               <Link href={classes}><BookOpen /><strong>{t("Tổng số lớp", "Total classes")}</strong><b>{number(data?.attendance.length ?? 0)}</b></Link>
@@ -482,10 +491,20 @@ export default function StudentDashboard({
                 </table>
               )}
             </section>
-            {data?.responses.map(answer => <details key={answer.id} id={"response-" + answer.id} className={styles.panel}>
-              <summary>{t("Phản hồi từ giảng viên", "Lecturer response")} · {answer.className}</summary>
-              <p>{language === "vi" ? answer.vi || answer.en : answer.en || answer.vi}</p><small>{date(answer.time)}</small>
-            </details>)}
+            {data && data.responses.length > 0 && (
+              <section className={styles.panel} aria-labelledby="response-preview-heading">
+                <h2 id="response-preview-heading">{t("Phản hồi", "Responses")}</h2>
+                {data.responses.map(answer => (
+                  <Link key={answer.id} className={styles.responseCard}
+                    href={home + "/chat?" + new URLSearchParams({ classId: answer.classId, tab: "answered" })}>
+                    <strong>{t("Phản hồi từ giảng viên", "Lecturer response")} · {answer.className}</strong>
+                    <time dateTime={answer.time}>{date(answer.time)}</time>
+                    <span className={styles.responsePreview}>{responsePreview(language === "vi" ? answer.vi || answer.en : answer.en || answer.vi)}</span>
+                    <span className={styles.responseView}>{t("Xem phản hồi", "View response")}</span>
+                  </Link>
+                ))}
+              </section>
+            )}
           </>}
         </main>
       </div>

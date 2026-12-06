@@ -433,7 +433,7 @@ def student_home():
 
         responses = db.session.execute(text("""
             SELECT a.answer_id::text AS id, a.answer_vi AS vi, a.answer_en AS en,
-                   a.created_at AS time, c.class_name AS "className"
+                   a.created_at AS time, c.class_name AS "className", c.class_id::text AS "classId"
             FROM answers a
             JOIN question_groups g ON g.group_id = a.group_id
             JOIN sessions s ON s.session_id = g.session_id
@@ -474,7 +474,7 @@ def student_home():
             SELECT dk.keyword_id::text AS id, dk.term_en AS en, dk.term_vi AS vi,
                    dk.definition_en AS "definitionEn", dk.explanation_vi AS "definitionVi"
             FROM domain_keywords dk
-            WHERE EXISTS (
+            WHERE dk.term_key IS NULL AND EXISTS (
                 SELECT 1 FROM class_members cm
                 JOIN classes c ON c.class_id = cm.class_id AND c.status = 'ACTIVE'
                 WHERE cm.student_id = CAST(:student_id AS uuid) AND cm.status = 'ACTIVE'

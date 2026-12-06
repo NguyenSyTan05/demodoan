@@ -1,5 +1,5 @@
-.cbot-class {display: flex; gap: 8px; align-items:center; padding: 10px 14px; color:#334155;}
-.cbot-class select {min-width:0; flex:1; border:1px solid #cbd5e1; padding:6px; border-radius:6px;}
+.cbot-class {display: flex; gap: 8px; align-items:center; padding: 10px 14px; color:light-dark(#334155, #c9d6e9);}
+.cbot-class select {min-width:0; flex:1; border:1px solid light-dark(#cbd5e1, #4b6079); padding:6px; border-radius:6px;}
 .cbot-msg {white-space:pre-line;}
 .cbot-widget {
   position: fixed;
@@ -19,7 +19,7 @@
   margin: 0 2px 9px;
   padding: 9px 11px;
   color: #39206f;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   border: 1px solid #d9c8ff;
   border-radius: 10px;
   box-shadow: 0 8px 22px rgb(66 37 125 / 18%);
@@ -85,9 +85,9 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  color: #172033;
-  background: #fff;
-  border: 1px solid #dbe3ef;
+  color: light-dark(#172033, #e9eff9);
+  background: light-dark(#fff, #182537);
+  border: 1px solid light-dark(#dbe3ef, #30445c);
   font-family: Inter, "Segoe UI", Arial, sans-serif;
 }
 
@@ -189,7 +189,7 @@
 
 .cbot-msg--bot {
   align-self: flex-start;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   border: 1px solid #e3e9f3;
   border-bottom-left-radius: 4px;
 }
@@ -202,7 +202,7 @@
 }
 
 .cbot-msg--typing {
-  color: #62708a;
+  color: light-dark(#62708a, #b8c6db);
   font-style: italic;
 }
 
@@ -241,13 +241,13 @@
   flex-wrap: wrap;
   gap: 6px;
   padding: 8px 12px 0;
-  background: #fff;
+  background: light-dark(#fff, #182537);
 }
 
 .cbot-suggestions button {
   padding: 5px 10px;
-  color: #344054;
-  background: #fff;
+  color: light-dark(#344054, #c9d6e9);
+  background: light-dark(#fff, #182537);
   border: 1px solid #d0d7e4;
   border-radius: 999px;
   cursor: pointer;
@@ -256,7 +256,7 @@
 }
 
 .cbot-suggestions button:hover:not(:disabled) {
-  background: #f1f6fc;
+  background: light-dark(#f1f6fc, #233756);
 }
 
 .cbot-suggestions button:disabled {
@@ -268,15 +268,15 @@
   display: flex;
   gap: 8px;
   padding: 10px 12px 12px;
-  background: #fff;
+  background: light-dark(#fff, #182537);
 }
 
 .cbot-form input {
   min-width: 0;
   flex: 1;
   padding: 9px 12px;
-  color: #172033;
-  background: #fff;
+  color: light-dark(#172033, #e9eff9);
+  background: light-dark(#fff, #182537);
   border: 1px solid #d0d7e4;
   border-radius: 999px;
   font: inherit;
@@ -323,14 +323,14 @@
 
 .cbot-page-bar h1 {
   margin: 0;
-  color: #172033;
+  color: light-dark(#172033, #e9eff9);
   font-size: 22px;
 }
 
 .cbot-page-bar button {
   padding: 8px 14px;
   color: #2434c4;
-  background: #fff;
+  background: light-dark(#fff, #182537);
   border: 1px solid #c7d2fe;
   border-radius: 999px;
   cursor: pointer;

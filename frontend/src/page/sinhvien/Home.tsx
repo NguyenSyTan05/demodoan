@@ -29,10 +29,11 @@ const joinErrors: Partial<Record<number, LocalizedMessage>> = {
   429: ["Bạn thử quá nhiều lần. Vui lòng thử lại sau.", "Too many attempts. Please try again later."],
 };
 
-export default function StudentHome({ showMyClasses = false, showSchedulePage = false, showKeywords = false, materialFilter, initialClassId }: {
+export default function StudentHome({ showMyClasses = false, showSchedulePage = false, showKeywords = false, showResponses = false, materialFilter, initialClassId }: {
   showMyClasses?: boolean;
   showSchedulePage?: boolean;
   showKeywords?: boolean;
+  showResponses?: boolean;
   initialClassId?: string;
   materialFilter?: { classId?: string; sessionId?: string };
 }) {
@@ -191,6 +192,7 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
       showMyClasses={showMyClasses}
       showSchedulePage={showSchedulePage}
       showKeywords={showKeywords}
+      showResponses={showResponses}
       materialFilter={materialFilter}
       onLogout={handleLogout}
       joinNotice={classesNotice}

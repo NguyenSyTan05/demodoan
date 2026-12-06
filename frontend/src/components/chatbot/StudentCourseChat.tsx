@@ -13,7 +13,7 @@ function Conversation({course, ticket}: {course: Course; ticket:string|null}) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"load" | "send" | null>(null);
   const [revision, refresh] = useState(0);
   const requestId = useRef("");
   const end = useRef<HTMLDivElement>(null);
@@ -25,13 +25,13 @@ function Conversation({course, ticket}: {course: Course; ticket:string|null}) {
       try {
         const {data} = await api.get<{messages:Message[]}>("/chatbot/classes/"+course.id+"/history");
         if (active && current===sequence) { setMessages(data.messages); }
-      } catch { if(active) setError(vi?"Không thể tải hội thoại.":"Could not load conversation."); }
+      } catch { if(active && current === sequence) setError("load"); }
     };
     void load();
     const timer = window.setInterval(load, 15000);
     window.addEventListener("chat-reply",load);
     return ()=>{active=false; clearInterval(timer); window.removeEventListener("chat-reply",load);};
-  },[course.id,revision,vi]);
+  },[course.id,revision]);
   useEffect(()=>{(document.getElementById("reply-"+ticket) || end.current)?.scrollIntoView({block:"nearest"});},[messages.length,ticket]);
   async function send() {
     const message = draft.trim();
@@ -42,11 +42,11 @@ function Conversation({course, ticket}: {course: Course; ticket:string|null}) {
       const hex=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
       requestId.current=[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join("-");
     }
-    setBusy(true); setError("");
+    setBusy(true); setError(null);
     try {
       await api.post("/chatbot/message",{classId:course.id,message,requestId:requestId.current,language:vi?"vi":"en"});
       setDraft(""); requestId.current=""; refresh(n=>n+1);
-    } catch {setError(vi?"Không gửi được câu hỏi. Bạn có thể gửi lại.":"Could not send. Please retry.");}
+    } catch {setError("send");}
     finally {setBusy(false);}
   }
   return <><div className="cbot-body" aria-live="polite">
@@ -55,7 +55,8 @@ function Conversation({course, ticket}: {course: Course; ticket:string|null}) {
       {m.sender==="LECTURER" && <strong>{vi?"Giảng viên · ":"Lecturer · "}</strong>}{m.text}
     </div>)}
     {busy && <p role="status">{vi?"Đang tra cứu…":"Searching…"}</p>}
-    {error && <p role="alert">{error}</p>}<div ref={end}/>
+    {error && <p role="alert">{error === "load" ? (vi ? "Không thể tải hội thoại." : "Could not load conversation.")
+      : (vi ? "Không gửi được câu hỏi. Bạn có thể gửi lại." : "Could not send. Please retry.")}</p>}<div ref={end}/>
   </div><form className="cbot-form" onSubmit={e=>{e.preventDefault();void send();}}>
     <input aria-label={vi?"Câu hỏi":"Question"} disabled={busy} maxLength={500} value={draft} placeholder={vi?"Nhập câu hỏi về lớp học…":"Ask about this class…"} onChange={e=>{setDraft(e.target.value);requestId.current="";}}/>
     <button disabled={busy || !draft.trim()}>{vi?"Gửi":"Send"}</button>

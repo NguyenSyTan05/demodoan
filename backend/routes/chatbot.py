@@ -69,7 +69,8 @@ def history(cid):
 @role_required(LECTURER_ROLE)
 def inbox():
     rows = db.session.execute(text("""SELECT e.escalation_id::text AS id, m.message_text AS question,
-        c.class_name AS "className", e.status, COALESCE(e.lecturer_response_vi,e.lecturer_response_en) AS answer
+        c.class_id::text AS "classId", c.class_code AS "classCode", c.class_name AS "className",
+        e.status, COALESCE(e.lecturer_response_vi,e.lecturer_response_en) AS answer
         FROM chatbot_escalations e JOIN chatbot_conversations cv USING(conversation_id)
         JOIN chatbot_messages m ON m.message_id=e.student_message_id
         JOIN classes c ON c.class_id=cv.class_id AND c.lecturer_id=e.assigned_lecturer_id
