@@ -153,6 +153,8 @@ FORBIDDEN = [
     ("sinh_vien", "DELETE", "/api/v1/answers/r1", None),
     ("sinh_vien", "POST", "/api/v1/slides/event", {"slide_number": 2}),
     ("sinh_vien", "POST", "/api/v1/slides/file", None),
+    ("sinh_vien", "DELETE", "/api/v1/slides/file", None),
+    ("admin", "DELETE", "/api/v1/slides/file", None),
     ("admin", "POST", "/api/v1/questions", question()),
     ("admin", "POST", "/api/v1/answers", answer()),
     ("admin", "POST", "/api/v1/slides/event", {"slide_number": 2}),

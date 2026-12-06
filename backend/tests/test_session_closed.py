@@ -212,6 +212,17 @@ def student_sessions_rows(app):
 SV = ("sinh_vien", "sv@example.com")
 
 
+def test_room_state_adds_status_and_class_id_for_closed_session(client, make_token, pg_sql_on_sqlite, seeded):
+    plain = client.get(f"/auth/student/sessions/{ENDED_SID}", headers=make_token(*SV))
+    assert plain.status_code == 403 and plain.get_json() == {"message": CLOSED_MSG, "code": "session_closed"}
+    room = client.get(f"/auth/student/sessions/{ENDED_SID}?room_state=1", headers=make_token(*SV))
+    body = room.get_json()
+    assert room.status_code == 403 and body["code"] == "session_closed"
+    assert body["status"] == "ENDED" and body["classId"]
+    cancelled = client.get(f"/auth/student/sessions/{CANCELLED_SID}?room_state=1", headers=make_token(*SV))
+    assert cancelled.get_json()["status"] == "CANCELLED"
+
+
 @pytest.mark.parametrize("method", ["get", "post"])
 def test_student_cannot_access_or_join_after_scheduled_end(client, make_token, pg_sql_on_sqlite, seeded, method):
     with seeded.app_context():

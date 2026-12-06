@@ -7,8 +7,9 @@ import { last, timeoutSignal } from "@/lib/compat";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { BookmarkCheck, Bot, Check, ChevronLeft, ChevronRight, Eraser, Languages, Lock, MessageSquare, MicOff, PenTool, Send, X } from "lucide-react";
+import { BookmarkCheck, Bot, Check, ChevronLeft, ChevronRight, Eraser, Languages, Lock, Minimize2, MessageSquare, MicOff, PenTool, Send, X } from "lucide-react";
 import NotificationBell from "@/components/shell/NotificationBell";
+import RoomQuestionTranslation from "./RoomQuestionTranslation";
 import QAToast from "@/components/room/QAToast/QAToast";
 import { aiFetch } from "@/lib/ai";
 import { setAppLanguage, useAppLanguage } from "@/lib/language";
@@ -143,8 +144,8 @@ export function StageVideo({ stream }: { stream: MediaStream }) {
   return <video ref={element} autoPlay playsInline muted className="h-full max-h-[72dvh] w-full bg-black object-contain" />;
 }
 
-export default function LiveClassroomView({ info, userName, enTrans, vnTrans, onExit }: {
-  info: SessionInfo; userName: string; enTrans: TranScript[]; vnTrans: TranScript[]; onExit: () => void;
+export default function LiveClassroomView({ info, userName, enTrans, vnTrans, onExit, onMinimize }: {
+  info: SessionInfo; userName: string; enTrans: TranScript[]; vnTrans: TranScript[]; onExit: () => void; onMinimize?: () => void;
 }) {
   const language = useAppLanguage();
   const t: Text = (vi, en) => language === "vi" ? vi : en;
@@ -342,6 +343,11 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
         <div className="[&_.nb-button]:size-10! [&_.nb-button]:text-slate-600! [&_.nb-button:hover]:bg-slate-100! [&_.nb-button:focus-visible]:outline-blue-600! [&_.nb-badge]:border-white! [&_.nb-panel]:right-0!">
           <NotificationBell />
         </div>
+        {isLive && onMinimize && <button type="button" onClick={onMinimize}
+          className="grid size-9 shrink-0 place-items-center rounded-xl border border-slate-200 hover:bg-slate-100"
+          aria-label={t("Thu nhỏ phòng học", "Minimize classroom")} title={t("Thu nhỏ phòng học", "Minimize classroom")}>
+          <Minimize2 size={17} aria-hidden="true" />
+        </button>}
       </div>
     </header>
 
@@ -403,6 +409,8 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
             <button type="submit" className={primary + " size-9 px-0"} disabled={!isLive || !question.trim() || sendState === "sending"}
               aria-label={t("Gửi câu hỏi", "Send question")}><Send size={17} /></button>
           </div>
+          <RoomQuestionTranslation value={question} limit={maxQuestion} disabled={sendState === "sending"} t={t}
+            onApply={(source, translated) => setQuestion(current => current === source ? translated : current)} />
           {sendState === "sent" && <p role="status" className="mb-2 text-sm text-emerald-700">{t("Đã gửi câu hỏi.", "Question sent.")}</p>}
           {sendState === "error" && <p role="alert" className="mb-2 text-sm text-red-700">{t("Chưa xác nhận được câu hỏi đã lưu. Vui lòng thử lại.", "Could not confirm the question was saved. Please retry.")}</p>}
         </form>

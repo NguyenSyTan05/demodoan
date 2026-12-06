@@ -8,6 +8,7 @@ import { aiWebSocket, aiWsUrl, currentSession } from "../../lib/ai";
 import type { TranScript } from "../../types";
 import LiveClassroomView from "./LiveClassroomView";
 import LecturerClassroomView from "./LecturerClassroomView";
+import StudentRoomExit from "./StudentRoomExit";
 import { useAppLanguage } from '../../lib/language';
 import { useRoomHost } from '../../components/room/RoomHost';
 import { isEmbeddedRoom, postToHost, ROOM_MINIMIZE_ENABLED, safeAppHref } from '../../lib/room-bridge';
@@ -58,7 +59,7 @@ function RoomApp({ embedded }: { embedded: boolean }) {
   const student = useStudentSession(sessionId, role === "student");
   const [lecturerRoomActive, setLecturerRoomActive] = useState(false);
   const roomActive =
-    role === "student" ? student.info?.status === "LIVE" : role === "lecturer" && lecturerRoomActive;
+    role === "student" ? !student.kicked && !student.ended && student.info?.status === "LIVE" : role === "lecturer" && lecturerRoomActive;
   const [, setAudioError] = useState("");
 
   useEffect(() => {
@@ -366,9 +367,9 @@ function RoomApp({ embedded }: { embedded: boolean }) {
   // Buổi học kết thúc (ví dụ giảng viên bấm Kết thúc ở trang chi tiết): báo trang chính để đóng phòng, tắt mic.
   const wasActive = useRef(false);
   useEffect(() => {
-    if (lecturerRoomActive) wasActive.current = true;
+    if (roomActive) wasActive.current = true;
     else if (wasActive.current && embedded) { wasActive.current = false; stopRecording(); postToHost({ type: 'ended' }); }
-  }, [lecturerRoomActive, embedded]);
+  }, [roomActive, embedded]);
 
   // Phòng chạy trong khung của trang chính: liên kết trong phòng (chi tiết buổi học, bảng giảng viên…) phải mở ở TRANG CHÍNH
   // (phòng thu nhỏ lại và vẫn chạy) chứ không tải trang đó bên trong khung.
@@ -398,6 +399,10 @@ function RoomApp({ embedded }: { embedded: boolean }) {
 
   if (role === null) return null;
 
+  // Trong khung của trang chính: nhờ trang chính đóng phòng/chuyển trang; ngoài khung thì chuyển trang trực tiếp.
+  const exitRoom = (href: string) => { if (embedded) postToHost({ type: 'exit', href }); else router.push(href); };
+  const exitStudentRoom = async () => { await student.leave(); exitRoom("/sinhvien"); };
+
   const centered = (text: string, color = "#94a3b8", withButton = false) => (
     <div
       style={{
@@ -416,7 +421,7 @@ function RoomApp({ embedded }: { embedded: boolean }) {
       <p>{text}</p>
       {withButton && (
         <button
-          onClick={() => router.push("/sinhvien")}
+          onClick={exitStudentRoom}
           style={{
             background: "#2563eb",
             color: "#fff",
@@ -436,13 +441,11 @@ function RoomApp({ embedded }: { embedded: boolean }) {
   // ---------------- Giao diện SINH VIÊN (máy tính) ----------------
   if (role === 'student') {
     if (!sessionId) return centered(t('Hãy vào phòng học từ trang chủ sinh viên (nhập mã lớp).', 'Enter the classroom from the student home page (enter a class code).'), '#94a3b8', true);
-    if (student.kicked) {
-      return centered(
-        t('Bạn đã được giảng viên mời ra khỏi buổi học này.', 'The lecturer has removed you from this session.') + (student.kicked.reason ? t(' Lý do: ', ' Reason: ') + student.kicked.reason : ''),
-        '#fca5a5',
-        true,
-      );
-    }
+    if (student.kicked) return <StudentRoomExit kind="removed" reason={student.kicked.reason} t={t} onClose={exitStudentRoom} />;
+    if (student.ended) return <StudentRoomExit kind="ended" t={t} onClose={exitStudentRoom}
+      onQuestions={() => exitRoom('/sinhvien/chat?' + new URLSearchParams({
+        sessionId, ...(student.ended?.classId ? { classId: student.ended.classId } : {}),
+      }).toString())} />;
     if (student.loading) return centered(t('Đang vào lớp học...', 'Joining the classroom...'));
     if (student.error || !student.info) return centered(student.error || t('Không tìm thấy phiên học.', 'Session not found.'), '#fca5a5', true);
 
@@ -453,7 +456,8 @@ function RoomApp({ embedded }: { embedded: boolean }) {
         userName={userName}
         enTrans={enTrans}
         vnTrans={vnTrans}
-        onExit={() => router.push("/sinhvien")}
+        onExit={exitStudentRoom}
+        onMinimize={embedded ? () => postToHost({ type: 'navigate', href: '/sinhvien' }) : undefined}
       />
     );
   }
@@ -483,8 +487,8 @@ function RoomApp({ embedded }: { embedded: boolean }) {
 
 /**
  * Điểm vào của /room. Giảng viên: phòng chạy trong khung ở layout gốc (RoomHostProvider) để giữ sống khi sang trang khác,
- * nên trang này chỉ báo cho khung mở đúng buổi và không vẽ gì. Trong khung (embed=1) và với sinh viên (hoặc khi tắt
- * NEXT_PUBLIC_ROOM_MINIMIZE) thì chạy phòng trực tiếp như cũ.
+ * nên trang này chỉ báo cho khung mở đúng buổi và không vẽ gì. Sinh viên cũng chạy trong khung này (vai trò `student`). Trong khung (embed=1)
+ * hoặc khi tắt NEXT_PUBLIC_ROOM_MINIMIZE thì chạy phòng trực tiếp như cũ.
  */
 export default function RoomEntry() {
   const host = useRoomHost();
@@ -494,8 +498,8 @@ export default function RoomEntry() {
     if (isEmbeddedRoom()) { setMode('embed'); return; }
     const user = authService.getCurrentUser();
     const session = currentSession();
-    if (ROOM_MINIMIZE_ENABLED && user && !isStudentRole(user.role) && session) {
-      host.open(session);
+    if (ROOM_MINIMIZE_ENABLED && user && session) {
+      host.open(session, isStudentRole(user.role) ? 'student' : 'lecturer');
       setMode('host');
     } else {
       setMode('direct');

@@ -4,8 +4,9 @@ import CaptionScroll, { CaptionScrollBoth } from "@/components/room/CaptionScrol
 import { PEN_COLORS, PenDisplay, PenDrawLayer, PenToolbar, type Stroke } from "@/components/room/PenLayer";
 import { StageControls, useStageView } from "@/components/room/StageControls";
 import { useAppLanguage } from "@/lib/language";
-import { uploadSessionFile } from "@/services/session-files.service";
-import { last } from "@/lib/compat";
+import { setPresentingFile, uploadSessionFile } from "@/services/session-files.service";
+import RoomQuestionTranslation from "./RoomQuestionTranslation";
+import { last, timeoutSignal } from "@/lib/compat";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -125,6 +126,9 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   const [material, setMaterial] = useState<SessionMaterial | null>(null);
   const [preview, setPreview] = useState({ fileId: "", src: "" });
   const [sharingFile, setSharingFile] = useState(false);
+  // Giảng viên đã đóng slide cho cả phòng: không tự chiếu lại học liệu cũ cho tới khi chọn "Trình chiếu" file mới.
+  const [slideClosed, setSlideClosed] = useState(false);
+  const [closingSlide, setClosingSlide] = useState(false);
   const [notice, setNotice] = useState("");
   const [captionMode, setCaptionMode] = useState<CaptionMode>("ALL");
   const [poll, setPoll] = useState<LecturerPoll>();
@@ -183,7 +187,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
 
   useEffect(() => {
     const previewUrl = material?.previewUrl;
-    if (!material || !previewUrl || material.extension !== "pdf" || syncedMaterial.current === material.fileId) return;
+    if (slideClosed || !material || !previewUrl || material.extension !== "pdf" || syncedMaterial.current === material.fileId) return;
     const importedMaterial: SessionMaterial = material;
     const importedPreviewUrl: string = previewUrl;
     let active = true;
@@ -216,7 +220,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     }
     void syncImportedPdf();
     return () => { active = false; };
-  }, [material, sid]);
+  }, [material, sid, slideClosed]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -305,9 +309,30 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
     }
   }
 
+  /** Đóng slide đang chiếu cho cả phòng (sinh viên thấy màn hình chờ). */
+  async function closeSlide() {
+    if (closingSlide || sharingFile) return;
+    setClosingSlide(true);
+    try {
+      const response = await aiFetch("/api/v1/slides/file", { method: "DELETE", signal: timeoutSignal(8000) }, sid);
+      if (!response.ok) throw new Error("close failed");
+      setSlideClosed(true);
+      setSlides({ page: 1, total: 0 });
+      setPenPages({});
+      setPen(false);
+      await setPresentingFile(sid, null).catch(() => {});
+      setNotice(t("Đã đóng slide. Chọn “Trình chiếu” để mở slide khác.", "Slides closed. Select “Present” to open another deck."));
+    } catch {
+      setNotice(t("Chưa đóng được slide. Vui lòng thử lại.", "Could not close the slides. Please try again."));
+    } finally {
+      setClosingSlide(false);
+    }
+  }
+
   /** Đã chiếu xong một file cho cả phòng: về trang 1, xóa nét bút cũ, nhớ file đã đồng bộ. */
   const onPresented = useCallback((fileId: string, fileName: string) => {
     syncedMaterial.current = fileId;
+    setSlideClosed(false);
     setPenPages({});
     setSlides(previous => ({ ...previous, page: 1 }));
     setMaterialReload(value => value + 1);
@@ -400,7 +425,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   const showVi = captionMode !== "EN";
   const englishCaptionStatus = lastEn ? t("Đã nhận", "Received") : t("Đang chờ", "Waiting");
   const vietnameseCaptionStatus = lastVi ? t("Đã dịch", "Translated") : t("Đang chờ", "Waiting");
-  const showingImportedMaterial = !media.stream && slides.total === 0 && !!material;
+  const showingImportedMaterial = !slideClosed && !media.stream && slides.total === 0 && !!material;
   const previewSrc = material?.previewUrl?.startsWith("/")
     ? (preview.fileId === material.fileId ? preview.src : "")
     : material?.previewUrl || "";
@@ -428,6 +453,11 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
             </div>}
             {isOnline && media.stream && <div className="absolute inset-0"><StageVideo stream={media.stream} /></div>}
             {pen && !media.stream && <PenToolbar color={penColor} onColor={setPenColor} t={t} onClear={() => updatePen([], true)} />}
+            {!slideClosed && !media.stream && (slides.total > 0 || showingImportedMaterial) &&
+              <button type="button" aria-label={t("Đóng slide", "Close slides")} title={t("Đóng slide", "Close slides")} onClick={() => void closeSlide()} disabled={closingSlide || sharingFile}
+                className="absolute top-3 right-3 z-30 grid size-10 cursor-pointer place-items-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-md hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50">
+                <X size={20} aria-hidden />
+              </button>}
             <StageControls view={stageView} />
           </div>
           {poll && <LecturerPollStage key={poll.id} poll={poll} endpoint={quickPath} onClose={() => void closePoll()} closing={closing} />}
@@ -488,6 +518,8 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
             <form onSubmit={event => void reply(event, group)} className="space-y-2">
               <textarea aria-label={t("Trả lời nhóm ", "Reply to group ") + (index + 1)} className={input + " bg-white"} rows={2} maxLength={10000}
                 placeholder={t("Nhập câu trả lời 1–nhiều…", "Write one reply for the whole group…")} value={drafts[id] || ""} onChange={event => setDrafts(previous => ({ ...previous, [id]: event.target.value }))} />
+              <RoomQuestionTranslation value={drafts[id] || ""} limit={10000} disabled={!!replying} bidirectional t={t}
+                onApply={(source, translated) => setDrafts(previous => previous[id] === source ? { ...previous, [id]: translated } : previous)} />
               <button type="submit" className={primary + " w-full"} disabled={!!replying || !drafts[id]?.trim()}>
                 {replying === id ? t("Đang gửi…", "Sending…") : t("Gửi câu trả lời 1–nhiều", "Send reply to the group")}
               </button>

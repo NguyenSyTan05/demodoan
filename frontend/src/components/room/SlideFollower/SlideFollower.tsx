@@ -89,6 +89,14 @@ export default function SlideFollower({ onPageChange, emptyTitle, emptyDescripti
       setFilename(state.filename);
       onPenRef.current?.(state.pen ?? [], state.page, 'state');
       if (state.has_file && state.version !== versionRef.current) void loadFile(state.version);
+      else if (!state.has_file && urlRef.current) {
+        // Giảng viên đóng slide cho cả phòng: bỏ slide cũ, quay về màn hình chờ.
+        URL.revokeObjectURL(urlRef.current);
+        urlRef.current = null;
+        versionRef.current = state.version;
+        setFileUrl(null);
+        setNumPages(0);
+      }
     };
 
     const connect = () => {

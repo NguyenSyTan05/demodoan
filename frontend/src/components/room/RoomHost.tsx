@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Maximize2, Mic, MicOff, PhoneOff } from "lucide-react";
 import { useAppLanguage } from "@/lib/language";
 import { parseRoomMessage, roomEmbedUrl } from "@/lib/room-bridge";
+import studentService from "@/services/student.service";
 
 /**
  * Giữ phòng học của giảng viên "sống" khi sang trang khác (như Zoom thu nhỏ).
@@ -16,8 +17,8 @@ import { parseRoomMessage, roomEmbedUrl } from "@/lib/room-bridge";
  *  - ở trang khác: iframe thu thành cửa sổ nhỏ nổi (xem trước slide đang chạy), có nút Mở lại và Thoát buổi.
  * Chỉ một phòng tại một thời điểm. Đóng tab khi đang có buổi thì trình duyệt hỏi lại.
  */
-type Active = { sessionId: string };
-type Host = { active: Active | null; open: (sessionId: string) => void; close: () => void };
+type Active = { sessionId: string; role: "student" | "lecturer" };
+type Host = { active: Active | null; open: (sessionId: string, role: Active["role"]) => void; close: () => void };
 
 const HostContext = createContext<Host>({ active: null, open: () => {}, close: () => {} });
 export const useRoomHost = () => useContext(HostContext);
@@ -53,7 +54,7 @@ export function RoomHostProvider({ children }: { children: ReactNode }) {
   useEffect(() => { activeRef.current = active; }, [active]);
   const [ended, setEnded] = useState(false);
 
-  const open = useCallback((sessionId: string) => {
+  const open = useCallback((sessionId: string, role: Active["role"]) => {
     const current = activeRef.current;
     if (current && current.sessionId !== sessionId) {
       // Đang có một buổi khác: hỏi trước khi thoát buổi đó (mic và phụ đề của nó sẽ dừng). Từ chối thì quay lại buổi cũ.
@@ -61,8 +62,10 @@ export function RoomHostProvider({ children }: { children: ReactNode }) {
       const message = vi ? "Đang có một buổi học khác đang mở. Thoát buổi đó và vào buổi mới?" : "Another session is already open. Leave it and join the new one?"; // i18n-ignore: đã chọn theo ngôn ngữ
       if (!window.confirm(message)) { router.replace("/room?session=" + encodeURIComponent(current.sessionId)); return; }
     }
+    if (current?.sessionId === sessionId && current.role === role) return;
     setEnded(false);
-    setActive(previous => previous?.sessionId === sessionId ? previous : { sessionId });
+    setMicOn(false);
+    setActive({ sessionId, role });
   }, [router]);
   const close = useCallback(() => { setActive(null); setMicOn(false); setEnded(false); }, []);
   const host = useMemo<Host>(() => ({ active, open, close }), [active, open, close]);
@@ -142,8 +145,16 @@ export function RoomHostProvider({ children }: { children: ReactNode }) {
     try { window.localStorage.setItem(POS_KEY, JSON.stringify(next)); } catch { /* bỏ qua */ }
   }
 
-  function leave() {
-    if (!window.confirm(t("Thoát buổi học? Micro và phụ đề của phòng sẽ dừng.", "Leave the session? The room's microphone and captions will stop."))) return;
+  async function leave() {
+    const message = active?.role === "student"
+      ? t("Bạn có muốn rời buổi học?", "Leave the session?")
+      : t("Thoát buổi học? Micro và phụ đề của phòng sẽ dừng.", "Leave the session? The room's microphone and captions will stop.");
+    if (!window.confirm(message)) return;
+    if (active?.role === "student") {
+      const leaving = active;
+      await studentService.leaveSession(leaving.sessionId).catch(() => {});
+      if (activeRef.current !== leaving) return;
+    }
     close();
   }
 
@@ -159,9 +170,9 @@ export function RoomHostProvider({ children }: { children: ReactNode }) {
         <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-semibold">
           <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-emerald-400 motion-reduce:animate-none" />
           {t("Buổi học đang diễn ra", "Session in progress")}
-          <span className="ml-1 inline-flex items-center gap-0.5 text-slate-300" title={micOn ? t("Mic STT đang bật", "STT mic on") : t("Mic STT đang tắt", "STT mic off")}>
+          {active.role === "lecturer" && <span className="ml-1 inline-flex items-center gap-0.5 text-slate-300" title={micOn ? t("Mic STT đang bật", "STT mic on") : t("Mic STT đang tắt", "STT mic off")}>
             {micOn ? <Mic size={13} aria-label={t("Mic bật", "Mic on")} /> : <MicOff size={13} aria-label={t("Mic tắt", "Mic off")} />}
-          </span>
+          </span>}
         </span>
         <button type="button" className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-slate-700"
           aria-label={t("Mở lại phòng học", "Reopen the classroom")} title={t("Mở lại phòng học", "Reopen the classroom")}

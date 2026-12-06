@@ -17,8 +17,10 @@ const getQuestionFeed = async (signal) => {
 };
 
 // Phiên học mà sinh viên đang vào (chỉ khi đã là thành viên của lớp)
-const getSession = async (sessionId) => {
-  const res = await api.get(`/auth/student/sessions/${encodeURIComponent(sessionId)}`);
+const getSession = async (sessionId, { roomState = false } = {}) => {
+  const res = await api.get(`/auth/student/sessions/${encodeURIComponent(sessionId)}`, {
+    params: roomState ? { room_state: "1" } : undefined,
+  });
   return res.data.session;
 };
 

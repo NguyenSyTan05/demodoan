@@ -850,13 +850,18 @@ def _member_session(session_id, student_id):
 CLOSED_SESSION_STATUSES = frozenset({"ENDED", "CANCELLED"})
 
 
-def _closed_session_response(row):
-    """403 session_closed nếu phiên đã đóng, ngược lại None."""
+def _closed_session_response(row, *, include_status=False):
+    """403 session_closed nếu phiên đã đóng, ngược lại None.
+
+    include_status=True (phòng học hỏi trạng thái): trả thêm status và classId để
+    màn hình "buổi học đã kết thúc" biết đóng hay hủy và mở Hỏi đáp đúng lớp.
+    """
     if str(row["status"] or "").upper() not in CLOSED_SESSION_STATUSES:
         return None
     return jsonify({
         "message": "Phiên học đã kết thúc hoặc bị huỷ.",
         "code": "session_closed",
+        **({"status": str(row["status"]).upper(), "classId": row["classId"]} if include_status else {}),
     }), 403
 
 
@@ -896,12 +901,16 @@ def get_session(session_id):
             return jsonify({"message": "Không tìm thấy phiên học hoặc bạn chưa tham gia lớp này."}), 404
         if expire_sessions(session_id=normalized):
             row = _member_session(normalized, student["id"])
-        closed = _closed_session_response(row)
-        if closed:
+        room_state = request.args.get("room_state") == "1"
+        closed = _closed_session_response(row, include_status=room_state)
+        if closed and not room_state:
             return closed
+        # Phòng học: bị mời ra được ưu tiên hơn "đã kết thúc" để hiện đúng màn hình.
         kicked, reason = kicked_by_student(normalized, student["id"])
         if kicked:
             return kicked_response(reason)
+        if closed:
+            return closed
         return jsonify({"session": _session_payload(row)})
     except SQLAlchemyError:
         db.session.rollback()

@@ -37,6 +37,18 @@ def test_upload_download_and_state(api_client):
     assert again["version"] == 2
 
 
+def test_lecturer_closes_shared_slide(api_client):
+    sid = "55555555-5555-4555-8555-555555555501"
+    assert api_client.post(f"/api/v1/slides/file?session={sid}", content=PDF, headers=HEAD).status_code == 200
+    closed = api_client.delete(f"/api/v1/slides/file?session={sid}")
+    assert closed.status_code == 200
+    body = closed.json()
+    assert body["has_file"] is False and body["version"] == 2
+    assert api_client.get(f"/api/v1/slides/file?session={sid}").status_code == 404
+    # đóng lần nữa (không có slide) vẫn thành công và không đổi version
+    assert api_client.delete(f"/api/v1/slides/file?session={sid}").json()["version"] == 2
+
+
 def test_sessions_are_isolated(api_client):
     assert api_client.post(f"/api/v1/slides/file?session={DECK_A}", content=PDF, headers=HEAD).status_code == 200
     assert api_client.get(f"/api/v1/slides/file?session={DECK_A}").status_code == 200

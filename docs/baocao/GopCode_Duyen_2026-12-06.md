@@ -274,6 +274,29 @@ Nhánh: `merge-duyen` (từ `Hoan_branch` `2838b9e`).
 
 **Bạn nên tự thử:** (1) sinh viên có phản hồi → `/sinhvien` thấy thẻ "Phản hồi", bấm → mở tab "Đã phản hồi" đúng lớp; `/sinhvien/responses` hiện danh sách; chuông → bấm thông báo phản hồi nhảy đúng chỗ. (2) `/chatbot` mở cả hai vai trò, bong bóng ẩn ở trang này. (3) Giảng viên `/giangvien/qna`: bấm 3 thẻ số liệu lọc đúng; từ "Điểm khó hiểu" bấm sang Q&A có lọc; nút dịch câu trả lời.
 
+### Kết quả đợt 5 (2026-12-06) — xong, chờ bạn duyệt để sang đợt 6
+
+**Phạm vi:** chỉ phần MỚI của F9 theo bảng mục 5. **Không lấy** bản đồng bộ nét bút/chú thích của Duyên (`RoomAnnotations`, `PUT /slides/annotations`, `SlideFollower` mới): bạn đã có `PenLayer` (`b7e49a4`) và bản của Duyên thay cả giao thức WebSocket nên rủi ro cao.
+
+- [x] **Đóng slide chia sẻ cho cả phòng.** ai-service: `DELETE /api/v1/slides/file` (chỉ giảng viên; xóa file + nét bút, tăng version, phát trạng thái mới cho cả phòng; gọi lại khi không có slide vẫn 200). Frontend: nút X "Đóng slide" trên sân khấu giảng viên (`LecturerClassroomView`), gọi DELETE rồi `setPresentingFile(sid, null)`; có cờ `slideClosed` để học liệu cũ không tự chiếu lại sau 30 giây. `SlideFollower` (sinh viên): khi nhận `has_file=false` thì bỏ slide cũ, về màn hình chờ.
+- [x] **Thu nhỏ phòng sinh viên.** `RoomHost` nhận vai trò `student` (`open(sessionId, role)`); đóng phòng ở thanh nhỏ thì hỏi rồi gọi `leaveSession`; ẩn biểu tượng mic STT với sinh viên. `app/room/page.tsx`: sinh viên cũng mở qua khung ở layout gốc; `LiveClassroomView` có nút "Thu nhỏ phòng học" (khi embed). Tắt được bằng `NEXT_PUBLIC_ROOM_MINIMIZE=0` như cũ.
+- [x] **Màn hình kết thúc / bị mời ra** (`StudentRoomExit`, của Duyên): "Buổi học đã kết thúc" (có nút mở Hỏi đáp đúng buổi/lớp) và "Bạn đã được giảng viên mời ra" (kèm lý do). Cần backend: `GET /auth/student/sessions/<id>?room_state=1` trả thêm `status` + `classId` khi phiên đã đóng, và ưu tiên báo bị mời ra hơn báo kết thúc. Gọi không có `room_state` thì giữ nguyên như cũ.
+- [x] `useStudentSession`: thêm `ended` và `leave()`; **giữ** `subscribeKicked` (phát hiện bị mời ra qua WebSocket) và chu kỳ hỏi 5 giây của bạn — bản Duyên bỏ hai thứ này nên không lấy nguyên.
+- [x] **Dịch câu hỏi/câu trả lời trong phòng** (`RoomQuestionTranslation`): sinh viên dịch Việt→Anh câu hỏi trước khi gửi; giảng viên dịch hai chiều câu trả lời nhóm.
+- [x] `CLAUDE.md` cập nhật mô tả phòng sinh viên.
+
+**Chưa làm / cần bạn quyết định:**
+- **Vẽ trên màn hình chia sẻ:** bút của bạn chỉ vẽ lên slide (`pen && !media.stream`). Vẽ lên màn hình chia sẻ cần đúng phần `RoomAnnotations` + API chú thích của Duyên (đã bỏ ở trên). Nếu cần, nên làm thành một đợt riêng sau khi bạn thử tay.
+- Không lấy trong `LiveClassroomView`/`LecturerClassroomView`: `submitStudentQuestion`, `canAsk` cho buổi đã kết thúc, `getUserMedia({audio:true})` (bản Duyên bỏ cấu hình lọc ồn của bạn), `LecturerRoomStatus`, `RoomWorkspaceMenu` (bạn đã có chức năng tương đương).
+
+**Test (nhóm liên quan):** ai-service `test_slide_sharing` (thêm 1 test đóng slide), `test_core_auth` (thêm 2 ca bị cấm: sinh viên và admin gọi DELETE), `test_route_auth_coverage`: **173 passed, 2 xfailed**; backend `test_session_closed` (thêm 1 test `room_state`) và `test_session_kick`: **79 passed**; `tsc --noEmit` 0 lỗi; eslint file đổi 0 lỗi (1 cảnh báo cũ ở `LecturerClassroomView.tsx:81`). Không chạy `npm run build` (sẽ ghi đè bản `.next` đang phục vụ).
+
+**Bạn nên tự thử (phòng học, cần 2 trình duyệt, giảng viên + sinh viên):**
+1. Sinh viên vào phòng đang LIVE → bấm "Thu nhỏ phòng học" → sang `/sinhvien/my-class`: cửa sổ nhỏ vẫn chạy phụ đề/slide; mở lại phòng không bị vào hai lần; đóng cửa sổ nhỏ hỏi xác nhận và sinh viên hiện "đã rời" trong danh sách tham gia.
+2. Giảng viên chiếu một PDF → bấm X "Đóng slide": cả giảng viên và sinh viên về màn hình chờ; chiếu file khác lại hiện bình thường.
+3. Giảng viên bấm Kết thúc buổi: sinh viên (đang xem hoặc đang thu nhỏ) thấy "Buổi học đã kết thúc" và nút Hỏi đáp; mời sinh viên ra: sinh viên thấy màn hình "bị mời ra" kèm lý do.
+4. Nút "Dịch Việt → Anh" ở ô hỏi của sinh viên; chọn chiều dịch ở ô trả lời nhóm của giảng viên.
+
 **Không làm:** F10 (STT của Duyên — giữ module STT của bạn), và các phần F3/F6/F9 ghi "Bỏ qua" ở mục 5.
 
 ## 7. Kế hoạch cũ (đã được thay bằng mục 6)

@@ -126,6 +126,18 @@ async def upload_slide_file(request: Request, session: str = Depends(session_par
     return deck.state()
 
 
+@router.delete("/api/v1/slides/file", dependencies=[Depends(require_room_access(LECTURER_ONLY))])
+async def close_slide_file(request: Request, session: str = Depends(session_param)):
+    """Giảng viên đóng slide đang chia sẻ cho cả phòng: xóa file + nét bút, tăng version, phát trạng thái mới."""
+    deck: SlideDeck = request.app.state.slide_decks.get(session)
+    if deck.has_file:
+        deck.set_file(b"", "")
+    manager: QAConnectionManager = request.app.state.slide_manager
+    state = deck.state()
+    await manager.broadcast(state, session)
+    return state
+
+
 @router.get("/api/v1/slides/file", dependencies=[Depends(require_room_access(ANY_MEMBER))])
 async def download_slide_file(request: Request, session: str = Depends(session_param)):
     deck: SlideDeck = request.app.state.slide_decks.get(session)
