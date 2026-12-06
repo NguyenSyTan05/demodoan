@@ -279,6 +279,7 @@ CREATE TABLE lecture_slides (
 );
 
 CREATE TABLE transcripts (
+    keyword_bound_file_id UUID,
     transcript_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     session_id UUID NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
     lecturer_id UUID REFERENCES lecturers(lecturer_id) ON DELETE SET NULL,
@@ -378,6 +379,9 @@ CREATE TABLE student_notes (
 );
 
 CREATE TABLE domain_keywords (
+    session_id UUID REFERENCES sessions ON DELETE CASCADE,
+    term_key TEXT,
+    evidence_count INTEGER NOT NULL DEFAULT 0 CHECK (evidence_count >= 0),
     keyword_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     course_id UUID REFERENCES courses(course_id) ON DELETE CASCADE,
     class_id UUID REFERENCES classes(class_id) ON DELETE CASCADE,
@@ -748,8 +752,339 @@ CREATE TABLE IF NOT EXISTS assessment_contents (
     )
 );
 
-COMMIT;
 
 -- Schema verification:
 -- SELECT table_name FROM information_schema.tables WHERE table_schema='public' ORDER BY table_name;
 -- SELECT * FROM v_admin_dashboard;
+
+
+-- Student vocabulary sources and asynchronous processing.
+CREATE UNIQUE INDEX IF NOT EXISTS domain_keywords_session_term_idx
+    ON domain_keywords(session_id, term_key) WHERE session_id IS NOT NULL AND term_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS domain_keywords_class_term_idx
+    ON domain_keywords(class_id, term_key) WHERE session_id IS NULL AND term_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS domain_keyword_sources (
+    source_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    keyword_id uuid NOT NULL REFERENCES domain_keywords ON DELETE CASCADE,
+    chunk_id uuid REFERENCES lecture_chunks ON DELETE CASCADE,
+    transcript_id uuid REFERENCES transcripts ON DELETE CASCADE,
+    file_id uuid REFERENCES lecture_files ON DELETE CASCADE,
+    quotation text NOT NULL CHECK (length(quotation) BETWEEN 1 AND 1000),
+    CHECK (num_nonnulls(chunk_id, transcript_id) = 1),
+    UNIQUE (keyword_id, chunk_id),
+    UNIQUE (keyword_id, transcript_id)
+);
+
+CREATE TABLE IF NOT EXISTS learning_content_jobs (
+    kind text NOT NULL CHECK (kind IN ('file','session','class')),
+    target_id uuid NOT NULL,
+    revision bigint NOT NULL DEFAULT 1,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','running','complete','failed')),
+    attempts integer NOT NULL DEFAULT 0,
+    available_at timestamptz NOT NULL DEFAULT now(),
+    lease_token uuid,
+    lease_until timestamptz,
+    error_code text,
+    PRIMARY KEY (kind, target_id)
+);
+
+CREATE INDEX IF NOT EXISTS learning_content_ready_idx
+    ON learning_content_jobs(available_at) WHERE status IN ('pending','running');
+
+CREATE OR REPLACE FUNCTION queue_learning_content(job_kind text, target uuid, delay_for interval)
+RETURNS void LANGUAGE sql AS $$
+    INSERT INTO learning_content_jobs(kind,target_id,available_at)
+    VALUES (job_kind,target,clock_timestamp()+delay_for)
+    ON CONFLICT (kind,target_id) DO UPDATE SET
+        revision=learning_content_jobs.revision+1, status='pending', attempts=0,
+        available_at=EXCLUDED.available_at, lease_token=NULL, lease_until=NULL, error_code=NULL;
+$$;
+
+CREATE OR REPLACE FUNCTION keyword_document_candidate(f lecture_files)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+    SELECT f.visibility IN ('CLASS','PUBLIC') AND f.storage_type='BYTEA'
+        AND f.file_category IN ('LECTURE','SLIDE')
+        AND lower(f.file_name) ~ '[.](pptx?|docx?|pdf)$';
+$$;
+
+CREATE OR REPLACE FUNCTION queue_keyword_document()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' THEN
+        IF NEW.file_data IS DISTINCT FROM OLD.file_data OR NEW.file_name IS DISTINCT FROM OLD.file_name THEN
+            DELETE FROM lecture_chunks WHERE file_id=OLD.file_id AND slide_id IS NULL AND transcript_id IS NULL;
+        END IF;
+    END IF;
+    IF keyword_document_candidate(NEW) THEN
+        PERFORM queue_learning_content('file',NEW.file_id,interval '0');
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS queue_keyword_document ON lecture_files;
+CREATE TRIGGER queue_keyword_document
+    AFTER INSERT OR UPDATE OF file_data,file_name,visibility,class_id,session_id,file_category,storage_type ON lecture_files
+    FOR EACH ROW EXECUTE FUNCTION queue_keyword_document();
+
+INSERT INTO learning_content_jobs(kind,target_id)
+SELECT 'file',f.file_id FROM lecture_files f WHERE keyword_document_candidate(f)
+ON CONFLICT DO NOTHING;
+
+CREATE OR REPLACE FUNCTION remember_keyword_transcript_file()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' THEN
+        NEW.keyword_bound_file_id=COALESCE(NEW.file_id,OLD.keyword_bound_file_id,OLD.file_id);
+    ELSE
+        NEW.keyword_bound_file_id=NEW.file_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS remember_keyword_transcript_file ON transcripts;
+CREATE TRIGGER remember_keyword_transcript_file BEFORE INSERT OR UPDATE OF file_id ON transcripts
+    FOR EACH ROW WHEN (NEW.source_type='STT') EXECUTE FUNCTION remember_keyword_transcript_file();
+
+CREATE TABLE IF NOT EXISTS keyword_processed_passages (
+    kind text NOT NULL,
+    target_id uuid NOT NULL,
+    source_type text NOT NULL CHECK (source_type IN ('document','transcript')),
+    source_id uuid NOT NULL,
+    part integer NOT NULL,
+    content_hash text NOT NULL,
+    PRIMARY KEY (kind,target_id,source_type,source_id,part),
+    FOREIGN KEY (kind,target_id) REFERENCES learning_content_jobs ON DELETE CASCADE
+);
+
+CREATE OR REPLACE FUNCTION queue_keyword_transcript()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    -- Live STT only checks the session row. Ending the session queues its saved STT history.
+    IF EXISTS (SELECT 1 FROM sessions WHERE session_id=NEW.session_id AND status='ENDED') THEN
+        PERFORM queue_learning_content('session',NEW.session_id,interval '45 seconds');
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS queue_keyword_transcript ON transcripts;
+CREATE TRIGGER queue_keyword_transcript
+    AFTER INSERT OR UPDATE OF original_text,file_id ON transcripts
+    FOR EACH ROW WHEN (NEW.source_type='STT')
+    EXECUTE FUNCTION queue_keyword_transcript();
+
+CREATE OR REPLACE FUNCTION queue_keyword_session_end()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM transcripts WHERE session_id=NEW.session_id AND source_type='STT') THEN
+        PERFORM queue_learning_content('session',NEW.session_id,interval '45 seconds');
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS queue_keyword_session_end ON sessions;
+CREATE TRIGGER queue_keyword_session_end AFTER UPDATE OF status ON sessions
+    FOR EACH ROW WHEN (NEW.status='ENDED' AND OLD.status IS DISTINCT FROM NEW.status)
+    EXECUTE FUNCTION queue_keyword_session_end();
+
+CREATE OR REPLACE FUNCTION clear_keyword_jobs()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM learning_content_jobs
+    WHERE kind=TG_ARGV[0] AND target_id=(to_jsonb(OLD)->>TG_ARGV[1])::uuid;
+    RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS clear_keyword_file_jobs ON lecture_files;
+CREATE TRIGGER clear_keyword_file_jobs AFTER DELETE ON lecture_files
+    FOR EACH ROW EXECUTE FUNCTION clear_keyword_jobs('file','file_id');
+DROP TRIGGER IF EXISTS clear_keyword_session_jobs ON sessions;
+CREATE TRIGGER clear_keyword_session_jobs AFTER DELETE ON sessions
+    FOR EACH ROW EXECUTE FUNCTION clear_keyword_jobs('session','session_id');
+DROP TRIGGER IF EXISTS clear_keyword_class_jobs ON classes;
+CREATE TRIGGER clear_keyword_class_jobs AFTER DELETE ON classes
+    FOR EACH ROW EXECUTE FUNCTION clear_keyword_jobs('class','class_id');
+
+INSERT INTO learning_content_jobs(kind,target_id)
+SELECT 'session',s.session_id FROM sessions s JOIN classes c USING(class_id)
+WHERE s.status='ENDED' AND c.status='ACTIVE'
+    AND EXISTS (SELECT 1 FROM transcripts t WHERE t.session_id=s.session_id AND t.source_type='STT')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO learning_content_jobs(kind,target_id)
+SELECT DISTINCT CASE WHEN f.session_id IS NULL THEN 'class' ELSE 'session' END,
+    COALESCE(f.session_id,f.class_id)
+FROM lecture_files f JOIN lecture_chunks lc USING(file_id)
+WHERE keyword_document_candidate(f) AND lc.chunk_text<>''
+ON CONFLICT DO NOTHING;
+
+-- Structured learning notebooks and account-scoped student notes.
+ALTER TABLE learning_content_jobs DROP CONSTRAINT IF EXISTS learning_content_jobs_kind_check;
+ALTER TABLE learning_content_jobs ADD CONSTRAINT learning_content_jobs_kind_check
+    CHECK (kind IN ('file','class','session','notebook_class','notebook_session','keyword_explanation'));
+
+CREATE TABLE IF NOT EXISTS learning_notebook_passages (
+    note_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind text NOT NULL CHECK (kind IN ('notebook_class','notebook_session')),
+    target_id uuid NOT NULL,
+    source_type text NOT NULL CHECK (source_type IN ('document','transcript')),
+    source_id uuid NOT NULL,
+    part integer NOT NULL CHECK (part>0),
+    content_hash text NOT NULL,
+    class_id uuid NOT NULL REFERENCES classes ON DELETE CASCADE,
+    session_id uuid REFERENCES sessions ON DELETE CASCADE,
+    chunk_id uuid REFERENCES lecture_chunks ON DELETE CASCADE,
+    transcript_id uuid REFERENCES transcripts ON DELETE CASCADE,
+    file_id uuid REFERENCES lecture_files ON DELETE CASCADE,
+    quotation text CHECK (length(quotation) BETWEEN 8 AND 1000),
+    section jsonb CHECK (jsonb_typeof(section)='object'),
+    CHECK ((section IS NULL)=(quotation IS NULL)),
+    CHECK ((kind='notebook_session' AND session_id=target_id AND session_id IS NOT NULL)
+        OR (kind='notebook_class' AND session_id IS NULL AND class_id=target_id)),
+    CHECK ((source_type='document' AND chunk_id IS NOT NULL AND chunk_id=source_id AND transcript_id IS NULL)
+        OR (source_type='transcript' AND transcript_id IS NOT NULL AND transcript_id=source_id AND chunk_id IS NULL)),
+    UNIQUE (kind,target_id,source_type,source_id,part),
+    FOREIGN KEY (kind,target_id) REFERENCES learning_content_jobs ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS notebook_passages_scope_idx
+    ON learning_notebook_passages(class_id,session_id) WHERE section IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS student_vocabulary_notes (
+    student_id uuid NOT NULL REFERENCES students ON DELETE CASCADE,
+    class_id uuid NOT NULL REFERENCES classes ON DELETE CASCADE,
+    keyword_id uuid NOT NULL REFERENCES domain_keywords ON DELETE CASCADE,
+    points jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(points)='array'),
+    personal text NOT NULL DEFAULT '',
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (student_id,class_id,keyword_id)
+);
+
+CREATE OR REPLACE FUNCTION queue_learning_notebook()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM queue_learning_content('notebook_' || NEW.kind,NEW.target_id,
+        greatest(interval '3 seconds', NEW.available_at-clock_timestamp()));
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS queue_learning_notebook ON learning_content_jobs;
+CREATE TRIGGER queue_learning_notebook AFTER INSERT OR UPDATE OF revision ON learning_content_jobs
+    FOR EACH ROW WHEN (NEW.kind IN ('class','session')) EXECUTE FUNCTION queue_learning_notebook();
+
+INSERT INTO learning_content_jobs(kind,target_id)
+SELECT 'notebook_' || j.kind,j.target_id FROM learning_content_jobs j
+WHERE (j.kind='class' AND EXISTS (SELECT 1 FROM classes c WHERE c.class_id=j.target_id))
+   OR (j.kind='session' AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id=j.target_id))
+ON CONFLICT DO NOTHING;
+
+CREATE OR REPLACE FUNCTION clear_learning_notebook()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM learning_content_jobs
+    WHERE kind=TG_ARGV[0] AND target_id=(to_jsonb(OLD)->>TG_ARGV[1])::uuid;
+    RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS clear_class_notebook ON classes;
+CREATE TRIGGER clear_class_notebook AFTER DELETE ON classes
+    FOR EACH ROW EXECUTE FUNCTION clear_learning_notebook('notebook_class','class_id');
+DROP TRIGGER IF EXISTS clear_session_notebook ON sessions;
+CREATE TRIGGER clear_session_notebook AFTER DELETE ON sessions
+    FOR EACH ROW EXECUTE FUNCTION clear_learning_notebook('notebook_session','session_id');
+
+-- Optional OpenAI vocabulary explanations.
+CREATE TABLE IF NOT EXISTS keyword_openai_explanations (
+    keyword_id uuid PRIMARY KEY REFERENCES domain_keywords ON DELETE CASCADE,
+    term_en text NOT NULL,
+    term_vi text,
+    provider_model text NOT NULL,
+    explanation jsonb NOT NULL CHECK (jsonb_typeof(explanation)='object'),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE FUNCTION queue_keyword_explanation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='INSERT' THEN
+        IF NEW.term_key IS NOT NULL THEN
+            PERFORM queue_learning_content('keyword_explanation',NEW.keyword_id,interval '0');
+        END IF;
+    ELSIF NEW.term_key IS NOT NULL AND
+        (NEW.term_en IS DISTINCT FROM OLD.term_en OR NEW.term_vi IS DISTINCT FROM OLD.term_vi) THEN
+        PERFORM queue_learning_content('keyword_explanation',NEW.keyword_id,interval '0');
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS queue_keyword_explanation ON domain_keywords;
+CREATE TRIGGER queue_keyword_explanation AFTER INSERT OR UPDATE OF term_en,term_vi ON domain_keywords
+    FOR EACH ROW EXECUTE FUNCTION queue_keyword_explanation();
+DROP TRIGGER IF EXISTS clear_keyword_explanation ON domain_keywords;
+CREATE TRIGGER clear_keyword_explanation AFTER DELETE ON domain_keywords
+    FOR EACH ROW EXECUTE FUNCTION clear_learning_notebook('keyword_explanation','keyword_id');
+
+INSERT INTO learning_content_jobs(kind,target_id)
+SELECT 'keyword_explanation',keyword_id FROM domain_keywords WHERE term_key IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS student_lecture_notebooks (
+    student_id uuid NOT NULL REFERENCES students ON DELETE CASCADE,
+    class_id uuid NOT NULL REFERENCES classes ON DELETE CASCADE,
+    session_id uuid REFERENCES sessions ON DELETE CASCADE,
+    scope_id uuid GENERATED ALWAYS AS (COALESCE(session_id,class_id)) STORED,
+    revision integer NOT NULL DEFAULT 1 CHECK (revision > 0),
+    saved jsonb CHECK (jsonb_typeof(saved)='object'),
+    draft jsonb CHECK (jsonb_typeof(draft)='object'),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (student_id,class_id,scope_id)
+);
+
+CREATE TABLE IF NOT EXISTS gemini_learning_requests (
+    request_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_scope text NOT NULL,
+    model text NOT NULL,
+    feature text NOT NULL CHECK (feature IN ('vocabulary','notebook')),
+    class_id uuid REFERENCES classes ON DELETE SET NULL,
+    session_id uuid REFERENCES sessions ON DELETE SET NULL,
+    input_hash text NOT NULL CHECK (length(input_hash)=64),
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    state text NOT NULL DEFAULT 'calling' CHECK (state IN ('calling','complete','failed')),
+    reserved_input integer NOT NULL CHECK (reserved_input>0),
+    input_tokens integer CHECK (input_tokens>=0),
+    output_tokens integer CHECK (output_tokens>=0),
+    thinking_tokens integer CHECK (thinking_tokens>=0),
+    total_tokens integer CHECK (total_tokens>=0),
+    error_code text,
+    retry_at timestamptz,
+    response jsonb CHECK (jsonb_typeof(response)='object')
+);
+
+CREATE INDEX IF NOT EXISTS gemini_learning_quota_idx
+    ON gemini_learning_requests(project_scope,started_at DESC);
+CREATE INDEX IF NOT EXISTS gemini_learning_cache_idx
+    ON gemini_learning_requests(project_scope,class_id,feature,input_hash,started_at DESC);
+
+CREATE OR REPLACE FUNCTION clear_detached_gemini_cache()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.response := NULL;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS clear_detached_gemini_cache ON gemini_learning_requests;
+CREATE TRIGGER clear_detached_gemini_cache
+    BEFORE UPDATE OF class_id,session_id ON gemini_learning_requests
+    FOR EACH ROW WHEN (NEW.class_id IS DISTINCT FROM OLD.class_id OR NEW.session_id IS DISTINCT FROM OLD.session_id)
+    EXECUTE FUNCTION clear_detached_gemini_cache();
+
+COMMIT;

@@ -16,7 +16,7 @@ Chỉ làm hai việc dưới đây, theo thứ tự; **mọi giai đoạn và v
 
 3. **Giao diện danh sách người tham gia trong lớp (tên + avatar, khung và ảnh profile mặc định)** — kế hoạch ở `docs/KE_HOACH_THAM_GIA.md` (2026-12-01, mới có kế hoạch; 3 quyết định đã chốt: chỉ giảng viên thấy tên+avatar, ảnh mặc định đồng nhất trong khung tròn, chưa làm chỉnh sửa hồ sơ).
 
-4. **Admin thêm / sửa / xóa tài khoản an toàn + đặt vai trò, kèm cập nhật DB (migration 012)** — kế hoạch ở `docs/KE_HOACH_ADMIN.md` (2026-12-01, mới có kế hoạch; đã chốt: xóa hai bước vô hiệu hóa → xóa vĩnh viễn giải phóng email, không tự xóa mình/admin, chỉ đổi giảng viên ↔ sinh viên; thu hồi token ngay bằng `token_version`; xóa vĩnh viễn giữ nhật ký nhưng bỏ email/tên). Mọi quyết định đã chốt, chờ lệnh bắt đầu code.
+4. **Admin thêm / sửa / xóa tài khoản an toàn + đặt vai trò, kèm cập nhật DB (migration 020; 012–019 đã dùng cho phần học tập AI của Duyên)** — kế hoạch ở `docs/KE_HOACH_ADMIN.md` (2026-12-01, mới có kế hoạch; đã chốt: xóa hai bước vô hiệu hóa → xóa vĩnh viễn giải phóng email, không tự xóa mình/admin, chỉ đổi giảng viên ↔ sinh viên; thu hồi token ngay bằng `token_version`; xóa vĩnh viễn giữ nhật ký nhưng bỏ email/tên). Mọi quyết định đã chốt, chờ lệnh bắt đầu code.
 
 Trạng thái: việc 1 đã xong (0edfb73); việc 2 đã code Bước 1–4, còn áp migration 010 và thử tay; việc 3 mới có kế hoạch, **chưa code**.
 
