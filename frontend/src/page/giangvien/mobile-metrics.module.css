@@ -1,0 +1,55 @@
+@media (max-width: 840px) {
+  .grid:has(> .card) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .625rem;
+  }
+
+  .grid > .card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    column-gap: .5rem;
+    row-gap: .2rem;
+    min-width: 0;
+    min-height: 5.5rem;
+    padding: .65rem;
+    color: #fff;
+    background: light-dark(#3e3cc9, #28268a);
+    border: 1px solid light-dark(#355bd9, #5b74e8);
+    border-radius: .75rem;
+    box-shadow: 0 1px 3px rgb(23 32 51 / 6%);
+    overflow-wrap: anywhere;
+  }
+
+  .grid > .card:only-child { grid-column: 1 / -1; }
+
+  .grid > .card .label {
+    color: #eef2ff;
+    font-size: .75rem;
+    line-height: 1.25;
+  }
+
+  .grid > .card .value {
+    color: #fff;
+    font-size: 1.375rem;
+    line-height: 1.2;
+  }
+
+  .grid > .card:is(button, a):is(:hover, [aria-pressed="true"]) {
+    background: light-dark(#3030a9, #222077);
+  }
+
+  .grid > .card[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px #c4cfff;
+  }
+
+  .grid > .card:focus-visible {
+    outline: 2px solid light-dark(#194acc, #b6caff);
+    outline-offset: 2px;
+  }
+
+  .grid > .card .icon {
+    color: #e0e8ff;
+  }
+}

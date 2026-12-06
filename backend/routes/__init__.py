@@ -17,6 +17,7 @@ from routes.giangvien.classroom.classroom import lecturer_classroom_bp
 from routes.giangvien.classroom.chitiet import lecturer_session_detail_bp
 from routes.giangvien.classroom.participants import lecturer_session_participants_bp
 from routes.giangvien.classroom.cauhoi import lecturer_quick_questions_bp, student_room_questions_bp
+from routes.giangvien.confusion_summary import confusion_summary_bp
 from routes.giangvien.dashboard import giangvien_dashboard_bp
 from routes.giangvien.lichhoc import lecturer_schedule_bp, student_schedule_bp
 from routes.giangvien.classes.timetable import lecturer_timetable_bp
@@ -51,6 +52,7 @@ route_blueprints = (
     lecturer_session_detail_bp,
     lecturer_session_participants_bp,
     lecturer_quick_questions_bp,
+    confusion_summary_bp,
     giangvien_dashboard_bp,
     lecturer_schedule_bp,
     student_schedule_bp,

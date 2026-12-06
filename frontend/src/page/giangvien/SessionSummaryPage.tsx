@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BarChart3, Users } from "lucide-react";
+import Link from "next/link";
 import { useAppLanguage } from "@/lib/language";
 import api from "../../services/api";
 import styles from "./lecturer-summary.module.css";
@@ -53,6 +54,7 @@ const COPY = {
     empty: "Chưa có dữ liệu câu hỏi để tổng kết.",
     error: "Không thể tải dữ liệu tổng kết. Vui lòng thử lại sau.",
     loading: "Đang tải dữ liệu tổng kết...",
+    confusionLink: "Xem điểm khó hiểu của buổi học →",
   },
   en: {
     title: "Session Summary & Heatmap",
@@ -70,6 +72,7 @@ const COPY = {
     empty: "There is no question data to summarize yet.",
     error: "Could not load summary data. Please try again later.",
     loading: "Loading summary...",
+    confusionLink: "View lesson confusion points →",
   },
 } as const;
 
@@ -113,6 +116,7 @@ export default function SessionSummaryPage() {
         <div>
           <h1>{t.title}</h1>
           <p>{t.description}</p>
+          <p><Link href="/giangvien/summary/confusion">{t.confusionLink}</Link></p>
         </div>
       </header>
 
