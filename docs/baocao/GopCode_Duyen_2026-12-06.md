@@ -315,3 +315,69 @@ Nhánh: `merge-duyen` (từ `Hoan_branch` `2838b9e`).
 - [x] F3, F6, F9: phần trùng với việc bạn đã làm thì bỏ qua, chỉ gộp phần mới (mục 5) — theo yêu cầu của bạn 2026-12-06.
 - [ ] F1: có dùng Gemini (gửi dữ liệu bài giảng lên Google) hay chỉ dùng Qwen cục bộ?
 - [ ] Có nhờ Duyên đẩy repo có lịch sử lên GitHub không (R5)?
+
+## 9. Danh sách bạn cần tự kiểm tra bằng tay (sau khi xong các đợt)
+
+> Mình đã chạy hết phần tự động cho đợt 0–5 (2026-12-06): backend **757 passed, 3 skipped**; `tsc` 0 lỗi; `eslint` 0 lỗi (7 cảnh báo cũ); ai-service phần đã đụng **173 passed, 2 xfailed**. Mọi thứ dưới đây là phần **máy không thử được** (giao diện, realtime, hai người dùng cùng lúc, dữ liệu thật). Đánh `[x]` khi thử xong; ghi lỗi ngay bên cạnh dòng đó.
+> Đợt 6 (F5/F8/F6 còn lại) và đợt 7 (nếu làm) sẽ được **thêm vào cuối mục này** khi xong.
+
+### 9.0 Chuẩn bị (làm một lần trước khi thử)
+
+- [ ] **Build và chạy lại cả ba dịch vụ** (các dịch vụ đang chạy vẫn là code cũ): `cd frontend; npm run build`, rồi `deploy/start-all.ps1` (hoặc dừng và chạy lại Flask, ai-service, `next start`). Build báo lỗi ở đâu thì ghi lại ngay, vì `tsc` chỉ kiểm kiểu chứ không kiểm toàn bộ build.
+- [ ] **Hai trình duyệt khác nhau** (hoặc một cửa sổ ẩn danh): một đăng nhập **giảng viên**, một đăng nhập **sinh viên** đã vào cùng một lớp. Dùng `http://localhost:4000`, không dùng `127.0.0.1`.
+- [ ] **Migration trên Neon:** 012–018 đã có. **019 và 020 chưa áp**; mình sẽ không áp khi chưa hỏi bạn. Làm các mục thử theo thứ tự "chưa áp" trước (xem ghi chú từng mục), sau đó nếu muốn dùng đủ thì báo mình áp 019/020.
+- [ ] Muốn thử Gemini (gợi ý AI, từ khóa) thì phải đặt `GEMINI_*` trong `backend/.env` và cài `google-genai` (hiện chưa cài, 3 test bị bỏ qua vì thế). Không có thì chỉ cần xem trang báo gì (mục 9.2).
+- [ ] Mở thêm một cửa sổ DevTools (F12, tab Console và Network) khi thử; có lỗi đỏ nào thì chụp lại.
+
+### 9.1 Đợt 0 — nền (migration, tài liệu)
+
+- [ ] Backend và ai-service khởi động không báo lỗi (nhất là `import` mới của đợt 1: `core.llm_adapter`, `google-genai` không bắt buộc).
+- [ ] Đăng nhập, mở lớp, mở một buổi học như bình thường: không có gì thay đổi so với trước khi gộp.
+- [ ] (Chỉ khi bạn cho áp) `019` chạy trên Neon không lỗi; sau đó `/learning/...` vẫn trả dữ liệu.
+
+### 9.2 Đợt 1 + 2 — Học tập AI (sinh viên) và điểm khó hiểu (giảng viên)
+
+- [ ] **Sinh viên** → `/sinhvien/keywords`: trang mở được, có tìm kiếm, phân trang, thẻ trạng thái xử lý (đang xử lý / xong), **sổ tay bài giảng** và **sổ từ vựng** mở được; thêm một từ vào sổ rồi tải lại trang vẫn còn.
+- [ ] Bình chọn từ khóa (khi giảng viên mở bình chọn): sinh viên bình chọn được, bị mời ra khỏi buổi thì bình chọn bị từ chối.
+- [ ] Giảng viên **tải một PDF/PPTX bài giảng lên lớp**: sau ít phút, sinh viên thấy từ khóa chuyên ngành từ file đó (nếu worker chạy). Nếu không thấy: ghi lại, kiểm tra nhật ký Flask.
+- [ ] **Giảng viên** → `/giangvien/summary`: bản đồ nhiệt của bạn **vẫn còn** và có liên kết sang `/giangvien/summary/confusion`.
+- [ ] `/giangvien/summary/confusion`: thấy danh sách câu hỏi theo chủ đề, bộ lọc lớp/buổi, và phần gợi ý AI. **Khi chưa cấu hình Gemini** trang phải báo lỗi gọn (không trắng trang).
+- [ ] Từ trang điểm khó hiểu bấm sang Q&A: mở `/giangvien/qna?status=…&topic=…` và danh sách **được lọc đúng** (đợt 4).
+- [ ] Không thấy `/keywords` cũ gọi lỗi 404 trong tab Network (mình đã gỡ route cũ).
+
+### 9.3 Đợt 3 — Hồ sơ, Cài đặt, ngôn ngữ (cả hai vai trò)
+
+- [ ] **Header → Hồ sơ cá nhân** (giảng viên và sinh viên): hộp thoại mở, sửa họ tên và ảnh → Lưu → tải lại trang vẫn giữ; mã giảng viên/mã sinh viên hiển thị đúng.
+- [ ] Email liên hệ, ngày sinh, giới tính: **khi 020 chưa áp** phải hiện thông báo "sẽ mở khi cơ sở dữ liệu được cập nhật" (không lỗi 500). Sau khi áp 020: lưu được và còn sau khi tải lại.
+- [ ] **Header → Cài đặt:** đổi ngôn ngữ Việt/Anh, sáng/tối, tắt/bật thông báo, âm thanh; tắt thông báo thì chuông biến mất; đăng nhập trên trình duyệt khác thì ngôn ngữ **giữ theo tài khoản**.
+- [ ] Nút **VI/EN** ở header: bấm đổi toàn bộ chữ (kể cả phòng học sinh viên, thông báo nổi, báo lỗi tham gia lớp). Thử nhập **sai mã lớp** rồi đổi ngôn ngữ: thông báo lỗi đổi theo.
+- [ ] **Đổi mật khẩu** trong Cài đặt: nhập sai mật khẩu hiện tại bị từ chối; mật khẩu mới yếu bị từ chối; đổi đúng thì đăng nhập lại bằng mật khẩu mới được. (**Nhớ đổi lại** nếu dùng tài khoản test chung.)
+- [ ] **Quên mật khẩu** vẫn dùng mã 6 chữ số gửi qua email như trước (mình không lấy bản "chọn 1 trong 4 số" của Duyên).
+- [ ] Phòng sinh viên: giảng viên **mời sinh viên ra** thì sinh viên vẫn bị đẩy ra (kiểm tra mình giữ đúng `aiWebSocket`).
+- [ ] `/giangvien/profile`, `/sinhvien/profile`, `/giangvien/settings`, `/sinhvien/settings` mở được (không 404, không trắng).
+
+### 9.4 Đợt 4 — Hỏi đáp, chatbot, trang phản hồi
+
+- [ ] **Sinh viên có phản hồi từ giảng viên:** `/sinhvien` hiện thẻ "Phản hồi"; bấm vào mở `/sinhvien/chat` ở tab **"Đã phản hồi"** đúng lớp. `/sinhvien/responses` liệt kê đủ phản hồi. Chuông thông báo: bấm thông báo phản hồi nhảy đúng chỗ.
+- [ ] **`/chatbot`** mở được ở **cả hai** vai trò (giảng viên có khung sidebar, sinh viên có nút "Về trang chủ"); bong bóng chat nổi **ẩn** ở trang này, **hiện** ở trang khác; nút "mở rộng" trong khung popup chuyển sang `/chatbot`.
+- [ ] Chatbot theo lớp (`StudentCourseChat`): gửi câu hỏi, tắt mạng rồi gửi → báo lỗi gửi; đổi VI/EN lúc đang báo lỗi → thông báo đổi theo ngôn ngữ. Bong bóng chatbot vẫn **tròn** (sửa riêng của bạn còn nguyên), chế độ tối đọc được.
+- [ ] **Giảng viên `/giangvien/qna`:** bấm 3 thẻ số liệu (tất cả / chờ trả lời / đã trả lời, ClassBot) → danh sách lọc đúng; lọc theo lớp/buổi; trả lời một câu hỏi; trả lời một phiếu ClassBot (`/chatbot/inbox`) và xem sinh viên nhận được.
+- [ ] Nút **Dịch** ở ô trả lời của giảng viên (xem thêm 9.5 mục dịch).
+
+### 9.5 Đợt 5 — Phòng học trực tiếp (cần hai trình duyệt)
+
+- [ ] **Thu nhỏ phòng sinh viên:** sinh viên vào phòng đang LIVE → "Thu nhỏ phòng học" → sang `/sinhvien/my-class` (hoặc trang khác): cửa sổ nhỏ vẫn chạy phụ đề và slide, kéo thả được. Bấm mở lại → về phòng đầy đủ **không bị vào hai lần**. Đóng cửa sổ nhỏ: hỏi xác nhận, và bên giảng viên sinh viên chuyển sang "đã rời".
+- [ ] **Giảng viên vẫn thu nhỏ được** như trước (sang trang khác, mic STT vẫn hoạt động; biểu tượng mic chỉ hiện với giảng viên).
+- [ ] **Đóng slide:** giảng viên chiếu một PDF → bấm X "Đóng slide" → cả hai phía về màn hình chờ; đợi >30 giây slide **không tự chiếu lại**; chọn "Trình chiếu" file khác thì hiện bình thường. Sinh viên (không phải giảng viên) **không** thấy nút này. Thử cả khi giảng viên đang chia sẻ màn hình (nút phải ẩn).
+- [ ] **Kết thúc buổi:** giảng viên bấm Kết thúc → sinh viên (đang xem **và** đang thu nhỏ) thấy "Buổi học đã kết thúc" và nút "Mở Hỏi đáp buổi học" mở đúng buổi/lớp.
+- [ ] **Mời ra khỏi buổi:** sinh viên thấy màn hình "bị mời ra" kèm lý do; sinh viên bị mời ra **không vào lại được** (kể cả bằng cách tải lại trang).
+- [ ] **Dịch trong phòng:** sinh viên gõ câu hỏi tiếng Việt → "Dịch Việt → Anh" thay nội dung bằng bản tiếng Anh, "Dùng bản tiếng Việt" khôi phục; dịch xong vẫn gửi được. Giảng viên: chọn chiều dịch ở ô trả lời nhóm, "Khôi phục bản gốc". Tắt ai-service rồi bấm dịch: báo lỗi và **giữ nguyên nội dung đã nhập**.
+- [ ] **Không bị hỏng so với trước:** bút vẽ trên slide (giảng viên vẽ, sinh viên thấy), chia sẻ màn hình, bình chọn nhanh, phụ đề EN/VI, STT của Tân, đẩy slide đổi trang.
+- [ ] **Mở ghi nhận:** bút **chưa vẽ được** lên màn hình chia sẻ (không phải lỗi; xem mục 8 quyết định).
+
+### 9.6 Kiểm tra chung (sau khi thử xong các mục trên)
+
+- [ ] Thử nhanh trên **điện thoại** (hoặc DevTools chế độ điện thoại): trang chủ sinh viên, phòng sinh viên, `/chatbot`, hộp Cài đặt không vỡ bố cục. (Giao diện di động đầy đủ của F5 nằm ở đợt 6.)
+- [ ] Console trình duyệt không có lỗi đỏ lặp lại; tab Network không có yêu cầu 404/500 bất thường khi dùng các trang trên.
+- [ ] Đăng xuất rồi đăng nhập lại ở cả hai vai trò: không bị kẹt ở trang trắng.
+- [ ] Việc **cần bạn quyết định sau khi thử:** xóa 4 file hồ sơ cũ không còn dùng (`LecturerProfileModal`, `StudentProfileModal`, `StudentAccountPage`, `ProfileSettingsPage`); áp 019/020 lên Neon; có làm đợt "vẽ trên màn hình chia sẻ" và nhóm `SessionSummaryList`/`QuestionHeatmapDetail` không.
