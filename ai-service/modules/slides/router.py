@@ -26,6 +26,7 @@ from modules.slides.deck_store import MAX_PDF_BYTES, SlideDeck, sanitize_strokes
 from modules.qa.question_store import QuestionStore
 from modules.slides.schema import (
     PenRequest,
+    ScreenPenRequest,
     SlideEngagementResponse,
     SlideEventOutput,
     SlideEventRequest,
@@ -76,6 +77,37 @@ async def set_slide_pen(payload: PenRequest, request: Request, session: str = De
     manager: QAConnectionManager = request.app.state.slide_manager
     await manager.broadcast({"type": "pen", "page": payload.page, "strokes": deck.pen_for(payload.page)}, session)
     return {"page": payload.page, "strokes": len(strokes)}
+
+
+def _screen_pen_message(app, session: str) -> dict:
+    """Nét bút trên màn hình chia sẻ hiện tại; rỗng nếu không có chia sẻ màn hình hoặc đã sang lần chia sẻ khác."""
+    stage = getattr(app.state, "media_stages", {}).get(session)
+    share = stage.share_id if stage and stage.kind == "screen" and stage.presenter else ""
+    deck: SlideDeck = app.state.slide_decks.get(session)
+    return {"type": "screen_pen", "share": share, "strokes": deck.screen_pen_for(share)}
+
+
+@router.post("/api/v1/slides/screen-pen", dependencies=[Depends(require_room_access(LECTURER_ONLY))])
+async def set_screen_pen(payload: ScreenPenRequest, request: Request, session: str = Depends(session_param)):
+    """Giảng viên vẽ lên MÀN HÌNH ĐANG CHIA SẺ (không phải slide). Gửi toàn bộ nét; rỗng = xóa.
+    Nét gắn với đúng lần chia sẻ hiện tại nên tự mất khi dừng hoặc bắt đầu chia sẻ khác."""
+    strokes = sanitize_strokes(payload.strokes)
+    if strokes is None:
+        raise HTTPException(status_code=422, detail="Nét bút không hợp lệ")
+    message = _screen_pen_message(request.app, session)
+    if not message["share"]:
+        raise HTTPException(status_code=409, detail="Không có màn hình đang chia sẻ")
+    deck: SlideDeck = request.app.state.slide_decks.get(session)
+    deck.set_screen_pen(message["share"], strokes)
+    message["strokes"] = strokes
+    manager: QAConnectionManager = request.app.state.slide_manager
+    await manager.broadcast(message, session)
+    return {"strokes": len(strokes)}
+
+
+@router.get("/api/v1/slides/screen-pen", dependencies=[Depends(require_room_access(ANY_MEMBER))])
+async def get_screen_pen(request: Request, session: str = Depends(session_param)):
+    return _screen_pen_message(request.app, session)
 
 
 @router.get(
@@ -175,6 +207,9 @@ async def slides_websocket(websocket: WebSocket, session: str | None = Query(Non
     await manager.connect(websocket, scope, ws_accept_protocol(websocket))
     try:
         await websocket.send_json(deck.state())
+        screen = _screen_pen_message(websocket.app, scope)
+        if screen["share"]:  # chỉ gửi khi đang chia sẻ màn hình (người vào muộn thấy nét đã vẽ)
+            await websocket.send_json(screen)
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:

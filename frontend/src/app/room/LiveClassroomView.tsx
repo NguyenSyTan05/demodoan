@@ -180,6 +180,10 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
     if (source === "pen" && page !== slidePage.current) return;
     setRemotePen(strokes);
   }, []);
+  // Nét giảng viên vẽ trên màn hình đang chia sẻ; mất khi dừng chia sẻ màn hình.
+  const [screenPen, setScreenPen] = useState<Stroke[]>([]);
+  const onScreenPen = useCallback((_share: string, strokes: Stroke[]) => setScreenPen(strokes), []);
+  useEffect(() => { if (media.kind !== "screen") setScreenPen([]); }, [media.kind, media.presenter]);
 
   useEffect(() => () => stopSpeech.current?.(), []);
 
@@ -359,9 +363,10 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
             {isLive ? <>
               <SlideFollower onPageChange={onPageChange} emptyTitle={t("Giảng viên chưa chia sẻ slide", "No slides shared yet")}
                 emptyDescription={t("Slide sẽ tự hiện và chuyển trang theo giảng viên.", "Slides will appear and follow the lecturer automatically.")}
-                zoom={stage.zoom} onPen={onPen}
+                zoom={stage.zoom} onPen={onPen} onScreenPen={onScreenPen}
                 overlay={<PenDisplay strokes={remotePen} label={t("Nét bút của giảng viên", "Lecturer's pen marks")} />} />
               {media.stream && <div className="absolute inset-0"><StageVideo stream={media.stream} /></div>}
+              {media.stream && media.kind === "screen" && <PenDisplay strokes={screenPen} label={t("Nét bút của giảng viên trên màn hình chia sẻ", "Lecturer's pen marks on the shared screen")} />}
             </> :
               <div className="grid h-full place-items-center p-4 text-center text-slate-700" role="status">{roomMessage}</div>}
             {penActive && <SlideAnnotation key={slides.page} t={t} />}

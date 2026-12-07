@@ -34,7 +34,7 @@ const RESYNC_MS = 3000;
  * nếu kết nối rơi thì tự nối lại, và cứ RESYNC_MS giây lại đọc GET /slides/state để sửa trang
  * bị lệch (không phụ thuộc vào việc không mất tin nhắn nào).
  */
-export default function SlideFollower({ onPageChange, emptyTitle, emptyDescription, zoom = 1, overlay, onPen }: {
+export default function SlideFollower({ onPageChange, emptyTitle, emptyDescription, zoom = 1, overlay, onPen, onScreenPen }: {
   onPageChange: (page: number, total: number) => void;
   emptyTitle: string;
   emptyDescription: string;
@@ -44,6 +44,8 @@ export default function SlideFollower({ onPageChange, emptyTitle, emptyDescripti
   overlay?: ReactNode;
   /** Nhận nét bút của giảng viên (kèm trang và nguồn). */
   onPen?: (strokes: Stroke[], page: number, source: PenSource) => void;
+  /** Nhận nét bút giảng viên vẽ trên màn hình đang chia sẻ (`share` = mã lần chia sẻ; rỗng = không có chia sẻ màn hình). */
+  onScreenPen?: (share: string, strokes: Stroke[]) => void;
 }) {
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(1);
@@ -56,7 +58,8 @@ export default function SlideFollower({ onPageChange, emptyTitle, emptyDescripti
   const versionRef = useRef(0);
   const urlRef = useRef<string | null>(null);
   const onPenRef = useRef(onPen);
-  useEffect(() => { onPenRef.current = onPen; });
+  const onScreenPenRef = useRef(onScreenPen);
+  useEffect(() => { onPenRef.current = onPen; onScreenPenRef.current = onScreenPen; });
 
   useEffect(() => {
     let closed = false;
@@ -110,6 +113,8 @@ export default function SlideFollower({ onPageChange, emptyTitle, emptyDescripti
           else if (msg.type === 'page') {
             setPage(msg.page);
             onPenRef.current?.(Array.isArray(msg.pen) ? msg.pen : [], msg.page, 'page');
+          } else if (msg.type === 'screen_pen') {
+            onScreenPenRef.current?.(typeof msg.share === 'string' ? msg.share : '', Array.isArray(msg.strokes) ? msg.strokes : []);
           } else if (msg.type === 'pen') {
             onPenRef.current?.(Array.isArray(msg.strokes) ? msg.strokes : [], msg.page, 'pen');
           }

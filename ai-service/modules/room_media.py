@@ -28,6 +28,7 @@ class Stage:
     allow_students: bool = False
     presenter: str | None = None
     kind: str | None = None
+    share_id: str = ""  # đổi mỗi lần bắt đầu chia sẻ; nét bút trên màn hình gắn với mã này
 
     async def send(self, peer_id, message):
         if peer_id in self.peers:
@@ -48,6 +49,7 @@ class Stage:
 
     def stop(self):
         self.presenter = self.kind = None
+        self.share_id = ""
 
     async def handle(self, peer_id, message):
         if not isinstance(message, dict):
@@ -63,6 +65,7 @@ class Stage:
             kind = message["kind"]
             if is_host or (self.allow_students and kind == "screen" and self.presenter in (None, peer_id)):
                 self.presenter, self.kind = peer_id, kind
+                self.share_id = uuid4().hex
                 await self.broadcast()
             else:
                 await self.send(peer_id, {"type": "denied"})

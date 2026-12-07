@@ -20,6 +20,10 @@ class PenRequest(BaseModel):
     strokes: list[dict] = Field(max_length=300)
 
 
+class ScreenPenRequest(BaseModel):
+    strokes: list[dict] = Field(max_length=300)
+
+
 class SlideEventOutput(BaseModel):
     slide_number: int
     started_at: str

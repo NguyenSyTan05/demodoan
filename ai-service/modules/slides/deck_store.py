@@ -64,6 +64,8 @@ class SlideDeck:
     version: int = 0
     page: int = 1
     pen: dict[int, list] = field(default_factory=dict)  # trang -> nét bút của giảng viên
+    screen_pen: list = field(default_factory=list)  # nét bút trên màn hình đang chia sẻ
+    screen_pen_share: str = ""  # mã lần chia sẻ (Stage.share_id) mà screen_pen thuộc về
 
     @property
     def has_file(self) -> bool:
@@ -88,6 +90,15 @@ class SlideDeck:
         else:
             self.pen.pop(page, None)
         return True
+
+    def set_screen_pen(self, share: str, strokes: list[dict]) -> None:
+        """Thay toàn bộ nét bút của lần chia sẻ màn hình `share` (rỗng = xóa)."""
+        self.screen_pen_share = share
+        self.screen_pen = strokes
+
+    def screen_pen_for(self, share: str) -> list[dict]:
+        """Nét bút chỉ hợp lệ trong đúng lần chia sẻ đã vẽ; sang lần khác thì rỗng."""
+        return self.screen_pen if share and share == self.screen_pen_share else []
 
     def pen_for(self, page: int) -> list[dict]:
         return self.pen.get(page, [])

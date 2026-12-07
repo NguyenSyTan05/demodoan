@@ -370,6 +370,41 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   }, []);
   useEffect(() => () => window.clearTimeout(penTimer.current), []);
 
+  // Bút trên MÀN HÌNH đang chia sẻ: máy chủ gắn nét với đúng lần chia sẻ nên tự mất khi dừng/đổi chia sẻ.
+  const screenShared = !!media.stream && media.kind === "screen";
+  const [screenPen, setScreenPen] = useState<Stroke[]>([]);
+  const screenPenDrawing = useRef(false);
+  const screenPenLatest = useRef<Stroke[] | null>(null);
+  const screenPenTimer = useRef<number | undefined>(undefined);
+  useEffect(() => { if (!screenShared) setScreenPen([]); }, [screenShared, media.presenter]);
+  useEffect(() => () => window.clearTimeout(screenPenTimer.current), []);
+  // Tin từ máy chủ chỉ để nạp nét khi vào phòng; trong lúc đang vẽ bỏ qua để không ghi đè nét mới hơn.
+  const onScreenPen = useCallback((_share: string, strokes: Stroke[]) => {
+    if (!screenPenDrawing.current) setScreenPen(strokes);
+  }, []);
+  function flushScreenPen() {
+    const strokes = screenPenLatest.current;
+    screenPenLatest.current = null;
+    if (!strokes) return;
+    const failed = () => setNotice(t("Không gửi được nét bút trên màn hình cho sinh viên.", "Could not send the screen pen marks to students."));
+    void aiFetch("/api/v1/slides/screen-pen", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ strokes }) }, sid)
+      .then(response => { if (!response.ok) failed(); })
+      .catch(failed);
+  }
+  function updateScreenPen(next: Stroke[], final: boolean) {
+    setScreenPen(next);
+    screenPenDrawing.current = !final;
+    screenPenLatest.current = next;
+    if (final) {
+      window.clearTimeout(screenPenTimer.current);
+      screenPenTimer.current = undefined;
+      flushScreenPen();
+    } else if (screenPenTimer.current === undefined) {
+      screenPenTimer.current = window.setTimeout(() => { screenPenTimer.current = undefined; flushScreenPen(); }, 150);
+    }
+  }
+
   async function changeSlide(page: number) {
     if (page < 1 || page > slides.total) return;
     try {
@@ -438,7 +473,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
             <SlideFollower onPageChange={onPageChange}
               emptyTitle={isOnline ? t("Giảng viên chưa chia sẻ slide", "No slides shared yet") : t("Buổi học trực tiếp chưa có slide", "This in-person session has no slides yet")}
               emptyDescription={t("Slide sẽ tự hiện và chuyển trang theo giảng viên.", "Slides will appear and follow the lecturer automatically.")}
-              zoom={stageView.zoom} onPen={onPen}
+              zoom={stageView.zoom} onPen={onPen} onScreenPen={onScreenPen}
               overlay={pen && !media.stream
                 ? <PenDrawLayer strokes={penPages[slides.page] ?? []} onStrokes={updatePen} color={penColor} label={t("Lớp vẽ trên slide", "Slide drawing layer")} />
                 : <PenDisplay strokes={penPages[slides.page] ?? []} label={t("Nét bút trên slide", "Pen marks on the slide")} />} />
@@ -452,7 +487,11 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
               <span className="absolute bottom-3 left-3 rounded-lg bg-slate-950/75 px-2.5 py-1 text-xs text-white">{material.fileName}</span>
             </div>}
             {isOnline && media.stream && <div className="absolute inset-0"><StageVideo stream={media.stream} /></div>}
-            {pen && !media.stream && <PenToolbar color={penColor} onColor={setPenColor} t={t} onClear={() => updatePen([], true)} />}
+            {screenShared && (pen
+              ? <PenDrawLayer strokes={screenPen} onStrokes={updateScreenPen} color={penColor} label={t("Lớp vẽ trên màn hình chia sẻ", "Shared screen drawing layer")} />
+              : <PenDisplay strokes={screenPen} label={t("Nét bút trên màn hình chia sẻ", "Pen marks on the shared screen")} />)}
+            {pen && (!media.stream || screenShared) && <PenToolbar color={penColor} onColor={setPenColor} t={t}
+              onClear={() => screenShared ? updateScreenPen([], true) : updatePen([], true)} />}
             {!slideClosed && !media.stream && (slides.total > 0 || showingImportedMaterial) &&
               <button type="button" aria-label={t("Đóng slide", "Close slides")} title={t("Đóng slide", "Close slides")} onClick={() => void closeSlide()} disabled={closingSlide || sharingFile}
                 className="absolute top-3 right-3 z-30 grid size-10 cursor-pointer place-items-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-md hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50">

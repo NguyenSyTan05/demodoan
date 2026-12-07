@@ -146,3 +146,56 @@ def test_pen_rejects_bad_strokes(api_client):
     too_many = [STROKE] * 301
     assert api_client.post(f"/api/v1/slides/pen?session={DECK_PEN}", json={"page": 1, "strokes": too_many}).status_code == 422
 
+
+
+# ---- Nét bút trên màn hình chia sẻ (đợt "vẽ trên màn hình chia sẻ") ---------------------------
+
+DECK_SCREEN = sid("deck-screen")
+
+
+def _start_screen_share(api_client, session):
+    from modules.room_media import Stage
+    from uuid import uuid4
+    stage = Stage(presenter="peer-1", kind="screen", share_id=uuid4().hex)
+    stages = getattr(api_client.app.state, "media_stages", None)
+    if stages is None:
+        stages = api_client.app.state.media_stages = {}
+    stages[session] = stage
+    return stage
+
+
+def test_screen_pen_requires_active_screen_share(api_client):
+    r = api_client.post(f"/api/v1/slides/screen-pen?session={DECK_SCREEN}", json={"strokes": [STROKE]})
+    assert r.status_code == 409
+    assert api_client.get(f"/api/v1/slides/screen-pen?session={DECK_SCREEN}").json() == {
+        "type": "screen_pen", "share": "", "strokes": []}
+
+
+def test_screen_pen_broadcast_late_joiner_and_reset_on_new_share(api_client):
+    session = sid("deck-screen-flow")
+    stage = _start_screen_share(api_client, session)
+    with api_client.websocket_connect(f"/api/v1/ws/slides?session={session}") as ws:
+        assert ws.receive_json()["type"] == "state"
+        assert ws.receive_json() == {"type": "screen_pen", "share": stage.share_id, "strokes": []}
+        r = api_client.post(f"/api/v1/slides/screen-pen?session={session}", json={"strokes": [STROKE]})
+        assert r.status_code == 200 and r.json() == {"strokes": 1}
+        assert ws.receive_json() == {"type": "screen_pen", "share": stage.share_id, "strokes": [STROKE]}
+
+    # người vào muộn nhận lại nét đã vẽ ngay sau tin "state"
+    with api_client.websocket_connect(f"/api/v1/ws/slides?session={session}") as ws:
+        assert ws.receive_json()["type"] == "state"
+        assert ws.receive_json()["strokes"] == [STROKE]
+
+    # dừng chia sẻ, rồi bắt đầu lần mới: nét cũ không còn hiện
+    stage.stop()
+    assert api_client.get(f"/api/v1/slides/screen-pen?session={session}").json()["strokes"] == []
+    _start_screen_share(api_client, session)
+    assert api_client.get(f"/api/v1/slides/screen-pen?session={session}").json()["strokes"] == []
+
+
+def test_screen_pen_rejects_bad_strokes(api_client):
+    session = sid("deck-screen-bad")
+    _start_screen_share(api_client, session)
+    r = api_client.post(f"/api/v1/slides/screen-pen?session={session}",
+                        json={"strokes": [{"color": "red", "points": "1,1 2,2"}]})
+    assert r.status_code == 422
