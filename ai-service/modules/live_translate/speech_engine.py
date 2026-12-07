@@ -24,6 +24,7 @@ from modules.live_translate.audio_utils import is_high_freq_noise, preprocess_au
 logger = logging.getLogger("classbridge.speech_engine")
 
 _cuda_failed = False
+_fast_path_warned = False
 _AI_SERVICE_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -587,7 +588,17 @@ class WhisperEngine:
                 try:
                     return self._fast_single_pass_decode(active_model, processed, lang, effective_beam)
                 except Exception:
-                    logger.debug("Fallback sang transcribe chuẩn", exc_info=True)
+                    # Nhánh nhanh dùng hàm nội bộ của faster-whisper nên có thể hỏng sau khi nâng phiên bản:
+                    # báo WARNING đầy đủ một lần, các lần sau chỉ ghi DEBUG để không làm ngập log.
+                    global _fast_path_warned
+                    if not _fast_path_warned:
+                        _fast_path_warned = True
+                        logger.warning(
+                            "Nhánh giải mã nhanh lỗi, chuyển sang transcribe chuẩn (chậm hơn). "
+                            "Kiểm tra phiên bản faster-whisper.", exc_info=True,
+                        )
+                    else:
+                        logger.debug("Fallback sang transcribe chuẩn", exc_info=True)
 
             kept, info = self._decode_with_vad_rescue(
                 active_model, processed, lang, effective_beam, rms

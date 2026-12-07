@@ -32,10 +32,13 @@ _VI_SPECIFIC = re.compile(
     "ĂÂĐÊÔƠƯẢÃẠẲẴẶẨẪẬẺẼẸỂỄỆỈĨỊỎÕỌỔỖỘỞỠỢỦŨỤỬỮỰỲỶỸỴẮẰẤẦẾỀỐỒỚỜỨỪ]"
 )
 _VI_UNACCENTED = {
-    "toi", "ban", "anh", "em", "co", "la", "va", "khong", "nguoi", "trong", "cho", "di",
-    "ve", "lam", "nay", "do", "duoc", "ra", "vao", "voi", "den", "theo", "biet", "noi",
-    "nhung", "thi", "ma", "cac", "lop", "hoc", "bai", "thay", "da", "se", "dang", "con",
-    "mot", "hai", "ba", "xin", "chao", "giang", "vien",
+    "toi", "va", "khong", "nguoi", "lam", "nay", "duoc", "vao", "voi", "theo", "biet",
+    "nhung", "thi", "cac", "lop", "hoc", "bai", "thay", "dang", "xin", "chao", "giang", "vien",
+}
+# Từ không dấu trùng từ tiếng Anh (do, ban, ra, con...): chỉ tính là tiếng Việt khi có >= 2 từ tiếng Việt.
+_VI_UNACCENTED_AMBIGUOUS = {
+    "ban", "anh", "em", "co", "la", "trong", "cho", "di", "ve", "do", "ra", "den", "noi",
+    "ma", "da", "se", "con", "mot", "hai", "ba",
 }
 
 # Chữ viết ngoài song ngữ Anh–Việt: Hangul, Georgian, CJK, Kana, Cyrillic, Arabic, Thai
@@ -45,7 +48,30 @@ _FOREIGN_SCRIPTS = re.compile(
 )
 
 # Ký tự rác Latin-1 / mojibake không bao giờ có trong tiếng Anh hoặc tiếng Việt
-_GARBAGE_LATIN = re.compile(r"[þÞßæÆøØñÑåÅäÄöÖüÜïÏëËîÎðÐ×÷¿¡\ufffd]")
+_SOFT_LATIN = re.compile(r"[ñÑåÅäÄöÖüÜïÏëËîÎ]")
+_SOFT_LATIN_LIMIT = 3  # chữ có dấu phụ trong tên riêng/thuật ngữ thật (Schrödinger, naïve) chỉ bị coi là rác khi >= 3 ký tự
+_CYRILLIC_TO_LATIN = str.maketrans({
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "з": "z", "и": "i", "й": "y",
+    "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "p", "с": "c", "т": "t",
+    "у": "y", "ф": "f", "х": "x",
+    "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "С": "C",
+    "Т": "T", "Х": "X",
+})
+_CYRILLIC_CHAR = re.compile("[Ѐ-ӿ]")
+_LATIN_CHAR = re.compile("[A-Za-zÀ-ỹ]")
+
+
+def repair_homoglyphs(text: str) -> str:
+    """Đổi ký tự Cyrillic về Latin, chỉ trong từ đã có chữ Latin/Việt; từ thuần Cyrillic giữ nguyên để bị chặn."""
+    if not text or not _CYRILLIC_CHAR.search(text):
+        return text
+    return " ".join(
+        tok.translate(_CYRILLIC_TO_LATIN) if _CYRILLIC_CHAR.search(tok) and _LATIN_CHAR.search(tok) else tok
+        for tok in text.split(" ")
+    )
+
+
+_GARBAGE_LATIN = re.compile(r"[þÞßæÆøØðÐ×÷¿¡\ufffd]")
 
 # Nhãn âm thanh nền Whisper hay tự chèn khi có nhạc/tạp âm/im lặng
 _SOUND_TAGS = re.compile(
@@ -292,6 +318,31 @@ def is_decoder_loop(text: str) -> bool:
     return False
 
 
+def _artifact_dominates(normalized: str, *, low_confidence: bool) -> bool:
+    """Câu rác YouTube/outro. Chỉ chặn khi cụm đó chiếm phần lớn câu hoặc độ tin cậy thấp: câu giảng dài,
+    tin cậy cao, có lời chào/hẹn gặp lại ở cuối vẫn là lời nói thật."""
+    spans: list[list[int]] = []
+    for artifact in _ARTIFACTS:
+        start = normalized.find(artifact)
+        while start != -1:
+            spans.append([start, start + len(artifact)])
+            start = normalized.find(artifact, start + 1)
+    if not spans:
+        return False
+    if low_confidence:
+        return True
+    spans.sort()
+    merged = [spans[0]]
+    for s, e in spans[1:]:
+        if s <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    covered = sum(len(normalized[s:e].split()) for s, e in merged)
+    total = len(normalized.split())
+    return covered / max(total, 1) >= 0.40 or total - covered <= 3
+
+
 def is_hallucination(
     text: str,
     *,
@@ -306,9 +357,11 @@ def is_hallucination(
         return True
     if _FOREIGN_SCRIPTS.search(normalized):
         return True
-    if _GARBAGE_LATIN.search(text or ""):
+    if _GARBAGE_LATIN.search(text or "") or len(_SOFT_LATIN.findall(text or "")) >= _SOFT_LATIN_LIMIT:
         return True
-    if any(a in normalized for a in _ARTIFACTS) or _CHANNEL_SUBSCRIBE.search(normalized):
+    if _CHANNEL_SUBSCRIBE.search(normalized) or _artifact_dominates(
+        normalized, low_confidence=no_speech_prob > NO_SPEECH_LIMIT or avg_logprob < LOGPROB_LIMIT
+    ):
         return True
     if re.search(r"\b(\w+)(?:\s+\1\b){2,}", normalized):  # "live live live"
         return True
@@ -402,10 +455,10 @@ def decide_language(text: str, whisper_lang: str | None = None, whisper_prob: fl
     if _VI_DIACRITICS.search(text or ""):
         if whisper_lang == "en":
             words = set(re.findall(r"[a-z]+", _strip_accents(text or "").lower()))
-            return "vi" if words & _VI_UNACCENTED else "en"
+            return "vi" if words & (_VI_UNACCENTED | _VI_UNACCENTED_AMBIGUOUS) else "en"
         return "vi"
     words = set(re.findall(r"[a-z]+", (text or "").replace("’", "'").replace("'", "").lower()))
-    has_vi = bool(words & _VI_UNACCENTED)
+    has_vi = bool(words & _VI_UNACCENTED) or len(words & _VI_UNACCENTED_AMBIGUOUS) >= 2
     has_en = bool(words & _EN_STOPWORDS)
     if has_en and not has_vi:
         return "en"
@@ -427,7 +480,7 @@ _TRAILING_NOISE = re.compile(
 
 def finalize_text(text: str) -> str:
     """Chuỗi chuẩn hoá hiển thị dùng sau khi STT: dọn ký tự + khử lặp + loại từ ảo giác cuối câu."""
-    s = remove_repeated_phrases(clean_transcript_text(text))
+    s = remove_repeated_phrases(clean_transcript_text(repair_homoglyphs(text)))
     # Xoá từ ảo giác Whisper thêm vào cuối (VD: "...cloud architecture. Picture.")
     # Chỉ xoá khi nó là một CÂU riêng ở cuối (đứng sau dấu chấm), không xoá từ cuối của câu thật
     s = _TRAILING_NOISE.sub("", s).rstrip(" ,;")

@@ -1,10 +1,36 @@
 import io
+import os
+import sys
+from pathlib import Path
 from typing import cast
 
 import numpy as np
 import static_ffmpeg
 
-static_ffmpeg.add_paths()
+
+def _configure_ffmpeg_paths() -> None:
+    """Dùng ffmpeg/ffprobe đã tải sẵn mà không giữ khóa ghi của static_ffmpeg.
+
+    static_ffmpeg.add_paths() khóa ghi trong site-packages kể cả khi file đã có; nếu .venv dùng chung
+    hoặc chỉ đọc thì import có thể treo hàng chục phút trên Windows. Chỉ gọi nó khi thiếu binary.
+    """
+    try:
+        from static_ffmpeg.run import get_platform_dir
+
+        binary_dir = Path(get_platform_dir())
+        suffix = ".exe" if sys.platform == "win32" else ""
+        if all((binary_dir / f"{name}{suffix}").is_file() for name in ("ffmpeg", "ffprobe")):
+            current_path = os.environ.get("PATH", "")
+            entries = {os.path.normcase(entry) for entry in current_path.split(os.pathsep)}
+            if os.path.normcase(str(binary_dir)) not in entries:
+                os.environ["PATH"] = os.pathsep.join([str(binary_dir), current_path])
+            return
+    except Exception:
+        pass
+    static_ffmpeg.add_paths()
+
+
+_configure_ffmpeg_paths()
 
 from pydub import AudioSegment
 from pydub.exceptions import CouldntDecodeError

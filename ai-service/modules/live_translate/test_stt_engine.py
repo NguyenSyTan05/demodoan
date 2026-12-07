@@ -161,3 +161,34 @@ def test_retry_other_language_switch(monkeypatch, value, expected):
     else:
         monkeypatch.setenv("STT_RETRY_OTHER_LANG", value)
     assert WhisperEngine._retry_other_lang_enabled() is expected
+
+
+def test_fast_path_failure_warns_once_then_falls_back(caplog, monkeypatch):
+    import logging
+    import numpy as np
+    from modules.live_translate import speech_engine as se
+
+    class _Seg:
+        text = "xin chào các bạn"
+        no_speech_prob = 0.0
+        avg_logprob = -0.1
+        compression_ratio = 1.0
+
+    class _Model:
+        encode = feature_extractor = hf_tokenizer = object()
+
+        def transcribe(self, *a, **k):
+            return [_Seg()], type("I", (), {"language": "vi", "language_probability": 1.0, "duration": 1.0})()
+
+    engine = se.WhisperEngine()
+    engine.model = _Model()
+    engine.device = "cpu"
+    monkeypatch.setattr(se, "_fast_path_warned", False)
+    monkeypatch.setattr(se.WhisperEngine, "_fast_single_pass_decode", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(se.WhisperEngine, "_pre_vad_enabled", staticmethod(lambda: False))
+    audio = (np.sin(np.linspace(0, 2000, 16_000)) * 0.2).astype("float32")
+    with caplog.at_level(logging.DEBUG, logger="classbridge.speech_engine"):
+        assert engine.transcribe(audio, "vi").text == "xin chào các bạn"
+        assert engine.transcribe(audio, "vi").text == "xin chào các bạn"
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING and "giải mã nhanh" in r.getMessage()]
+    assert len(warnings) == 1
