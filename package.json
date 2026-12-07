@@ -1,0 +1,26 @@
+{
+  "name": "demomidterm",
+  "version": "1.0.0",
+  "description": "Giảng viên nói → hệ thống nhận dạng giọng nói (STT), dịch Anh ↔ Việt và phát **phụ đề trực tiếp** cho sinh viên; đồng thời **chia sẻ slide** và thu thập **câu hỏi ẩn danh** để gom nhóm cho giảng viên.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hoan3542/DemoMidTerm.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/hoan3542/DemoMidTerm/issues"
+  },
+  "homepage": "https://github.com/hoan3542/DemoMidTerm#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11"
+  }
+}

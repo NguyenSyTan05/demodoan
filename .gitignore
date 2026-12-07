@@ -25,3 +25,8 @@ frontend_vite_backup/
 # Trọng số model STT (rất nặng): để ngoài Git, trỏ bằng WHISPER_MODEL_PATH
 ai-service/trained_models/
 ai-service/transcripts/
+
+# Playwright (e2e ở gốc repo)
+/playwright-report/
+/test-results/
+/blob-report/

@@ -89,7 +89,7 @@ Mức khó: **Thấp** = chủ yếu file mới; **Vừa** = vài file xung đ�
 
 ### Nhóm D — Công cụ, tài liệu (rủi ro thấp, giá trị thấp)
 
-- [ ] **F11. Playwright e2e + tài liệu kiểm thử Sprint 1 + cấu hình VPS** — Mức khó: **Thấp**
+- [x] **F11. Playwright e2e + tài liệu kiểm thử Sprint 1 + cấu hình VPS** — Mức khó: **Thấp**
   - `package.json`/`playwright.config.ts` ở gốc, `e2e/example.spec.ts` (chỉ là ví dụ 18 dòng), `docs/qa-sprint1.md`, `deploy/vps/.env.example`; xung đột nhỏ ở `deploy/vps/Caddyfile`, `frontend/package.json` (Duyên bỏ `playwright-core` và 2 script audit của bạn — nên giữ của bạn).
 
 ### Không lấy
@@ -322,6 +322,14 @@ Nhánh: `merge-duyen` (từ `Hoan_branch` `2838b9e`).
 **Test (nhóm liên quan):** backend `test_timetable`, `test_timetable_conflicts`, `test_class_edit`, `test_join_by_link` (mới), `test_route_auth_coverage`, `test_session_closed`, `test_class_detail`, `test_lecturer_dashboard_counts`: **254 passed**; `tsc --noEmit` 0 lỗi; `eslint src` 0 lỗi (7 cảnh báo cũ, không thêm).
 
 **Không làm:** F10 (STT của Duyên — giữ module STT của bạn), và các phần F3/F6/F9 ghi "Bỏ qua" ở mục 5.
+
+### Kết quả đợt 7 (2026-12-07) — xong (chưa commit)
+
+- [x] Lấy từ bản Duyên: `package.json` + `package-lock.json` (gốc repo, chỉ có `@playwright/test`, `@types/node`), `playwright.config.ts`, `e2e/example.spec.ts`, `docs/qa-sprint1.md`, `deploy/vps/.env.example` (`APP_DOMAIN`).
+- [x] **Giữ bản của bạn:** `deploy/vps/Caddyfile` (bản của bạn chặn thêm `/internal` ở `ai.` — bản Duyên thiếu) và `frontend/package.json` (không đụng).
+- [x] `.gitignore` thêm `/playwright-report/`, `/test-results/`, `/blob-report/`.
+- [x] Chạy thật: `npx playwright test --project=chromium` → **2 passed** (ví dụ này mở playwright.dev, cần Internet; firefox/webkit chưa cài nên chưa chạy).
+- Lưu ý: `docs/qa-sprint1.md` nhắc `tests/` (Jest, Postman, `test_login_demo.py`) (`backend/tests/serve_postman.py` thì có); các file `tests/…` **không có** ở cả hai repo nên tài liệu chỉ để tham khảo.
 
 ## 7. Kế hoạch cũ (đã được thay bằng mục 6)
 
