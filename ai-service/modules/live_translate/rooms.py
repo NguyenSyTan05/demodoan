@@ -11,6 +11,7 @@ import asyncio
 import logging
 import math
 import time
+import uuid
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import Any
@@ -29,6 +30,8 @@ SEND_TIMEOUT_SECONDS = 2.5
 class _Subscriber:
     websocket: WebSocket
     progressive: bool
+    # Một socket chỉ gửi một tin tại một thời điểm (phát chung, cảnh báo, pong... không chồng nhau).
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 @dataclass
@@ -37,6 +40,9 @@ class Room:
     subscribers: list[_Subscriber] = field(default_factory=list)
     history: deque = field(default_factory=lambda: deque(maxlen=HISTORY_LIMIT))
     seq: int = 0
+    # "Đời" của phòng trong RAM: đổi khi ai-service khởi động lại hoặc phòng bị dọn khỏi RAM. segment_id chỉ duy nhất
+    # trong một đời; máy khách thấy epoch đổi thì không trộn câu mới với câu cũ cùng số.
+    epoch: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     t0: float | None = None
     hydrated: bool = False
     order_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -45,6 +51,8 @@ class Room:
     # segment_id đầu tiên phát ra SAU khi hydrate: từ số này trở đi chunk_index = segment_id (lịch sử nạp lại
     # sau restart dùng segment_id = chunk_index nên phải trùng). Câu phát trước đó (Flask lỗi) được cấp số mới khi ghi bù.
     persist_floor: int | None = None
+    # Tác vụ nền tự thử nạp phòng + ghi bù khi còn câu trong pending_persist (không đợi câu nói mới)
+    persist_retry: Any = None
 
     def next_segment_id(self) -> int:
         self.seq += 1
@@ -145,22 +153,36 @@ class RoomRegistry:
         room = self._rooms.get(session)
         return len(room.subscribers) if room else 0
 
-    async def send_to(self, session: str, websocket: WebSocket, message: dict[str, Any]) -> None:
-        """Gửi riêng cho một kết nối, cùng giới hạn thời gian như phát chung (không chặn vòng nhận audio)."""
+    async def send_to(self, session: str, websocket: WebSocket, message: dict[str, Any], *, strict: bool = False) -> None:
+        """Gửi riêng cho một kết nối, xếp hàng sau các tin đang gửi tới cùng socket.
+        strict=False (cảnh báo nền): có giới hạn thời gian, lỗi thì rời phòng như phát chung.
+        strict=True (pong, lịch sử, đổi ngôn ngữ trong vòng nhận): lỗi được ném ra cho vòng nhận xử lý."""
         room = self._rooms.get(session)
         sub = next((s for s in room.subscribers if s.websocket is websocket), None) if room else None
-        if sub is not None:
+        if sub is None:
+            if strict:
+                await websocket.send_json(message)
+            return
+        if strict:
+            await self._deliver(sub, message)
+        else:
             await self._send(room, sub, message)
+
+    @staticmethod
+    async def _deliver(subscriber: _Subscriber, message: dict[str, Any]) -> None:
+        async with subscriber.send_lock:
+            await subscriber.websocket.send_json(message)
 
     # ------------------------------------------------------------------
     async def _send(self, room: Room, subscriber: _Subscriber, message: dict[str, Any]) -> None:
         try:
-            await asyncio.wait_for(subscriber.websocket.send_json(message), timeout=SEND_TIMEOUT_SECONDS)
+            await asyncio.wait_for(self._deliver(subscriber, message), timeout=SEND_TIMEOUT_SECONDS)
         except Exception:
             self.leave(room.session, subscriber.websocket)
 
     async def publish_final(self, session: str, message: dict[str, Any]) -> None:
         room = self.room(session)
+        message = {**message, "epoch": room.epoch}
         targets = [sub for sub in room.subscribers if sub.progressive]
         if targets:
             await asyncio.gather(*(self._send(room, sub, message) for sub in targets), return_exceptions=True)
@@ -169,6 +191,8 @@ class RoomRegistry:
         self, session: str, translation_msg: dict[str, Any], combined_msg: dict[str, Any]
     ) -> None:
         room = self.room(session)
+        translation_msg = {**translation_msg, "epoch": room.epoch}
+        combined_msg = {**combined_msg, "epoch": room.epoch}
         room.history.append(combined_msg)
         targets = list(room.subscribers)
         if targets:

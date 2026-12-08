@@ -360,3 +360,94 @@ def test_non_uuid_room_does_not_queue_pending_persist(persist_env):
     flask.network_down = True
     _say(client, "not-a-session")
     assert not app.state.live_rooms.room("not-a-session").pending_persist
+
+
+# === Đợt sửa 3 mục còn mở sau review ================================================================
+
+# --- O1: mọi phụ đề mang epoch của phòng; phòng mới (restart / dọn RAM) có epoch khác ------------------
+def test_captions_and_history_carry_room_epoch(ws_env):
+    client, app, _ = ws_env
+    room_id = sid("live-epoch")
+    with client.websocket_connect(f"{URL}?session={room_id}&role=lecturer&fmt=pcm16&progressive=1") as lecturer:
+        say_one_sentence(lecturer)
+        final, translation = lecturer.receive_json(), lecturer.receive_json()
+    epoch = app.state.live_rooms.room(room_id).epoch
+    assert final["epoch"] == translation["epoch"] == epoch
+    with client.websocket_connect(f"{URL}?session={room_id}&role=viewer&progressive=1") as viewer:
+        history = viewer.receive_json()
+    assert history["type"] == "history" and history["epoch"] == epoch
+    assert history["items"][0]["epoch"] == epoch
+    assert RoomRegistry().room(room_id).epoch != epoch  # registry mới = ai-service khởi động lại
+
+
+# --- O2: hàng đợi ghi bù tự thử lại, không cần câu nói mới -------------------------------------------
+def test_pending_persist_retried_in_background_without_new_speech(persist_env, monkeypatch):
+    import time as _time
+
+    client, app, sync, flask = persist_env
+    room_id = sid("live-retry-room")
+    monkeypatch.setattr("core.flask_sync.HYDRATE_RETRY_AFTER_S", 0.0)
+    monkeypatch.setattr(lt_router, "PERSIST_RETRY_MIN_S", 0.05)
+    flask.network_down = True
+    _say(client, room_id)
+    room = app.state.live_rooms.room(room_id)
+    assert len(room.pending_persist) == 1 and room.persist_retry is not None
+
+    flask.network_down = False
+    flask.responses[("GET", "/transcripts")] = (200, {"status": "LIVE", "max_chunk_index": 2, "items": []})
+    deadline = _time.monotonic() + 5
+    while room.pending_persist and _time.monotonic() < deadline:
+        _time.sleep(0.05)
+    client.portal.call(sync.flush)
+    assert not room.pending_persist
+    assert [c["json"]["chunk_index"] for c in flask.writes()] == [3]
+
+
+def test_pending_persist_given_up_after_max_time(persist_env, monkeypatch):
+    import time as _time
+
+    client, app, sync, flask = persist_env
+    room_id = sid("live-retry-giveup")
+    monkeypatch.setattr("core.flask_sync.HYDRATE_RETRY_AFTER_S", 0.0)
+    monkeypatch.setattr(lt_router, "PERSIST_RETRY_MIN_S", 0.05)
+    monkeypatch.setattr(lt_router, "PERSIST_RETRY_MAX_S", 0.2)
+    flask.network_down = True
+    _say(client, room_id)
+    room = app.state.live_rooms.room(room_id)
+    deadline = _time.monotonic() + 5
+    while not room.persist_retry.done() and _time.monotonic() < deadline:
+        _time.sleep(0.05)
+    assert room.persist_retry.done() and not room.pending_persist
+
+
+# --- O3: không gửi chồng hai tin lên cùng một socket ----------------------------------------------------
+def test_sends_to_one_socket_are_serialized():
+    import asyncio
+
+    class SlowSocket:
+        def __init__(self):
+            self.active = 0
+            self.max_active = 0
+            self.sent = []
+
+        async def send_json(self, message):
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+            await asyncio.sleep(0.01)
+            self.sent.append(message)
+            self.active -= 1
+
+    async def scenario():
+        rooms = RoomRegistry()
+        ws = SlowSocket()
+        rooms.join("s", ws, progressive=True)
+        await asyncio.gather(
+            rooms.publish_final("s", {"type": "final", "segment_id": 1}),
+            rooms.send_to("s", ws, {"type": "overload", "dropped": 1}),
+            rooms.send_to("s", ws, {"type": "pong"}, strict=True),
+            rooms.publish_translation("s", {"type": "translation", "segment_id": 1}, {"type": "result", "segment_id": 1}),
+        )
+        return ws
+
+    ws = asyncio.run(scenario())
+    assert len(ws.sent) == 4 and ws.max_active == 1

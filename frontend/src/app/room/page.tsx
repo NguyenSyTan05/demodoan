@@ -21,6 +21,8 @@ const isStudentRole = (role?: string) => role === "sinh_vien" || role === "stude
 interface FinalMsg {
   type: "final";
   segment_id: number;
+  /** "Đời" phòng ở ai-service: đổi khi ai-service khởi động lại, segment_id đếm lại từ đầu. */
+  epoch?: string;
   original_text: string;
   source_lang: "en" | "vi";
   timestamp: string;
@@ -31,6 +33,8 @@ interface FinalMsg {
 interface TranslationMsg {
   type: "translation";
   segment_id: number;
+  /** "Đời" phòng ở ai-service: đổi khi ai-service khởi động lại, segment_id đếm lại từ đầu. */
+  epoch?: string;
   translated_text: string;
   target_lang: "en" | "vi";
   mono?: boolean;
@@ -39,6 +43,8 @@ interface TranslationMsg {
 interface ResultMsg {
   type: "result";
   segment_id: number;
+  /** "Đời" phòng ở ai-service: đổi khi ai-service khởi động lại, segment_id đếm lại từ đầu. */
+  epoch?: string;
   original_text: string;
   translated_text: string | null;
   source_lang: "en" | "vi";
@@ -52,6 +58,7 @@ interface OverloadMsg {
 }
 interface HistoryMsg {
   type: "history";
+  epoch?: string;
   items: ResultMsg[];
 }
 
@@ -99,6 +106,8 @@ function RoomApp({ embedded }: { embedded: boolean }) {
     complete: () => void;
   } | null>(null);
   const speechLangRef = useRef<SpeechLang>("auto");
+  const epochRef = useRef<string | null>(null);
+  const generationRef = useRef(0);
 
   const trimLines = (list: TranScript[]) =>
     list.length > MAX_LIVE_LINES ? list.slice(list.length - MAX_LIVE_LINES) : list;
@@ -118,6 +127,12 @@ function RoomApp({ embedded }: { embedded: boolean }) {
 
   const handleServerMessage = (data: FinalMsg | TranslationMsg | ResultMsg | HistoryMsg | OverloadMsg) => {
     if (data.type === "history") {
+      // Đời phòng đổi (ai-service khởi động lại): lịch sử nạp từ DB thay cho các dòng cũ, tránh trùng số câu.
+      if (data.epoch && epochRef.current && data.epoch !== epochRef.current) {
+        setEnTrans([]);
+        setVnTrans([]);
+      }
+      if (data.epoch) epochRef.current = data.epoch;
       data.items.forEach(handleServerMessage);
       return;
     }
@@ -125,7 +140,12 @@ function RoomApp({ embedded }: { embedded: boolean }) {
       setCaptionNotice({ kind: "overload", dropped: data.dropped });
       return;
     }
-    const id = `seg-${data.segment_id}`;
+    if (data.epoch && data.epoch !== epochRef.current) {
+      // Không có lịch sử để thay (Flask chưa nạp được): giữ dòng cũ nhưng đánh số câu mới ở "đời" khác.
+      if (epochRef.current) generationRef.current += 1;
+      epochRef.current = data.epoch;
+    }
+    const id = generationRef.current ? `seg-${generationRef.current}-${data.segment_id}` : `seg-${data.segment_id}`;
     if (data.type === "final") {
       const [src, dst] =
         data.source_lang === "en" ? [setEnTrans, setVnTrans] : [setVnTrans, setEnTrans];

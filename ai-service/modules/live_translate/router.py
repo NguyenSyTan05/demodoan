@@ -43,6 +43,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 
 from core.ai import ai_service
 from modules.live_translate.tools.ai_service import TranslationUnavailable
+from core import flask_sync as flask_sync_module
 from core.flask_sync import is_uuid
 from core.auth import ANY_MEMBER, LECTURER_ONLY, authenticate_ws, require_room_access, require_user, ws_accept_protocol
 from core.session_scope import normalize_session, session_param
@@ -71,6 +72,8 @@ router = APIRouter()
 MAX_FRAME_BYTES = 8 * 1024 * 1024
 MAX_QUEUE = 20  # số mệnh đề chờ nhận dạng; đủ rộng cho các câu ngắn liên tiếp
 MAX_PENDING_TRANSLATIONS = 20
+PERSIST_RETRY_MIN_S = 1.0  # khoảng chờ tối thiểu giữa hai lần tự thử ghi bù
+PERSIST_RETRY_MAX_S = 1800.0  # tự thử ghi bù tối đa 30 phút sau câu đầu tiên bị treo
 OVERLOAD_NOTICE_SECONDS = 10.0  # báo giảng viên tối đa 1 lần / 10 s khi phải bỏ câu vì quá tải
 LANGS = {"auto", "vi", "en"}
 _recording_slots = asyncio.Semaphore(2)
@@ -225,6 +228,35 @@ def _flush_pending_persist(app_state: Any, room: Any) -> None:
             logger.exception("Không xếp hàng được phụ đề ghi bù")
 
 
+async def _retry_pending_persist(app_state: Any, room: Any) -> None:
+    """Flask lỗi: tự thử nạp phòng và ghi bù định kỳ, kể cả khi giảng viên đã ngừng nói hoặc đã rời phòng
+    (tác vụ giữ tham chiếu Room nên phòng bị dọn khỏi RAM vẫn ghi bù được)."""
+    sync = getattr(app_state, "flask_sync", None)
+    deadline = time.monotonic() + PERSIST_RETRY_MAX_S
+    while room.pending_persist and sync is not None and sync.enabled and time.monotonic() < deadline:
+        await asyncio.sleep(max(PERSIST_RETRY_MIN_S, flask_sync_module.HYDRATE_RETRY_AFTER_S))
+        try:
+            if not room.hydrated:
+                await sync.hydrate_room(room, HISTORY_LIMIT)
+            _flush_pending_persist(app_state, room)
+        except Exception:
+            logger.exception("Thử ghi bù phụ đề phòng '%s' thất bại", room.session)
+    if room.pending_persist:
+        logger.warning("Bỏ %d phụ đề chưa ghi được vào DB của phòng '%s' (Flask lỗi quá lâu)",
+                       len(room.pending_persist), room.session)
+        room.pending_persist.clear()
+
+
+def _schedule_persist_retry(app_state: Any, room: Any) -> None:
+    task = room.persist_retry
+    if task is not None and not task.done():
+        return
+    try:
+        room.persist_retry = asyncio.get_running_loop().create_task(_retry_pending_persist(app_state, room))
+    except RuntimeError:  # không có event loop (gọi đồng bộ trong test): câu mới / kết nối mới sẽ ghi bù
+        room.persist_retry = None
+
+
 def _persist_transcript(
     app_state: Any, room: Any, segment_id: int, text: str, source: str, target: str, translated: str,
     *, audio_seconds: float, wall_end: float, processing_ms: int,
@@ -243,6 +275,7 @@ def _persist_transcript(
         if not room.hydrated:
             # Chưa nạp được phòng (Flask lỗi): chưa biết chunk_index/giờ bắt đầu thật -> ghi bù sau.
             room.queue_pending_persist((args, kwargs))
+            _schedule_persist_retry(app_state, room)
             return
         _flush_pending_persist(app_state, room)
         floor = room.persist_floor
@@ -437,7 +470,8 @@ async def live_translate(
             logger.exception("Nạp lại phòng '%s' thất bại", scope)
     logger.info("🟢 WS %s vào phòng '%s' (%s)", "giảng viên" if is_lecturer else "người xem", scope or "mặc định", websocket.client)
     if progressive and room.history:
-        await websocket.send_json({"type": "history", "items": list(room.history)})
+        # epoch: máy khách thấy đời phòng đổi (ai-service khởi động lại) thì thay phụ đề cũ bằng lịch sử này
+        await rooms.send_to(scope, websocket, {"type": "history", "epoch": room.epoch, "items": list(room.history)}, strict=True)
 
     segmenter = UtteranceSegmenter()
     queue: asyncio.Queue = asyncio.Queue(maxsize=MAX_QUEUE)
@@ -491,14 +525,14 @@ async def live_translate(
                     continue
                 action = data.get("action") or data.get("type")
                 if action == "ping":
-                    await websocket.send_json({"type": "pong"})
+                    await rooms.send_to(scope, websocket, {"type": "pong"}, strict=True)
                 elif action == "set_language" and is_lecturer:
                     new_lang = str(data.get("language", "auto")).lower()
                     tail = segmenter.flush()
                     if tail is not None:
                         await enqueue(tail)
                     language = new_lang if new_lang in LANGS else "auto"
-                    await websocket.send_json({"type": "language_changed", "language": language})
+                    await rooms.send_to(scope, websocket, {"type": "language_changed", "language": language}, strict=True)
                 elif action == "end" and is_lecturer:
                     tail = segmenter.flush()
                     if tail is not None:

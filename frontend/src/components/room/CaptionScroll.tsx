@@ -4,10 +4,11 @@ import { useEffect, useRef } from "react";
 import type { TranScript } from "@/types";
 import { useAppLanguage } from "@/lib/language";
 
-/** Số thứ tự câu trong id "seg-<n>" để xếp hàng đúng thứ tự nói; id khác xếp cuối theo thứ tự chèn. */
+/** Thứ tự câu từ id "seg-<n>" hoặc "seg-<đời>-<n>" (ai-service khởi động lại thì số câu đếm lại, đời tăng):
+ *  xếp theo đời rồi theo số câu; id khác xếp cuối theo thứ tự chèn. */
 const segmentOrder = (id: string) => {
-  const match = /^seg-(\d+)$/.exec(id);
-  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+  const match = /^seg-(?:(\d+)-)?(\d+)$/.exec(id);
+  return match ? Number(match[1] ?? 0) * 1e9 + Number(match[2]) : Number.MAX_SAFE_INTEGER;
 };
 
 /** Nội dung một ô phụ đề: đánh dấu lời gốc, và báo "không dịch được" thay vì để trống/"…". */
