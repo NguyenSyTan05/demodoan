@@ -81,7 +81,7 @@ export function CaptionScrollBoth({ enTrans, vnTrans, enLabel, viLabel, enBadge,
       {rows.length === 0 ? <p className="px-1 text-slate-400">{empty}</p> : rows.map((row, index) => (
         <div key={row.id} className={`grid grid-cols-2 gap-2 ${index ? "mt-1.5" : ""} ${index === rows.length - 1 ? "" : "opacity-70"}`}>
           <p className={`${cell} text-slate-100`}>{row.en ?? ""}</p>
-          <p className={`${cell} text-slate-100`}>{row.vi ?? <span className="text-slate-500">…</span>}</p>
+          <p className={`${cell} text-slate-100`}>{row.vi ?? ""}</p>
         </div>
       ))}
     </div>

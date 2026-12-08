@@ -24,12 +24,14 @@ interface FinalMsg {
   original_text: string;
   source_lang: "en" | "vi";
   timestamp: string;
+  mono?: boolean;
 }
 interface TranslationMsg {
   type: "translation";
   segment_id: number;
   translated_text: string;
   target_lang: "en" | "vi";
+  mono?: boolean;
 }
 interface ResultMsg {
   type: "result";
@@ -125,8 +127,9 @@ function RoomApp({ embedded }: { embedded: boolean }) {
       const [src, dst] =
         data.source_lang === "en" ? [setEnTrans, setVnTrans] : [setVnTrans, setEnTrans];
       addLine(src, id, data.original_text, data.timestamp);
-      addLine(dst, id, PENDING, data.timestamp);
+      if (!data.mono) addLine(dst, id, PENDING, data.timestamp);
     } else if (data.type === "translation") {
+      if (data.mono) return;
       const id = `seg-${data.segment_id}`;
       setLineText(
         data.target_lang === "vi" ? setVnTrans : setEnTrans,
@@ -138,7 +141,7 @@ function RoomApp({ embedded }: { embedded: boolean }) {
       const [src, dst] =
         data.source_lang === "en" ? [setEnTrans, setVnTrans] : [setVnTrans, setEnTrans];
       addLine(src, id, data.original_text, data.timestamp);
-      addLine(dst, id, data.translated_text, data.timestamp);
+      if (data.translated_text) addLine(dst, id, data.translated_text, data.timestamp);
     }
   };
 

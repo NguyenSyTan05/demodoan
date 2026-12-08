@@ -17,6 +17,8 @@ Live Audio Translation (WebSocket) THEO PHIÊN HỌC.
 - progressive=1: nhận "final" (lời gốc) ngay, "translation" sau; mặc định gửi MỘT tin gộp
   {original_text, translated_text, source_lang, ...} như bản cũ.
 
+lang=vi|en: giữ đúng ngôn ngữ đầu vào đã chọn và dịch sang ngôn ngữ còn lại. lang=auto: tự nhận VI/EN.
+
 Điều khiển từ giảng viên (khung text JSON): {"action":"set_language","language":"vi|en|auto"},
 {"action":"end"}, {"action":"ping"}.
 
@@ -249,7 +251,8 @@ async def _process_utterance(
     if not text:
         return
 
-    source = decide_language(text, result.language, result.language_prob)
+    # Giảng viên đã chọn VI/EN: giữ đúng ngôn ngữ đầu vào đó (không nhảy sang ngôn ngữ kia), đầu ra là ngôn ngữ còn lại.
+    source = forced_lang or decide_language(text, result.language, result.language_prob)
     target = "vi" if source == "en" else "en"
     room = rooms.room(scope)
     sync = getattr(app_state, "flask_sync", None)

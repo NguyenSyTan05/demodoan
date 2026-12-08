@@ -1,6 +1,6 @@
 "use client";
 
-import CaptionScroll, { CaptionScrollBoth } from "@/components/room/CaptionScroll";
+import { CaptionScrollBoth } from "@/components/room/CaptionScroll";
 import { PEN_COLORS, PenDisplay, PenDrawLayer, PenToolbar, type Stroke } from "@/components/room/PenLayer";
 import { StageControls, useStageView } from "@/components/room/StageControls";
 import { useAppLanguage } from "@/lib/language";
@@ -48,8 +48,8 @@ interface Props {
 
 const apiRoot = "/auth/lecturer/sessions/";
 const input = "w-full rounded-xl border border-slate-200 px-3 py-2 text-sm";
-const captionModes = ["EN", "VI", "ALL"] as const;
-type CaptionMode = (typeof captionModes)[number];
+// Nút EN / VI / ALL chọn ngôn ngữ đầu vào (giảng viên nói); đầu ra là ngôn ngữ còn lại. ALL = tự nhận.
+const speechModes = [["EN", "en"], ["VI", "vi"], ["ALL", "auto"]] as const;
 const compactControl = "max-[1280px]:size-9 max-[1280px]:gap-0 max-[1280px]:px-0";
 const compactLabel = "max-[1280px]:sr-only";
 
@@ -102,7 +102,7 @@ export default function LecturerClassroomView(props: Props) {
   return <LecturerRoom {...props} session={session} />;
 }
 
-function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { session: Session }) {
+function LecturerRoom({ session, enTrans, vnTrans, speechLang, onSpeechLang, onMic, onExit }: Props & { session: Session }) {
   const sid = session.id;
   const path = apiRoot + encodeURIComponent(sid);
   const quickPath = path + "/quick-questions";
@@ -130,7 +130,6 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   const [slideClosed, setSlideClosed] = useState(false);
   const [closingSlide, setClosingSlide] = useState(false);
   const [notice, setNotice] = useState("");
-  const [captionMode, setCaptionMode] = useState<CaptionMode>("ALL");
   const [poll, setPoll] = useState<LecturerPoll>();
   const [closing, setClosing] = useState(false);
   const [pollReload, setPollReload] = useState(0);
@@ -447,7 +446,10 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   async function toggleMic() {
     if (micBusy) return;
     setMicBusy(true);
-    try { if (await onMic(mic)) setMic(!mic); }
+    try {
+      if (await onMic(mic)) setMic(!mic);
+      else setNotice(t("Chưa bật được mic. Hãy kiểm tra quyền micro của trình duyệt.", "Could not turn on the mic. Check the browser's microphone permission."));
+    }
     finally { setMicBusy(false); }
   }
 
@@ -456,8 +458,7 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
   const cameraOn = media.isPresenting && media.kind === "camera";
   const hasActiveShare = !!media.presenter;
   const participantCount = isOnline && media.ready ? media.studentCount : session.studentCount;
-  const showEn = captionMode !== "VI";
-  const showVi = captionMode !== "EN";
+  // Đã chọn ngôn ngữ nói thì chỉ hiện cột đó; chỉ "Tự động" mới cho xem song song.
   const englishCaptionStatus = lastEn ? t("Đã nhận", "Received") : t("Đang chờ", "Waiting");
   const vietnameseCaptionStatus = lastVi ? t("Đã dịch", "Translated") : t("Đang chờ", "Waiting");
   const showingImportedMaterial = !slideClosed && !media.stream && slides.total === 0 && !!material;
@@ -504,8 +505,9 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
         <section className="shrink-0 rounded-[20px] border border-slate-700/70 bg-[#121c35] px-3.5 py-3 max-lg:landscape:w-[46%] max-lg:landscape:self-stretch max-lg:landscape:overflow-y-auto">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold text-blue-200/80">{t("DỊCH THUẬT TRỰC TIẾP (LIVE CAPTIONS)", "LIVE CAPTIONS")}</h2>
-            <div className="inline-flex overflow-hidden rounded-xl border border-slate-700 text-xs font-bold" aria-label={t("Ngôn ngữ phụ đề", "Caption language")}>
-              {captionModes.map(mode => <button key={mode} type="button" aria-pressed={captionMode === mode} onClick={() => setCaptionMode(mode)}
+            <div className="inline-flex overflow-hidden rounded-xl border border-slate-700 text-xs font-bold" role="group" aria-label={t("Ngôn ngữ giảng viên nói", "Spoken language")}>
+              {speechModes.map(([mode, lang]) => <button key={mode} type="button" aria-pressed={speechLang === lang} onClick={() => onSpeechLang(lang)}
+                title={lang === "en" ? t("Nói tiếng Anh, dịch sang tiếng Việt", "Speak English, translate to Vietnamese") : lang === "vi" ? t("Nói tiếng Việt, dịch sang tiếng Anh", "Speak Vietnamese, translate to English") : t("Tự nhận tiếng Việt / tiếng Anh", "Detect Vietnamese / English automatically")}
                 className="min-h-9 min-w-10 cursor-pointer px-2.5 py-1.5 aria-pressed:bg-[#1d63ed]">{mode}</button>)}
             </div>
             <span className="max-lg:landscape:hidden inline-flex items-center gap-1 rounded-full border border-blue-800 px-2 py-0.5 text-xs text-blue-200" aria-label={`English captions: ${englishCaptionStatus}`}>
@@ -519,19 +521,10 @@ function LecturerRoom({ session, enTrans, vnTrans, onMic, onExit }: Props & { se
             </span>}
             <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " sm:ml-auto"}><Sparkles size={15} /> {t("Tóm tắt AI Scription", "AI summary")}</Link>
           </div>
-          {showEn && showVi ? <div className="text-sm">
+          <div className="text-sm">
             <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={t("Giảng viên (EN)", "Lecturer (EN)")} viLabel={t("Phụ đề (VI)", "Captions (VI)")}
               enBadge={englishCaptionStatus} viBadge={vietnameseCaptionStatus} empty={t("Chưa có phụ đề. Bật mic và bắt đầu nói.", "No captions yet. Turn on the mic and start speaking.")} />
-          </div> : <div className="grid grid-cols-1 gap-2 text-sm" aria-live="polite">
-            {showEn && <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2">
-              <div className="flex items-center justify-between gap-2"><strong className="text-blue-300">{t("Giảng viên (EN)", "Lecturer (EN)")}</strong><span className="shrink-0 text-xs text-blue-200">{englishCaptionStatus}</span></div>
-              <CaptionScroll items={enTrans} empty={t("Chưa có nội dung tiếng Anh.", "No English content yet.")} className="mt-1 text-slate-100" />
-            </article>}
-            {showVi && <article className="min-w-0 rounded-xl bg-slate-900/50 px-2.5 py-2">
-              <div className="flex items-center justify-between gap-2"><strong className="text-emerald-300">{t("Phụ đề (VI)", "Captions (VI)")}</strong><span className="shrink-0 text-xs text-emerald-300">{vietnameseCaptionStatus}</span></div>
-              <CaptionScroll items={vnTrans} empty={t("Chưa có bản dịch tiếng Việt.", "No Vietnamese translation yet.")} className="mt-1 text-slate-100" />
-            </article>}
-          </div>}
+          </div>
         </section>
       </main>
       {chat && <aside className="fixed inset-x-3 top-[68px] bottom-[76px] z-30 flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-[#081a3c] shadow-2xl lg:static lg:z-auto lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:shadow-none">

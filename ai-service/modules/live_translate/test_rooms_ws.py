@@ -265,21 +265,21 @@ def test_slow_translation_is_bounded_ordered_and_leaves_threads_for_stt(monkeypa
         other_pending: set[asyncio.Task] = set()
         overflow = None
         try:
-            await lt_router._process_utterance(state, "room", audio, "en", pending)
+            await lt_router._process_utterance(state, "room", audio, "auto", pending)
             assert await asyncio.to_thread(translating.wait, 1)
             for _ in range(lt_router.MAX_PENDING_TRANSLATIONS - 1):
                 await asyncio.wait_for(
-                    lt_router._process_utterance(state, "room", audio, "en", pending), timeout=1,
+                    lt_router._process_utterance(state, "room", audio, "auto", pending), timeout=1,
                 )
             assert len(pending) == lt_router.MAX_PENDING_TRANSLATIONS
             overflow = asyncio.create_task(
-                lt_router._process_utterance(state, "room", audio, "en", pending),
+                lt_router._process_utterance(state, "room", audio, "auto", pending),
             )
             await asyncio.sleep(0)
             assert not overflow.done()
             # Another room still transcribes while this room waits for translation capacity.
             await asyncio.wait_for(
-                lt_router._process_utterance(state, "other", audio, "en", other_pending), timeout=1,
+                lt_router._process_utterance(state, "other", audio, "auto", other_pending), timeout=1,
             )
             assert state.speech_engine.calls == lt_router.MAX_PENDING_TRANSLATIONS + 1
         finally:
@@ -344,3 +344,18 @@ def test_shared_stt_backpressure_waits_outside_executor(monkeypatch):
 
     monkeypatch.setattr(lt_router.ai_service, "transcript_text", lambda text, source, target: "xin chào cả lớp")
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("chosen", ["vi", "en"])
+def test_chosen_language_is_kept_and_translated_to_the_other(env, monkeypatch, chosen):
+    client, app = env
+    translated_calls: list = []
+    monkeypatch.setattr(lt_router.ai_service, "transcript_text", lambda *args: translated_calls.append(args) or "x")
+    url = f"{URL}?session=22222222-mono&fmt=pcm16&progressive=1"
+    with client.websocket_connect(url + "&role=viewer") as viewer,             client.websocket_connect(url + f"&role=lecturer&lang={chosen}") as lecturer:
+        say_one_sentence(lecturer)
+        final, second = viewer.receive_json(), viewer.receive_json()
+    other = "vi" if chosen == "en" else "en"
+    assert final["source_lang"] == chosen and final["target_lang"] == other
+    assert second["type"] == "translation" and second["translated_text"] == "x" and second["target_lang"] == other
+    assert [call[1:] for call in translated_calls] == [(chosen, other)]
