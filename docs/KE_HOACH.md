@@ -180,6 +180,14 @@ Test hồi quy: `ai-service/modules/live_translate/test_audit_fixes.py`.
 - [x] 9. Quá tải âm thầm bỏ câu → gửi `{"type":"overload"}` cho giảng viên (tối đa 1 lần/10 s), giao diện cảnh báo (2026-12-08, 451064f)
 - [x] 10. Flask lỗi đầu buổi thì phụ đề không bao giờ vào DB → hàng đợi ghi bù `pending_persist`, cấp chunk_index mới sau khi nạp phòng (2026-12-08, 451064f)
 - [x] 11. "Rất rất rất" bị rút còn "Rất"; nhãn cột giảng viên đổi theo chế độ hiện tại làm sai nhãn câu cũ (2026-12-08, 451064f)
+- Review lại 451064f (2026-12-08) tìm thêm 7 lỗi, đã sửa, test hồi quy cuối `test_audit_fixes.py`:
+  - [x] R1. Câu tiếng Việt có "to/do/in/a" bị nhận là tiếng Anh ở chế độ ALL (2026-12-08, 593153c)
+  - [x] R2. chunk_index lưu DB lệch segment_id → lịch sử sau restart đè nhầm câu (2026-12-08, 593153c)
+  - [x] R3. AI_REQUIRE_NLLB=0: phụ đề gõ tay trả 503, mỗi câu in traceback (2026-12-08, 593153c)
+  - [x] R4. "rồi.OK", "done.I" không còn được tách câu (2026-12-08, 593153c)
+  - [x] R5. Hàng đợi ghi bù nhận cả phòng không có session_id, đầy thì bỏ câu không log (2026-12-08, 593153c)
+  - [x] R6. Cảnh báo quá tải gửi chặn vòng nhận audio, không giới hạn thời gian (2026-12-08, 593153c)
+  - [x] R7. should_drop_filler mặc định vẫn 0.02 (2026-12-08, 593153c)
 - Còn mở (chưa sửa được triệt để): chế độ ALL với tiếng Anh giọng Việt vẫn có thể bị Whisper nhận thành tiếng Việt; một lượt STT + một lượt dịch dùng chung cho cả server (nhiều lớp cùng lúc vẫn chậm, nay chỉ được báo)
 
 _(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_
