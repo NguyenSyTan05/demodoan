@@ -522,7 +522,8 @@ function LecturerRoom({ session, enTrans, vnTrans, speechLang, onSpeechLang, onM
             <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " sm:ml-auto"}><Sparkles size={15} /> {t("Tóm tắt AI Scription", "AI summary")}</Link>
           </div>
           <div className="text-sm">
-            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={t("Giảng viên (EN)", "Lecturer (EN)")} viLabel={t("Phụ đề (VI)", "Captions (VI)")}
+            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={speechLang === "vi" ? t("Bản dịch (EN)", "Translation (EN)") : speechLang === "en" ? t("Lời gốc (EN)", "Original (EN)") : t("Tiếng Anh (EN)", "English (EN)")}
+              viLabel={speechLang === "vi" ? t("Lời gốc (VI)", "Original (VI)") : speechLang === "en" ? t("Bản dịch (VI)", "Translation (VI)") : t("Tiếng Việt (VI)", "Vietnamese (VI)")}
               enBadge={englishCaptionStatus} viBadge={vietnameseCaptionStatus} empty={t("Chưa có phụ đề. Bật mic và bắt đầu nói.", "No captions yet. Turn on the mic and start speaking.")} />
           </div>
         </section>

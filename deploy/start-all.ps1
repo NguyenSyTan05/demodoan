@@ -82,7 +82,8 @@ Start-Window "ClassBridge - Flask :5000" (Join-Path $root "backend") `
 #    (dòng lệnh của tiến trình hiện trong Task Manager / Win32_Process).
 $env:SECRET_KEY = $secret
 $env:FLASK_API_URL = "http://127.0.0.1:5000"
-$env:AI_ALLOWED_ORIGINS = if ($NoTunnel) { "http://localhost:4000" } else { "https://app.classbridgedtu.id.vn" }
+# Luôn cho phép localhost:4000 để thử trên máy, kể cả khi bật tunnel.
+$env:AI_ALLOWED_ORIGINS = if ($NoTunnel) { "http://localhost:4000" } else { "https://app.classbridgedtu.id.vn,http://localhost:4000" }
 Start-Window "ClassBridge - AI :8000" (Join-Path $root "ai-service") `
     "${actA}python -m uvicorn main:app --host 127.0.0.1 --port 8000"
 Remove-Item Env:SECRET_KEY, Env:FLASK_API_URL, Env:AI_ALLOWED_ORIGINS -ErrorAction SilentlyContinue
