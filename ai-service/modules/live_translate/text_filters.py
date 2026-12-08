@@ -249,11 +249,23 @@ _FILE_SUFFIXES = {"py", "js", "ts", "jsx", "tsx", "net", "io", "com", "vn", "org
                   "html", "css", "txt", "csv", "pdf", "exe", "sql", "cpp", "go", "rs", "kt", "ai", "dev", "app"}
 
 
+_PREV_WORD = re.compile(r"[^\W_]+$")
+
+
 def _split_joined_sentence(m: re.Match) -> str:
     word = m.group(2)
+    if word.lower() in _FILE_SUFFIXES:
+        return m.group(0)
     capitalized = len(word) >= 2 and word[0].isupper() and word[1:].islower()
-    if (capitalized and word.lower() not in _FILE_SUFFIXES) or _VI_DIACRITICS.search(word):
+    if capitalized or _VI_DIACRITICS.search(word):
         return f"{m.group(1)} {word}"
+    if word.isupper():
+        prev = _PREV_WORD.search(m.string, 0, m.start(1))
+        prev_word = prev.group(0) if prev else ""
+        # "done.I", "một.A": một chữ hoa sau một từ >= 2 chữ (không phải chuỗi viết tắt U.S.A).
+        # "rồi.OK": từ toàn hoa sau một từ viết thường (khác Node.JS, ASP.NET nơi từ trước viết hoa).
+        if (len(word) == 1 and len(prev_word) >= 2) or (len(word) >= 2 and prev_word.islower()):
+            return f"{m.group(1)} {word}"
     return m.group(0)
 
 
@@ -467,7 +479,7 @@ def should_drop_filler(
     *,
     rms: float,
     recent_texts: Iterable[str] = (),
-    min_rms: float = 0.02,
+    min_rms: float = 0.01,
     no_speech_prob: float | None = None,
     avg_logprob: float | None = None,
 ) -> bool:
@@ -498,24 +510,30 @@ def _strip_accents(s: str) -> str:
     return stripped.replace("đ", "d").replace("Đ", "D")
 
 
-# Từ chức năng tiếng Anh dùng RIÊNG cho luật "câu tiếng Anh có tên riêng tiếng Việt" (không đưa vào _EN_STOPWORDS
-# vì "to", "a"... trùng từ tiếng Việt không dấu ở nhánh câu không dấu).
+# Từ chức năng tiếng Anh dùng RIÊNG cho luật "câu tiếng Anh có tên riêng tiếng Việt". Cố ý KHÔNG có các từ trùng
+# từ tiếng Việt không dấu ("to" = to lớn, "do" = bởi vì, "in" = in ấn, "a", "an", "on", "be", "my", "as", "it"...).
 _EN_FUNCTION_WORDS = _EN_STOPWORDS | {
-    "to", "it", "of", "in", "on", "at", "a", "an", "be", "do", "does", "did", "my", "his", "her", "its",
-    "by", "as", "if", "or", "then", "than", "there", "here", "now", "please", "before", "after", "next",
-    "week", "mr", "mrs", "ms", "dr", "visit", "send", "present", "project", "is",
+    "of", "at", "does", "did", "his", "her", "its", "by", "if", "or", "then", "than", "there", "here", "now",
+    "please", "before", "after", "next", "week", "mr", "mrs", "ms", "dr", "visit", "send", "present", "project",
 }
 
 
 def _english_with_vietnamese_names(text: str) -> bool:
     """Câu tiếng Anh nhắc tên người/địa danh Việt ("Today Mr. Nguyễn will present the project"):
-    dưới một nửa số từ mang dấu tiếng Việt và có >= 2 từ chức năng tiếng Anh."""
+    - mọi từ có dấu đều viết hoa chữ đầu (tên riêng; "mèo", "này", "làm" viết thường => câu tiếng Việt),
+    - dưới một nửa số từ có dấu, không có từ tiếng Việt không dấu ("toi", "khong", "em", "la"...),
+    - có >= 2 từ chức năng tiếng Anh và chúng chiếm ít nhất một nửa số từ không dấu."""
     words = re.findall(r"[^\W\d_]+", normalize_text(text), flags=re.UNICODE)
     if len(words) < 3:
         return False
-    accented = sum(1 for w in words if _VI_DIACRITICS.search(w))
-    function_words = sum(1 for w in words if w.lower() in _EN_FUNCTION_WORDS)
-    return accented * 2 < len(words) and function_words >= 2
+    accented = [w for w in words if _VI_DIACRITICS.search(w)]
+    if any(not w[0].isupper() for w in accented) or len(accented) * 2 >= len(words):
+        return False
+    plain = [w.lower() for w in words if not _VI_DIACRITICS.search(w)]
+    if any(w in _VI_UNACCENTED or w in _VI_UNACCENTED_AMBIGUOUS for w in plain):
+        return False
+    function_words = sum(1 for w in plain if w in _EN_FUNCTION_WORDS)
+    return function_words >= 2 and function_words * 2 >= len(plain)
 
 
 def decide_language(text: str, whisper_lang: str | None = None, whisper_prob: float = 0.0) -> str:

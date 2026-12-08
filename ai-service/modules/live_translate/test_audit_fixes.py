@@ -19,12 +19,13 @@ from modules.live_translate.speech_engine import SpeechResult
 from modules.live_translate.test_rooms_ws import FakeEngine, say_one_sentence
 from modules.live_translate.text_filters import (
     clean_transcript_text,
+    decide_language,
     forced_language_mismatch,
     remove_repeated_phrases,
     should_drop_filler,
     verify_and_clean_stt,
 )
-from modules.live_translate.tools.ai_service import AiService
+from modules.live_translate.tools.ai_service import AiService, TranslationUnavailable
 
 pytestmark = pytest.mark.usefixtures("auth_off")
 
@@ -180,7 +181,7 @@ def test_successful_translation_has_no_error_flag(ws_env):
 
 
 def test_unloaded_translation_model_raises_instead_of_empty_success():
-    with pytest.raises(RuntimeError):
+    with pytest.raises(TranslationUnavailable):
         AiService().transcript_text("Xin chào", "vi", "en")
 
 
@@ -265,3 +266,97 @@ def test_transcripts_spoken_while_flask_down_are_saved_after_recovery(persist_en
     assert [w["chunk_index"] for w in writes] == [8, 9]
     assert writes[0]["start_seconds"] <= writes[1]["start_seconds"]
     assert not app.state.live_rooms.room(room).pending_persist
+
+
+# === Đợt sửa sau review 451064f ====================================================================
+
+# --- R1: câu tiếng Việt có "to", "do", "in", "a" bị nhận thành tiếng Anh --------------------------
+@pytest.mark.parametrize("text", [
+    "Con mèo to do em nuôi", "Do em in to quá", "Em làm bài tập to do list in Python",
+    "Hàm này return a value to caller",
+])
+@pytest.mark.parametrize("whisper", ["vi", "en", None])
+def test_vietnamese_with_english_like_words_stays_vietnamese(text, whisper):
+    assert decide_language(text, whisper, 0.9) == "vi"
+
+
+@pytest.mark.parametrize("text", [
+    "Today Mr. Nguyễn will present the project", "Please send it to Mr. Trần before next week",
+])
+def test_english_with_vietnamese_names_still_english(text):
+    assert decide_language(text, "vi", 0.9) == "en"
+
+
+# --- R4: câu dính dấu chấm trước chữ hoa đơn / từ toàn hoa ----------------------------------------
+@pytest.mark.parametrize("raw,expected", [
+    ("Bước một.A là biến", "Bước một. A là biến"),
+    ("Xong rồi.OK chưa", "Xong rồi. OK chưa"),
+    ("That is done.I think so", "That is done. I think so"),
+    ("Node.JS là framework", "Node.JS là framework"),
+    ("Dùng ASP.NET core", "Dùng ASP.NET core"),
+    ("Nước U.S.A", "Nước U.S.A"),
+    ("Mở file config.JSON", "Mở file config.JSON"),
+])
+def test_sentence_split_single_capital_and_all_caps(raw, expected):
+    assert clean_transcript_text(raw) == expected
+
+
+# --- R7: ngưỡng mặc định của should_drop_filler khớp 0.01 ----------------------------------------
+def test_should_drop_filler_default_threshold_keeps_quiet_greeting():
+    assert not should_drop_filler("Xin chào", rms=0.015)
+    assert should_drop_filler("Xin chào", rms=0.005)
+
+
+# --- R3: chế độ chỉ STT (NLLB chưa nạp) không làm hỏng phụ đề gõ tay ------------------------------
+def test_manual_caption_works_without_translation_model(ws_env):
+    client, _, monkeypatch = ws_env
+
+    def unavailable(text, src, tgt):
+        raise TranslationUnavailable("Translation model is not loaded")
+
+    monkeypatch.setattr(lt_router.ai_service, "transcript_text", unavailable)
+    res = client.post(f"/api/v1/live-captions?session={sid('captions-only')}", json={"text": "Xin chào cả lớp"})
+    assert res.status_code == 200, res.text
+    assert res.json()["original_text"] == "Xin chào cả lớp" and res.json()["translated_text"] == ""
+
+
+# --- R2: chunk_index lưu DB phải trùng segment_id hiển thị ----------------------------------------
+def test_chunk_index_equals_segment_id_when_flask_healthy(persist_env):
+    client, app, sync, flask = persist_env
+    room = sid("live-chunk-equals-segment")
+    flask.responses[("GET", "/transcripts")] = (200, {"status": "LIVE", "max_chunk_index": 3, "items": []})
+    _say(client, room)
+    res = client.post(f"/api/v1/live-captions?session={room}", json={"text": "Hello everyone"})
+    assert res.status_code == 200, res.text
+    _say(client, room)
+    client.portal.call(sync.flush)
+    writes = [c["json"] for c in flask.writes()]
+    assert [w["chunk_index"] for w in writes] == [4, 5, 6]
+    assert writes[1]["original_text"] == "Hello everyone"
+    assert res.json()["segment_id"] == 5
+
+
+def test_late_translation_of_pre_hydrate_segment_gets_fresh_index(persist_env):
+    """Câu phát lúc Flask lỗi nhưng dịch xong sau khi hydrate: không được ghi bằng segment_id cũ (đụng số đã lưu)."""
+    from modules.live_translate.router import _persist_transcript
+
+    client, app, sync, flask = persist_env
+    room_id = sid("live-late-translation")
+    room = app.state.live_rooms.room(room_id)
+    old_segment = room.next_segment_id()  # = 1, phát trước khi hydrate
+    flask.responses[("GET", "/transcripts")] = (200, {"status": "LIVE", "max_chunk_index": 7, "items": []})
+    client.portal.call(sync.hydrate_room, room, 50)
+    assert room.hydrated and room.persist_floor == 8
+    _persist_transcript(app.state, room, old_segment, "câu cũ", "vi", "en", "old",
+                        audio_seconds=1.0, wall_end=1000.0, processing_ms=10)
+    client.portal.call(sync.flush)
+    assert [c["json"]["chunk_index"] for c in flask.writes()] == [8]
+    assert room.seq == 8  # câu nói sau sẽ là 9, không trùng
+
+
+# --- R5: phòng không gắn buổi học không xếp hàng ghi bù -------------------------------------------
+def test_non_uuid_room_does_not_queue_pending_persist(persist_env):
+    client, app, sync, flask = persist_env
+    flask.network_down = True
+    _say(client, "not-a-session")
+    assert not app.state.live_rooms.room("not-a-session").pending_persist

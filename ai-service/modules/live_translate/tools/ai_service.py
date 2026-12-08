@@ -9,6 +9,10 @@ from huggingface_hub.errors import LocalEntryNotFoundError
 from modules.live_translate.text_filters import decide_language
 
 
+class TranslationUnavailable(RuntimeError):
+    """NLLB chưa nạp (chế độ chỉ STT, AI_REQUIRE_NLLB=0): không phải lỗi bất ngờ, phụ đề gốc vẫn phát."""
+
+
 class AiService:
     """Owns the shared NLLB-200 MT model for the lifetime of one process.
 
@@ -71,7 +75,7 @@ class AiService:
         if src_lang not in self.nllb_lang_map or tgt_lang not in self.nllb_lang_map:
             raise ValueError("Only English and Vietnamese are supported")
         if self.nllb_tokenizer is None or self.nllb_model is None:
-            raise RuntimeError("Translation model is not loaded")
+            raise TranslationUnavailable("Translation model is not loaded")
 
         import torch
 

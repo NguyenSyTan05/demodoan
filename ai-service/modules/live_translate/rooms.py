@@ -42,19 +42,18 @@ class Room:
     order_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # Phụ đề phát ra khi phòng CHƯA hydrate (Flask lỗi): giữ lại để ghi bù khi Flask hồi phục
     pending_persist: deque = field(default_factory=lambda: deque(maxlen=PENDING_PERSIST_LIMIT))
-    # Bộ đếm chunk_index ghi DB, tách khỏi seq hiển thị: cấp số LÚC GHI (bản dịch ghi theo đúng thứ tự nói nhờ
-    # order_lock) nên câu ghi bù sau sự cố Flask không bị đánh số sau các câu nói muộn hơn. hydrate_room đặt giá trị đầu.
-    persist_seq: int | None = None
+    # segment_id đầu tiên phát ra SAU khi hydrate: từ số này trở đi chunk_index = segment_id (lịch sử nạp lại
+    # sau restart dùng segment_id = chunk_index nên phải trùng). Câu phát trước đó (Flask lỗi) được cấp số mới khi ghi bù.
+    persist_floor: int | None = None
 
     def next_segment_id(self) -> int:
         self.seq += 1
         return self.seq
 
-    def next_persist_index(self) -> int:
-        if self.persist_seq is None:
-            self.persist_seq = self.seq
-        self.persist_seq += 1
-        return self.persist_seq
+    def queue_pending_persist(self, item: Any) -> None:
+        if len(self.pending_persist) == self.pending_persist.maxlen:
+            logger.warning("Hàng đợi ghi bù phụ đề phòng %s đầy (%d), bỏ câu cũ nhất", self.session, self.pending_persist.maxlen)
+        self.pending_persist.append(item)
 
 
 class RoomRegistry:
@@ -145,6 +144,13 @@ class RoomRegistry:
     def viewer_count(self, session: str) -> int:
         room = self._rooms.get(session)
         return len(room.subscribers) if room else 0
+
+    async def send_to(self, session: str, websocket: WebSocket, message: dict[str, Any]) -> None:
+        """Gửi riêng cho một kết nối, cùng giới hạn thời gian như phát chung (không chặn vòng nhận audio)."""
+        room = self._rooms.get(session)
+        sub = next((s for s in room.subscribers if s.websocket is websocket), None) if room else None
+        if sub is not None:
+            await self._send(room, sub, message)
 
     # ------------------------------------------------------------------
     async def _send(self, room: Room, subscriber: _Subscriber, message: dict[str, Any]) -> None:

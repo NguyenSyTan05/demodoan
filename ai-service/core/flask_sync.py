@@ -450,9 +450,9 @@ class FlaskSync:
             max_chunk = data.get("max_chunk_index")
             if isinstance(max_chunk, int) and max_chunk > room.seq:
                 room.seq = max_chunk  # segment_id/chunk_index tiếp tục sau số đã lưu, không đụng UNIQUE
-            if hasattr(room, "persist_seq"):
-                # chunk_index ghi DB bắt đầu ngay sau số lớn nhất đã lưu (và sau mọi segment_id đã phát)
-                room.persist_seq = max(room.seq, max_chunk if isinstance(max_chunk, int) else 0)
+            if hasattr(room, "persist_floor"):
+                # Từ segment_id kế tiếp: chunk_index = segment_id; câu phát trước mốc này được cấp số mới khi ghi bù
+                room.persist_floor = room.seq + 1
             started = data.get("session_started_at")
             if room.t0 is None and isinstance(started, (int, float)):
                 room.t0 = float(started)
