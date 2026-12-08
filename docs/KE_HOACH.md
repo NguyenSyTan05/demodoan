@@ -188,6 +188,9 @@ Test hồi quy: `ai-service/modules/live_translate/test_audit_fixes.py`.
   - [x] R5. Hàng đợi ghi bù nhận cả phòng không có session_id, đầy thì bỏ câu không log (2026-12-08, 593153c)
   - [x] R6. Cảnh báo quá tải gửi chặn vòng nhận audio, không giới hạn thời gian (2026-12-08, 593153c)
   - [x] R7. should_drop_filler mặc định vẫn 0.02 (2026-12-08, 593153c)
+  - [x] O1. Lịch sử sau khi ai-service khởi động lại đè câu cùng số ở máy khách → epoch phòng (2026-12-09, ee0840a)
+  - [x] O2. Hàng đợi ghi bù chỉ chạy khi có câu mới → tác vụ nền tự thử, tối đa 30 phút (2026-12-09, ee0840a)
+  - [x] O3. Hai tin gửi chồng lên một socket → khóa gửi từng kết nối (2026-12-09, ee0840a)
 - Còn mở (chưa sửa được triệt để): chế độ ALL với tiếng Anh giọng Việt vẫn có thể bị Whisper nhận thành tiếng Việt; một lượt STT + một lượt dịch dùng chung cho cả server (nhiều lớp cùng lúc vẫn chậm, nay chỉ được báo)
 
 _(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_
