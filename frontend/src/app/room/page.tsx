@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import authService from "../../services/auth.service";
 import { useStudentSession } from "../../page/sinhvien/useStudentSession";
 import { aiWebSocket, aiWsUrl, currentSession } from "../../lib/ai";
-import type { TranScript } from "../../types";
+import type { CaptionNotice, TranScript } from "../../types";
 import LiveClassroomView from "./LiveClassroomView";
 import LecturerClassroomView from "./LecturerClassroomView";
 import StudentRoomExit from "./StudentRoomExit";
@@ -25,6 +25,8 @@ interface FinalMsg {
   source_lang: "en" | "vi";
   timestamp: string;
   mono?: boolean;
+  /** Giảng viên chọn VI/EN nhưng câu nói rõ ràng là ngôn ngữ này. */
+  language_mismatch?: "en" | "vi";
 }
 interface TranslationMsg {
   type: "translation";
@@ -32,14 +34,21 @@ interface TranslationMsg {
   translated_text: string;
   target_lang: "en" | "vi";
   mono?: boolean;
+  translation_error?: boolean;
 }
 interface ResultMsg {
   type: "result";
   segment_id: number;
   original_text: string;
-  translated_text: string;
+  translated_text: string | null;
   source_lang: "en" | "vi";
   timestamp: string;
+  translation_error?: boolean;
+}
+/** Máy chủ phải bỏ câu vì nhận dạng không theo kịp. */
+interface OverloadMsg {
+  type: "overload";
+  dropped: number;
 }
 interface HistoryMsg {
   type: "history";
@@ -63,6 +72,7 @@ function RoomApp({ embedded }: { embedded: boolean }) {
   const roomActive =
     role === "student" ? !student.kicked && !student.ended && student.info?.status === "LIVE" : role === "lecturer" && lecturerRoomActive;
   const [, setAudioError] = useState("");
+  const [captionNotice, setCaptionNotice] = useState<CaptionNotice | null>(null);
 
   useEffect(() => {
     const user = authService.getCurrentUser();
@@ -93,55 +103,52 @@ function RoomApp({ embedded }: { embedded: boolean }) {
   const trimLines = (list: TranScript[]) =>
     list.length > MAX_LIVE_LINES ? list.slice(list.length - MAX_LIVE_LINES) : list;
 
-  const addLine = (
+  type LinePatch = Pick<TranScript, "text"> & Partial<Pick<TranScript, "timestamp" | "original" | "failed">>;
+  /** Thêm hoặc cập nhật một dòng theo id câu (seg-<n>); giữ timestamp cũ nếu bản cập nhật không có. */
+  const upsertLine = (
     setter: React.Dispatch<React.SetStateAction<TranScript[]>>,
     id: string,
-    text: string,
-    timestamp: string,
+    patch: LinePatch,
   ) =>
     setter((prev) =>
       prev.some((l) => l.id === id)
-        ? prev.map((l) => (l.id === id ? { ...l, text, timestamp } : l))
-        : trimLines([...prev, { id, speaker: "Giảng viên", text, timestamp }]),
+        ? prev.map((l) => (l.id === id ? { ...l, ...patch, timestamp: patch.timestamp || l.timestamp } : l))
+        : trimLines([...prev, { id, speaker: "Giảng viên", timestamp: "", ...patch }]),
     );
 
-  const setLineText = (
-    setter: React.Dispatch<React.SetStateAction<TranScript[]>>,
-    id: string,
-    text: string,
-    timestamp = "",
-  ) =>
-    setter((prev) =>
-      prev.some((l) => l.id === id)
-        ? prev.map((l) => (l.id === id ? { ...l, text } : l))
-        : trimLines([...prev, { id, speaker: "Giảng viên", text, timestamp }]),
-    );
-
-  const handleServerMessage = (data: FinalMsg | TranslationMsg | ResultMsg | HistoryMsg) => {
+  const handleServerMessage = (data: FinalMsg | TranslationMsg | ResultMsg | HistoryMsg | OverloadMsg) => {
     if (data.type === "history") {
       data.items.forEach(handleServerMessage);
       return;
     }
+    if (data.type === "overload") {
+      setCaptionNotice({ kind: "overload", dropped: data.dropped });
+      return;
+    }
+    const id = `seg-${data.segment_id}`;
     if (data.type === "final") {
-      const id = `seg-${data.segment_id}`;
       const [src, dst] =
         data.source_lang === "en" ? [setEnTrans, setVnTrans] : [setVnTrans, setEnTrans];
-      addLine(src, id, data.original_text, data.timestamp);
-      if (!data.mono) addLine(dst, id, PENDING, data.timestamp);
+      upsertLine(src, id, { text: data.original_text, timestamp: data.timestamp, original: true });
+      if (!data.mono) upsertLine(dst, id, { text: PENDING, timestamp: data.timestamp, original: false });
+      const spoken = data.language_mismatch;
+      setCaptionNotice((prev) => spoken
+        ? { kind: "mismatch", spoken }
+        : prev?.kind === "mismatch" ? null : prev);
     } else if (data.type === "translation") {
       if (data.mono) return;
-      const id = `seg-${data.segment_id}`;
-      setLineText(
-        data.target_lang === "vi" ? setVnTrans : setEnTrans,
-        id,
-        data.translated_text || PENDING,
-      );
+      const failed = !!data.translation_error || !data.translated_text;
+      upsertLine(data.target_lang === "vi" ? setVnTrans : setEnTrans, id,
+        { text: data.translated_text || "", failed, original: false });
     } else if (data.type === "result") {
-      const id = `seg-${data.segment_id}`;
       const [src, dst] =
         data.source_lang === "en" ? [setEnTrans, setVnTrans] : [setVnTrans, setEnTrans];
-      addLine(src, id, data.original_text, data.timestamp);
-      if (data.translated_text) addLine(dst, id, data.translated_text, data.timestamp);
+      upsertLine(src, id, { text: data.original_text, timestamp: data.timestamp, original: true });
+      // Bản ghi lịch sử không có bản dịch = dịch lỗi lúc đó: vẫn giữ hàng, báo "không dịch được".
+      upsertLine(dst, id, {
+        text: data.translated_text || "", timestamp: data.timestamp, original: false,
+        failed: !!data.translation_error || !data.translated_text,
+      });
     }
   };
 
@@ -394,6 +401,7 @@ function RoomApp({ embedded }: { embedded: boolean }) {
 
   const changeSpeechLang = (value: SpeechLang) => {
     setSpeechLang(value);
+    setCaptionNotice((prev) => (prev?.kind === "mismatch" ? null : prev));
     speechLangRef.current = value;
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ action: "set_language", language: value }));
@@ -479,6 +487,8 @@ function RoomApp({ embedded }: { embedded: boolean }) {
       sessionId={sessionId}
       enTrans={enTrans}
       vnTrans={vnTrans}
+      captionNotice={captionNotice}
+      onDismissCaptionNotice={() => setCaptionNotice(null)}
       speechLang={speechLang}
       onSpeechLang={changeSpeechLang}
       onMic={handleMicToggle}

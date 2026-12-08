@@ -11,8 +11,11 @@ import QAToast from "../../components/room/QAToast/QAToast";
 type CaptionMessage =
   | { type: "history"; items?: CaptionMessage[] }
   | { type: "final"; segment_id: number; source_lang: string; original_text: string; timestamp: string }
-  | { type: "translation"; segment_id: number; target_lang: string; translated_text: string }
-  | { type: "result"; segment_id: number; source_lang: string; target_lang: string; original_text: string; translated_text: string; timestamp: string };
+  | { type: "translation"; segment_id: number; target_lang: string; translated_text: string; translation_error?: boolean }
+  | { type: "result"; segment_id: number; source_lang: string; target_lang: string; original_text: string; translated_text: string | null; timestamp: string; translation_error?: boolean };
+
+/** Một câu phụ đề: `src` là ngôn ngữ giảng viên nói (lời gốc), `failed` = không dịch được. */
+type CaptionLine = { id: number; en: string; vi: string; time: string; src?: "en" | "vi"; failed?: boolean };
 
 interface QuestionItem {
   id: string;
@@ -117,7 +120,7 @@ export default function StudentClassroom() {
   const [questionText, setQuestionText] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [successNotif, setSuccessNotif] = useState(false);
-  const [transcripts, setTranscripts] = useState<Array<{ id: number; en: string; vi: string; time: string }>>([]);
+  const [transcripts, setTranscripts] = useState<CaptionLine[]>([]);
   const [answers, setAnswers] = useState<AnswerOutput[]>([]);
   const [viewMode, setViewMode] = useState<"transcript" | "qa">("transcript");
 
@@ -161,7 +164,7 @@ export default function StudentClassroom() {
     const wsUrl = aiWsUrl("/api/v1/ws/live-translate", { role: "viewer", progressive: 1 });
     const ws = aiWebSocket(wsUrl);
 
-    const upsertLine = (id: number, patch: Partial<{ en: string; vi: string; time: string }>) =>
+    const upsertLine = (id: number, patch: Partial<Omit<CaptionLine, "id">>) =>
       setTranscripts((prev) => {
         const i = prev.findIndex((t) => t.id === id);
         if (i === -1) return [...prev, { id, en: "", vi: "", time: "", ...patch }];
@@ -178,14 +181,20 @@ export default function StudentClassroom() {
       if (data.type === "final") {
         upsertLine(data.segment_id, {
           [data.source_lang === "en" ? "en" : "vi"]: data.original_text,
+          src: data.source_lang === "en" ? "en" : "vi",
           time: data.timestamp,
         });
       } else if (data.type === "translation") {
-        upsertLine(data.segment_id, { [data.target_lang === "en" ? "en" : "vi"]: data.translated_text });
+        upsertLine(data.segment_id, {
+          [data.target_lang === "en" ? "en" : "vi"]: data.translated_text,
+          failed: !!data.translation_error || !data.translated_text,
+        });
       } else if (data.type === "result") {
         upsertLine(data.segment_id, {
           [data.source_lang === "en" ? "en" : "vi"]: data.original_text,
-          [data.target_lang === "en" ? "en" : "vi"]: data.translated_text,
+          [data.target_lang === "en" ? "en" : "vi"]: data.translated_text ?? "",
+          src: data.source_lang === "en" ? "en" : "vi",
+          failed: !!data.translation_error || !data.translated_text,
           time: data.timestamp,
         });
       }
@@ -377,13 +386,20 @@ export default function StudentClassroom() {
               <small>{t("Phụ đề song ngữ sẽ hiển thị trực tiếp tại đây.", "Live bilingual captions will appear here.")}</small>
             </div>
           ) : (
-            transcripts.map((t) => (
-              <div key={t.id} style={{ background: "#1e293b", padding: "10px 14px", borderRadius: "8px", borderLeft: "3px solid #38bdf8", wordBreak: "break-word" }}>
-                <div style={{ fontSize: "14px", color: "#f1f5f9", marginBottom: "4px" }}>{t.en}</div>
-                <div style={{ fontSize: "13px", color: "#94a3b8" }}>{t.vi}</div>
-                <div style={{ fontSize: "10px", color: "#64748b", textAlign: "right", marginTop: "4px" }}>{t.time}</div>
-              </div>
-            ))
+            transcripts.map((line) => {
+              // Lời gốc (ngôn ngữ giảng viên nói) ở trên, chữ sáng; bản dịch ở dưới, chữ mờ.
+              const original = line.src === "vi" ? line.vi : line.en;
+              const translated = line.src === "vi" ? line.en : line.vi;
+              return (
+                <div key={line.id} style={{ background: "#1e293b", padding: "10px 14px", borderRadius: "8px", borderLeft: "3px solid #38bdf8", wordBreak: "break-word" }}>
+                  <div style={{ fontSize: "14px", color: "#f1f5f9", marginBottom: "4px" }}>{original}</div>
+                  <div style={{ fontSize: "13px", color: line.failed ? "#fcd34d" : "#94a3b8", fontStyle: line.failed ? "italic" : undefined }}>
+                    {line.failed ? t("(Không dịch được câu này)", "(Could not translate this line)") : translated}
+                  </div>
+                  <div style={{ fontSize: "10px", color: "#64748b", textAlign: "right", marginTop: "4px" }}>{line.time}</div>
+                </div>
+              );
+            })
           )}
           <div ref={bottomRef} />
         </main>

@@ -387,10 +387,11 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
             </span>}
           </div>
           {showEn && showVi && (lastEn || lastVi) ? <div className="text-sm break-words">
-            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={t("Giảng viên (EN)", "Lecturer (EN)")} viLabel={t("Phụ đề (VI)", "Caption (VI)")} empty="" />
+            {/* Giảng viên có thể nói tiếng Việt hoặc tiếng Anh: nhãn theo ngôn ngữ, ô lời gốc có dấu "Gốc". */}
+            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={t("Tiếng Anh (EN)", "English (EN)")} viLabel={t("Tiếng Việt (VI)", "Vietnamese (VI)")} empty="" />
           </div> : <div className="space-y-1 text-sm break-words">
-            {showEn && lastEn && <div><strong className="text-blue-300">{t("Giảng viên", "Lecturer")} (EN):</strong><CaptionScroll items={enTrans} empty="" /></div>}
-            {showVi && lastVi && <div className="text-emerald-300"><strong>{t("Phụ đề", "Caption")} (VI):</strong><CaptionScroll items={vnTrans} empty="" /></div>}
+            {showEn && lastEn && <div><strong className="text-blue-300">{t("Tiếng Anh", "English")} (EN):</strong><CaptionScroll items={enTrans} empty="" /></div>}
+            {showVi && lastVi && <div className="text-emerald-300"><strong>{t("Tiếng Việt", "Vietnamese")} (VI):</strong><CaptionScroll items={vnTrans} empty="" /></div>}
             {!(showEn && lastEn) && !(showVi && lastVi) && <p className="text-slate-400">{t("Đang chờ phụ đề…", "Waiting for captions…")}</p>}
           </div>}
         </section>

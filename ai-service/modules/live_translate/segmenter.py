@@ -3,7 +3,9 @@ segmenter.py (modules/live_translate)
 =======================================
 Cắt luồng PCM 16 kHz thành CÂU NÓI (utterance) theo khung 50 ms:
 - Giữ pre-roll 300 ms bảo toàn phụ âm đầu câu.
-- Mặc định ưu tiên phản hồi nhanh: cắt sau 250 ms lặng, hoặc nhịp nghỉ 150 ms sau 1.8 s.
+- Mặc định: cắt sau 250 ms lặng, hoặc nhịp nghỉ 200 ms sau 2.4 s; nói liền tối đa 4.5 s.
+  (Bản cũ 150 ms sau 1.8 s / tối đa 3.2 s chẻ câu tiếng Việt dài thành mảnh 2-3 từ, NLLB dịch từng mảnh
+  không ngữ cảnh nên sai trật tự câu; 4.5 s vẫn giữ độ trễ chữ đầu tiên <= 5 s.)
 - Đặt STT_SILENCE_MS để chọn khoảng nghỉ cố định và tắt nhánh cắt sớm.
 - Tự học nền ồn thích nghi bằng thống kê phân vị (p25) tới mức ồn cao (RMS ≤ 0.085) để không bị kẹt
   bắn tiếng ồn rỗng lên GPU và giữ nguyên khả năng cắt câu khi phòng giảng ồn.
@@ -46,7 +48,7 @@ def _env_float(name: str, default: float, low: float, high: float) -> float:
 
 
 def default_max_utterance_s() -> float:
-    return _env_float("STT_MAX_UTTERANCE_S", 3.2, 1.5, 15.0)
+    return _env_float("STT_MAX_UTTERANCE_S", 4.5, 1.5, 15.0)
 
 
 def default_silence_frames() -> int:
@@ -203,7 +205,7 @@ class UtteranceSegmenter:
 
         total = len(self._frames) * FRAME_SAMPLES
         req = self._silence_steps
-        if not self._explicit_silence_env and total >= int(SAMPLE_RATE * 1.8) and self._speech >= 6 and self._silence >= 3:
+        if not self._explicit_silence_env and total >= int(SAMPLE_RATE * 2.4) and self._speech >= 6 and self._silence >= 4:
             return self._drop() if self._is_stationary_noise() else self._emit_all()
         # Câu thông thường (>= 200ms tiếng nói) + nghỉ đủ ngưỡng -> xuất câu.
         if self._speech >= 4 and self._silence >= req:

@@ -71,7 +71,8 @@ def repair_homoglyphs(text: str) -> str:
     )
 
 
-_GARBAGE_LATIN = re.compile(r"[þÞßæÆøØðÐ×÷¿¡\ufffd]")
+# Không chứa × ÷: Whisper ghi đúng ký hiệu này khi giảng toán ("3 × 4 bằng 12").
+_GARBAGE_LATIN = re.compile(r"[þÞßæÆøØðÐ¿¡\ufffd]")
 
 # Nhãn âm thanh nền Whisper hay tự chèn khi có nhạc/tạp âm/im lặng
 _SOUND_TAGS = re.compile(
@@ -119,15 +120,15 @@ _STANDALONE_ARTIFACT_WORDS = {"picture", "image", "photo", "video", "pictures", 
 # Chặn TUYỆT ĐỐI nếu cả câu chỉ khớp đúng mẫu này (không phụ thuộc no_speech_prob/avg_logprob).
 # Câu giảng thật dài hơn (VD: "Cảm ơn em đã hỏi về deadlock") vẫn được giữ nguyên.
 _BLOCKED_STANDALONE_PHRASES = {
-    "i'm not", "i am not", "i see the light", "i'm coming", "i am coming",
+    "i see the light", "i'm coming", "i am coming",
     "i'm cold", "i'm single", "that is so", "big way", "big big way",
-    "welcome back", "the end", "storm meeting done",
+    "storm meeting done",
     "music", "silence", "applause", "laughter", "laughing", "cheering",
-    "noise", "background noise", "inaudible", "watching", "subtitles",
+    "noise", "background noise", "inaudible", "subtitles",
     "cough", "coughing", "cough cough", "sigh", "sighing", "clapping", "breathing", "static", "achoo",
     "âm nhạc", "nhạc", "tiếng nhạc", "im lặng", "tiếng ồn", "tiếng nhiễu", "nhiễu",
     "tiếng cười", "cười", "vỗ tay", "tiếng vỗ tay", "tiếng ho", "thở dài", "tiếng thở dài",
-    "không nghe rõ", "không rõ",
+    "không nghe rõ",  # nhãn kiểu [inaudible]
     "thanks for watching", "thank you for watching", "thank you for listening", "thanks for listening",
     "please subscribe", "don't forget to subscribe",
 }
@@ -141,6 +142,9 @@ _SILENCE_PHRASES = {
     "bye", "bye bye", "bye now", "goodbye", "bye guys", "bye son",
     "you", "you know", "i know", "see you next time", "see you later",
     "uh", "um", "hmm", "hm", "oh", "ah", "so", "hey",
+    # Có thể là lời giảng thật (quay lại sau giờ nghỉ, trả lời ngắn): chỉ chặn khi độ tin cậy thấp
+    "welcome back", "the end", "i'm not", "i am not", "watching",
+    "không rõ", "ừ", "à", "ừ ừ",
     "cảm ơn", "cám ơn", "cam on", "cảm ơn các bạn", "cám ơn các bạn", "cam on cac ban",
     "cảm ơn các bạn rất nhiều", "cám ơn các bạn rất nhiều", "rất cảm ơn các bạn",
     "rất cám ơn các bạn", "cảm ơn mọi người", "cám ơn mọi người",
@@ -237,6 +241,22 @@ def normalize_text(text: str) -> str:
     return _WS.sub(" ", unicodedata.normalize("NFC", text or "")).strip()
 
 
+# "một.Câu hai" -> "một. Câu hai": chỉ tách khi sau dấu là một TỪ viết hoa chữ đầu (Hoa + thường).
+# Không tách viết tắt/tên kỹ thuật toàn hoa (Node.JS, U.S.A), đuôi file/miền (main.Py, ASP.Net)
+# hay tên miền nhiều phần (www.Google.com: từ còn nối tiếp bằng "." hoặc "/"). `++` không cho lùi để né điều kiện.
+_SENTENCE_JOIN = re.compile(r"(?<=\w)([:.])([^\W\d_]++)(?![./]\w)")
+_FILE_SUFFIXES = {"py", "js", "ts", "jsx", "tsx", "net", "io", "com", "vn", "org", "edu", "java", "md", "json",
+                  "html", "css", "txt", "csv", "pdf", "exe", "sql", "cpp", "go", "rs", "kt", "ai", "dev", "app"}
+
+
+def _split_joined_sentence(m: re.Match) -> str:
+    word = m.group(2)
+    capitalized = len(word) >= 2 and word[0].isupper() and word[1:].islower()
+    if (capitalized and word.lower() not in _FILE_SUFFIXES) or _VI_DIACRITICS.search(word):
+        return f"{m.group(1)} {word}"
+    return m.group(0)
+
+
 def clean_transcript_text(text: str) -> str:
     """NFC, bỏ nhãn tạp âm [Music]/♪, dọn dấu câu lỗi/mồ côi, viết hoa đầu câu (giữ Node.js, URL, 10:30)."""
     s = _SOUND_TAGS.sub(" ", text or "")
@@ -250,7 +270,7 @@ def clean_transcript_text(text: str) -> str:
     # Chèn khoảng trắng sau dấu câu nhưng bảo toàn tên file/domain (Node.js, main.py), số thập phân (3.14), URL/giờ (10:30, http://)
     s = re.sub(r"([,!\?;])([^\s0-9])", r"\1 \2", s)
     s = re.sub(r"(?<!\w)\.([^\s0-9\.])", r". \1", s)
-    s = re.sub(r"([:\.])(?=\s*[A-ZÀ-Ỹ])", r"\1 ", s)
+    s = _SENTENCE_JOIN.sub(_split_joined_sentence, s)
     # Xoá dấu câu mồ côi ở đầu chuỗi
     s = re.sub(r"^[,.;:!?\-–—\s]+", "", s)
     s = _WS.sub(" ", s).strip()
@@ -259,6 +279,10 @@ def clean_transcript_text(text: str) -> str:
     if not re.match(r"^(?:https?://|www\.)", s, re.IGNORECASE):
         s = re.sub(r"(^|[.!?]\s+)([^\W\d_])", lambda m: m.group(1) + m.group(2).upper(), s, flags=re.UNICODE)
     return s
+
+
+# Từ nhấn mạnh hay được nói lặp 3 lần thật; vòng lặp decoder (>= 4 lần) vẫn bị is_decoder_loop chặn.
+_EMPHASIS_WORDS = {"rất", "quá", "lắm", "thật", "cực", "very", "really", "so"}
 
 
 def _tok(t: str) -> str:
@@ -287,7 +311,8 @@ def remove_repeated_phrases(text: str) -> str:
                 while j + plen <= n and [_tok(tokens[j + k]) for k in range(plen)] == phrase:
                     repeats += 1
                     j += plen
-                if (plen == 1 and repeats >= 3) or (plen > 1 and repeats >= 2):
+                single_limit = 4 if plen == 1 and phrase[0] in _EMPHASIS_WORDS else 3
+                if (plen == 1 and repeats >= single_limit) or (plen > 1 and repeats >= 2):
                     out.extend(tokens[i : i + plen])
                     i, matched, changed = j, True, True
                     break
@@ -363,7 +388,8 @@ def is_hallucination(
         normalized, low_confidence=no_speech_prob > NO_SPEECH_LIMIT or avg_logprob < LOGPROB_LIMIT
     ):
         return True
-    if re.search(r"\b(\w+)(?:\s+\1\b){2,}", normalized):  # "live live live"
+    triple = re.search(r"\b(\w+)(?:\s+\1\b){2,}", normalized)  # "live live live"
+    if triple and not (triple.group(1) in _EMPHASIS_WORDS and not re.search(r"\b(\w+)(?:\s+\1\b){3,}", normalized)):
         return True
     # "aaaaaa", "hmmmmm" — chỉ xét CHỮ CÁI để không chặn nhầm số như "100000"
     if re.search(r"([^\W\d_])\1{4,}", normalized, flags=re.UNICODE):
@@ -371,7 +397,10 @@ def is_hallucination(
     words = normalized.split()
     # Chặn chuỗi cảm thán 1 âm tiết rác do tiếng thở/nhiễu (VD: "Ú, ơ.", "Ý, ạ.", "Ú, ú.")
     alpha_words = re.findall(r"[^\W\d_]+", normalized, flags=re.UNICODE)
-    if alpha_words and all(len(w) <= 1 for w in alpha_words) and not _MATH_OR_DIGIT.search(normalized):
+    if (
+        alpha_words and all(len(w) <= 1 for w in alpha_words) and not _MATH_OR_DIGIT.search(normalized)
+        and " ".join(alpha_words) not in _SILENCE_PHRASES
+    ):
         return True
     # Chặn tiếng ho / hắng giọng / còi hú bị phiên âm thành từ lặp tượng thanh ("Cơ cơ", "Cough cough", "Ups. Ups.")
     if 2 <= len(alpha_words) <= 4 and alpha_words[0] in _COUGH_ROOTS:
@@ -422,14 +451,36 @@ def is_filler_phrase(text: str) -> bool:
     return b in _SILENCE_PHRASES or bool(_GREETING_FILLER_RE.match(b))
 
 
-def should_drop_filler(text: str, *, rms: float, recent_texts: Iterable[str] = (), min_rms: float = 0.02) -> bool:
+# Câu đáp ngắn giảng viên hay nói lặp thật ("Okay... okay", "Vâng, vâng"): lặp lại vẫn giữ nếu Whisper chắc chắn.
+_ACK_WORDS = {"ok", "okay", "yes", "yeah", "no", "vâng", "dạ", "ừ", "à", "all right", "alright"}
+
+
+def _confident(no_speech_prob: float | None, avg_logprob: float | None) -> bool:
+    return (
+        no_speech_prob is not None and avg_logprob is not None
+        and no_speech_prob <= 0.10 and avg_logprob >= -0.35
+    )
+
+
+def should_drop_filler(
+    text: str,
+    *,
+    rms: float,
+    recent_texts: Iterable[str] = (),
+    min_rms: float = 0.02,
+    no_speech_prob: float | None = None,
+    avg_logprob: float | None = None,
+) -> bool:
     """Chặn cụm xã giao khi (a) đoạn âm thanh quá nhỏ để là lời nói thật, hoặc (b) đúng cụm đó vừa xuất hiện
-    gần đây (Whisper lặp "thank you" liên tục trên nền ồn). Câu giảng dài chứa "cảm ơn" không bị ảnh hưởng."""
+    gần đây (Whisper lặp "thank you" liên tục trên nền ồn). Câu giảng dài chứa "cảm ơn" không bị ảnh hưởng.
+    Ngoại lệ (b): câu đáp ngắn (okay, vâng...) lặp lại khi Whisper rất chắc chắn."""
     if not is_filler_phrase(text):
         return False
     if rms < min_rms:
         return True
     bare = _bare(text)
+    if bare in _ACK_WORDS and _confident(no_speech_prob, avg_logprob):
+        return False
     return any(_bare(previous) == bare for previous in recent_texts)
 
 
@@ -447,9 +498,32 @@ def _strip_accents(s: str) -> str:
     return stripped.replace("đ", "d").replace("Đ", "D")
 
 
+# Từ chức năng tiếng Anh dùng RIÊNG cho luật "câu tiếng Anh có tên riêng tiếng Việt" (không đưa vào _EN_STOPWORDS
+# vì "to", "a"... trùng từ tiếng Việt không dấu ở nhánh câu không dấu).
+_EN_FUNCTION_WORDS = _EN_STOPWORDS | {
+    "to", "it", "of", "in", "on", "at", "a", "an", "be", "do", "does", "did", "my", "his", "her", "its",
+    "by", "as", "if", "or", "then", "than", "there", "here", "now", "please", "before", "after", "next",
+    "week", "mr", "mrs", "ms", "dr", "visit", "send", "present", "project", "is",
+}
+
+
+def _english_with_vietnamese_names(text: str) -> bool:
+    """Câu tiếng Anh nhắc tên người/địa danh Việt ("Today Mr. Nguyễn will present the project"):
+    dưới một nửa số từ mang dấu tiếng Việt và có >= 2 từ chức năng tiếng Anh."""
+    words = re.findall(r"[^\W\d_]+", normalize_text(text), flags=re.UNICODE)
+    if len(words) < 3:
+        return False
+    accented = sum(1 for w in words if _VI_DIACRITICS.search(w))
+    function_words = sum(1 for w in words if w.lower() in _EN_FUNCTION_WORDS)
+    return accented * 2 < len(words) and function_words >= 2
+
+
 def decide_language(text: str, whisper_lang: str | None = None, whisper_prob: float = 0.0) -> str:
-    """Trả về "vi" hoặc "en". Ưu tiên dấu đặc trưng tiếng Việt; kiểm tra từ vựng khi câu không dấu."""
+    """Trả về "vi" hoặc "en". Ưu tiên dấu đặc trưng tiếng Việt; kiểm tra từ vựng khi câu không dấu.
+    Ngoại lệ: câu tiếng Anh chỉ có tên riêng tiếng Việt vẫn là "en" (nếu không sẽ bị dịch ngược chiều)."""
     del whisper_prob
+    if _VI_DIACRITICS.search(text or "") and _english_with_vietnamese_names(text):
+        return "en"
     if _VI_SPECIFIC.search(text or ""):
         return "vi"
     if _VI_DIACRITICS.search(text or ""):
@@ -467,6 +541,25 @@ def decide_language(text: str, whisper_lang: str | None = None, whisper_prob: fl
     if whisper_lang in ("en", "vi"):
         return whisper_lang
     return "vi" if has_vi else "en"
+
+
+def forced_language_mismatch(text: str, forced_lang: str | None) -> str | None:
+    """Trả về ngôn ngữ thật ("vi"/"en") khi văn bản RÕ RÀNG là ngôn ngữ còn lại so với nút giảng viên đã chọn;
+    None nếu khớp hoặc không chắc. Chỉ dựa vào bằng chứng mạnh để không nhảy ngôn ngữ vì tên riêng/thuật ngữ:
+    - chọn EN mà >= một nửa số từ mang dấu tiếng Việt, trong đó >= 2 từ có dấu RIÊNG tiếng Việt
+      (ă â đ ê ô ơ ư, thanh hỏi/ngã/nặng...) để không nhầm tiếng Pháp/TBN -> "vi";
+    - chọn VI mà không có dấu tiếng Việt nào, >= 3 từ và >= 2 từ chức năng tiếng Anh -> "en"."""
+    words = re.findall(r"[^\W\d_]+", normalize_text(text), flags=re.UNICODE)
+    if forced_lang == "en":
+        accented = sum(1 for w in words if _VI_DIACRITICS.search(w))
+        specific = sum(1 for w in words if _VI_SPECIFIC.search(w))
+        return "vi" if specific >= 2 and accented * 2 >= len(words) else None
+    if forced_lang == "vi":
+        if _VI_DIACRITICS.search(text or "") or len(words) < 3:
+            return None
+        lowered = {w.lower().replace("'", "") for w in words}
+        return "en" if len(lowered & _EN_STOPWORDS) >= 2 and not (lowered & _VI_UNACCENTED) else None
+    return None
 
 
 _TRAILING_NOISE = re.compile(
@@ -493,7 +586,7 @@ def verify_and_clean_stt(
     rms: float = 0.0,
     forced_lang: str | None = None,
     recent_texts: Iterable[str] = (),
-    min_filler_rms: float = 0.02,
+    min_filler_rms: float = 0.01,
 ) -> str:
     """Chuỗi hậu kiểm hợp nhất cho mọi điểm gọi STT (WS giảng viên, POST mic sinh viên, CLI stt_main)."""
     raw_text = getattr(result, "text", None) if result is not None else None
@@ -513,7 +606,9 @@ def verify_and_clean_stt(
     ):
         return ""
     recent_list = list(recent_texts)
-    if should_drop_filler(text, rms=rms, recent_texts=recent_list, min_rms=min_filler_rms):
+    if should_drop_filler(
+        text, rms=rms, recent_texts=recent_list, min_rms=min_filler_rms, no_speech_prob=nsp, avg_logprob=lp
+    ):
         return ""
     if recent_list and len(text.split()) <= 5 and (nsp > 0.15 or lp < -0.45):
         norm_key = _bare(text)

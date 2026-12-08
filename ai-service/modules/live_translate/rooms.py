@@ -20,6 +20,7 @@ from fastapi import WebSocket
 logger = logging.getLogger("classbridge.rooms")
 
 HISTORY_LIMIT = 50
+PENDING_PERSIST_LIMIT = 500  # phụ đề chờ ghi DB khi Flask chưa nạp được phòng
 MAX_ROOMS = 200
 SEND_TIMEOUT_SECONDS = 2.5
 
@@ -39,10 +40,21 @@ class Room:
     t0: float | None = None
     hydrated: bool = False
     order_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Phụ đề phát ra khi phòng CHƯA hydrate (Flask lỗi): giữ lại để ghi bù khi Flask hồi phục
+    pending_persist: deque = field(default_factory=lambda: deque(maxlen=PENDING_PERSIST_LIMIT))
+    # Bộ đếm chunk_index ghi DB, tách khỏi seq hiển thị: cấp số LÚC GHI (bản dịch ghi theo đúng thứ tự nói nhờ
+    # order_lock) nên câu ghi bù sau sự cố Flask không bị đánh số sau các câu nói muộn hơn. hydrate_room đặt giá trị đầu.
+    persist_seq: int | None = None
 
     def next_segment_id(self) -> int:
         self.seq += 1
         return self.seq
+
+    def next_persist_index(self) -> int:
+        if self.persist_seq is None:
+            self.persist_seq = self.seq
+        self.persist_seq += 1
+        return self.persist_seq
 
 
 class RoomRegistry:

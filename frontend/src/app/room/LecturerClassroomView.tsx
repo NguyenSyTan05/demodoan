@@ -13,7 +13,7 @@ import Link from "next/link";
 import { Camera, ChevronLeft, ChevronRight, FileUp, ListChecks, Lock, MessageSquare, Mic, MonitorUp, PenTool, Presentation, Sparkles, Users, X } from "lucide-react";
 import { aiFetch } from "@/lib/ai";
 import api from "@/services/api";
-import type { TranScript } from "@/types";
+import type { CaptionNotice, TranScript } from "@/types";
 import { control, primary, StageVideo } from "./LiveClassroomView";
 import { LecturerPollStage, LecturerQuickPoll, type LecturerPoll } from "./LecturerQuickPoll";
 import { useRoomMedia } from "./useRoomMedia";
@@ -39,6 +39,9 @@ interface Props {
   sessionId: string;
   enTrans: TranScript[];
   vnTrans: TranScript[];
+  /** Cảnh báo phụ đề: máy chủ bỏ câu vì quá tải, hoặc giảng viên đang nói khác ngôn ngữ đã chọn. */
+  captionNotice?: CaptionNotice | null;
+  onDismissCaptionNotice?: () => void;
   speechLang: "auto" | "en" | "vi";
   onSpeechLang: (value: Props["speechLang"]) => void;
   onMic: (isMuted: boolean) => Promise<boolean>;
@@ -102,7 +105,7 @@ export default function LecturerClassroomView(props: Props) {
   return <LecturerRoom {...props} session={session} />;
 }
 
-function LecturerRoom({ session, enTrans, vnTrans, speechLang, onSpeechLang, onMic, onExit }: Props & { session: Session }) {
+function LecturerRoom({ session, enTrans, vnTrans, captionNotice, onDismissCaptionNotice, speechLang, onSpeechLang, onMic, onExit }: Props & { session: Session }) {
   const sid = session.id;
   const path = apiRoot + encodeURIComponent(sid);
   const quickPath = path + "/quick-questions";
@@ -459,8 +462,15 @@ function LecturerRoom({ session, enTrans, vnTrans, speechLang, onSpeechLang, onM
   const hasActiveShare = !!media.presenter;
   const participantCount = isOnline && media.ready ? media.studentCount : session.studentCount;
   // Đã chọn ngôn ngữ nói thì chỉ hiện cột đó; chỉ "Tự động" mới cho xem song song.
+  // Cột nào cũng có thể là lời gốc hoặc bản dịch (tùy ngôn ngữ giảng viên nói) nên trạng thái chỉ nói có/chưa có phụ đề.
   const englishCaptionStatus = lastEn ? t("Đã nhận", "Received") : t("Đang chờ", "Waiting");
-  const vietnameseCaptionStatus = lastVi ? t("Đã dịch", "Translated") : t("Đang chờ", "Waiting");
+  const vietnameseCaptionStatus = lastVi ? t("Đã nhận", "Received") : t("Đang chờ", "Waiting");
+  const captionNoticeText = !captionNotice ? "" : captionNotice.kind === "overload"
+    ? t(`Máy chủ đang quá tải: đã bỏ ${captionNotice.dropped} câu chưa kịp nhận dạng. Hãy nói chậm lại hoặc ngắt câu.`,
+      `Server overloaded: ${captionNotice.dropped} unrecognised utterance(s) were dropped. Please slow down or pause between sentences.`)
+    : captionNotice.spoken === "en"
+      ? t("Có vẻ bạn đang nói tiếng Anh nhưng đang chọn VI. Chọn EN hoặc ALL để dịch đúng.", "You seem to be speaking English while VI is selected. Choose EN or ALL for correct translation.")
+      : t("Có vẻ bạn đang nói tiếng Việt nhưng đang chọn EN. Chọn VI hoặc ALL để dịch đúng.", "You seem to be speaking Vietnamese while EN is selected. Choose VI or ALL for correct translation.");
   const showingImportedMaterial = !slideClosed && !media.stream && slides.total === 0 && !!material;
   const previewSrc = material?.previewUrl?.startsWith("/")
     ? (preview.fileId === material.fileId ? preview.src : "")
@@ -521,9 +531,16 @@ function LecturerRoom({ session, enTrans, vnTrans, speechLang, onSpeechLang, onM
             </span>}
             <Link href={"/giangvien/classroom/" + encodeURIComponent(sid)} className={primary + " sm:ml-auto"}><Sparkles size={15} /> {t("Tóm tắt AI Scription", "AI summary")}</Link>
           </div>
+          {captionNoticeText && <div role="status" className="mb-2 flex items-start gap-2 rounded-xl border border-amber-700 bg-amber-950/60 px-3 py-2 text-xs text-amber-200">
+            <span className="flex-1">{captionNoticeText}</span>
+            {onDismissCaptionNotice && <button type="button" onClick={onDismissCaptionNotice} aria-label={t("Đóng thông báo", "Dismiss")}
+              className="cursor-pointer rounded p-0.5 hover:bg-amber-900"><X size={14} aria-hidden /></button>}
+          </div>}
           <div className="text-sm">
-            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={speechLang === "vi" ? t("Bản dịch (EN)", "Translation (EN)") : speechLang === "en" ? t("Lời gốc (EN)", "Original (EN)") : t("Tiếng Anh (EN)", "English (EN)")}
-              viLabel={speechLang === "vi" ? t("Lời gốc (VI)", "Original (VI)") : speechLang === "en" ? t("Bản dịch (VI)", "Translation (VI)") : t("Tiếng Việt (VI)", "Vietnamese (VI)")}
+            {/* Nhãn cột theo NGÔN NGỮ; ô nào là lời gốc được đánh dấu "Gốc" theo từng câu, nên đổi EN/VI/ALL giữa buổi
+                không làm sai nhãn các câu cũ. */}
+            <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={t("Tiếng Anh (EN)", "English (EN)")}
+              viLabel={t("Tiếng Việt (VI)", "Vietnamese (VI)")}
               enBadge={englishCaptionStatus} viBadge={vietnameseCaptionStatus} empty={t("Chưa có phụ đề. Bật mic và bắt đầu nói.", "No captions yet. Turn on the mic and start speaking.")} />
           </div>
         </section>

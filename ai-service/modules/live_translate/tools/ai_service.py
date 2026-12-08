@@ -71,7 +71,7 @@ class AiService:
         if src_lang not in self.nllb_lang_map or tgt_lang not in self.nllb_lang_map:
             raise ValueError("Only English and Vietnamese are supported")
         if self.nllb_tokenizer is None or self.nllb_model is None:
-            return ""
+            raise RuntimeError("Translation model is not loaded")
 
         import torch
 

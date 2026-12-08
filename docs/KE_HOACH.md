@@ -167,4 +167,19 @@ Hiện trạng: số đúng và 3 số nhiễu lấy trong khoảng **-100..100*
 
 - [ ] Xử lý 7 mục tô đỏ trong góp ý của Duyên (room không vào được, PPT, phóng to, bút, tiếng Anh trong room, kéo khung câu hỏi nhanh, thu nhỏ room): `docs/Duyen_plan.md` (bản chỉnh sửa được; có bản `docs/Duyen_plan.docx`) — 2026-12-02, chờ người dùng điền mục "Ghi chú của bạn"
 
+### Rà soát luồng phụ đề EN/VI (2026-12-08, Claude rà theo yêu cầu) — đã code + test pass, chờ commit
+Test hồi quy: `ai-service/modules/live_translate/test_audit_fixes.py`.
+- [ ] 1. Phụ đề sinh viên ghi nhãn cố định "Giảng viên (EN)/Phụ đề (VI)" → nhãn theo ngôn ngữ + dấu "Gốc" từng câu
+- [ ] 2. Dịch lỗi / NLLB chưa nạp làm phụ đề treo "…" mãi → cờ `translation_error`, giao diện hiện "Không dịch được"
+- [ ] 3. Câu thật bị chặn tuyệt đối ("Welcome back.", "The end.", "Không rõ.", "Ừ.", "3 × 4 bằng 12") → chỉ chặn khi độ tin cậy thấp
+- [ ] 4. Mic nhỏ mất lời chào thật (ngưỡng RMS 0.02 → 0.01); "Okay"/"Vâng" lặp lại rõ ràng không còn bị bỏ
+- [ ] 5. Định dạng tách "Node.JS" → "Node. JS", "U.S.A" → "U. S. A" → chỉ tách khi sau dấu là từ viết hoa chữ đầu
+- [ ] 6. Hàng phụ đề chỉ có một cột bị đẩy xuống cuối → xếp theo số thứ tự câu
+- [ ] 7. Câu bị chẻ quá ngắn khi dịch → mặc định tối đa 4.5 s (cũ 3.2 s), cắt sớm 200 ms sau 2.4 s (cũ 150 ms sau 1.8 s)
+- [ ] 8. Chọn VI/EN nhưng nói ngôn ngữ kia → giữ lựa chọn (quyết định 2a602ab), cờ `language_mismatch` nhắc giảng viên đổi nút
+- [ ] 9. Quá tải âm thầm bỏ câu → gửi `{"type":"overload"}` cho giảng viên (tối đa 1 lần/10 s), giao diện cảnh báo
+- [ ] 10. Flask lỗi đầu buổi thì phụ đề không bao giờ vào DB → hàng đợi ghi bù `pending_persist`, cấp chunk_index mới sau khi nạp phòng
+- [ ] 11. "Rất rất rất" bị rút còn "Rất"; nhãn cột giảng viên đổi theo chế độ hiện tại làm sai nhãn câu cũ
+- Còn mở (chưa sửa được triệt để): chế độ ALL với tiếng Anh giọng Việt vẫn có thể bị Whisper nhận thành tiếng Việt; một lượt STT + một lượt dịch dùng chung cho cả server (nhiều lớp cùng lúc vẫn chậm, nay chỉ được báo)
+
 _(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_

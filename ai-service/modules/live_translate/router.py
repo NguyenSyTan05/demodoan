@@ -57,6 +57,7 @@ from modules.live_translate.segmenter import UtteranceSegmenter, iter_utterances
 from modules.live_translate.speech_engine import SpeechEngine
 from modules.live_translate.text_filters import (
     decide_language,
+    forced_language_mismatch,
     remove_repeated_phrases,
     verify_and_clean_stt,
 )
@@ -68,6 +69,7 @@ router = APIRouter()
 MAX_FRAME_BYTES = 8 * 1024 * 1024
 MAX_QUEUE = 20  # số mệnh đề chờ nhận dạng; đủ rộng cho các câu ngắn liên tiếp
 MAX_PENDING_TRANSLATIONS = 20
+OVERLOAD_NOTICE_SECONDS = 10.0  # báo giảng viên tối đa 1 lần / 10 s khi phải bỏ câu vì quá tải
 LANGS = {"auto", "vi", "en"}
 _recording_slots = asyncio.Semaphore(2)
 
@@ -151,11 +153,13 @@ _RECORDINGS_DIR = Path(__file__).resolve().parents[2] / "transcripts" / "recordi
 
 
 def _filler_min_rms() -> float:
-    """Ngưỡng RMS (0..1) dưới đó một cụm xã giao bị coi là ảo giác. Chỉnh bằng STT_FILLER_MIN_RMS."""
+    """Ngưỡng RMS (0..1, đo trên âm thanh GỐC chưa khuếch đại) dưới đó một cụm xã giao bị coi là ảo giác.
+    0.01: micro laptop nói bình thường thường đạt 0.01-0.03, mức 0.02 cũ làm mất lời chào thật.
+    Chỉnh bằng STT_FILLER_MIN_RMS."""
     try:
-        return max(0.0, float(os.getenv("STT_FILLER_MIN_RMS", "0.02")))
+        return max(0.0, float(os.getenv("STT_FILLER_MIN_RMS", "0.01")))
     except ValueError:
-        return 0.02
+        return 0.01
 
 
 def _save_audio_enabled() -> bool:
@@ -189,26 +193,57 @@ def _save_utterance_wav(session: str, audio: numpy.ndarray) -> str | None:
         return None
 
 
+def _transcript_payload(
+    room: Any, segment_id: int, text: str, source: str, target: str, translated: str,
+    *, audio_seconds: float, wall_end: float, processing_ms: int,
+) -> dict:
+    start_wall = wall_end - audio_seconds
+    if room.t0 is None:
+        room.t0 = start_wall
+    start = max(0.0, start_wall - room.t0)
+    return {
+        "chunk_index": segment_id, "original_text": text, "source_lang": source, "target_lang": target,
+        "translated_text": translated or None, "start_seconds": round(start, 3),
+        "end_seconds": round(start + audio_seconds, 3), "processing_time_ms": processing_ms,
+    }
+
+
+def _flush_pending_persist(app_state: Any, room: Any) -> None:
+    """Ghi bù phụ đề phát ra lúc Flask chưa nạp được phòng, theo đúng thứ tự nói. chunk_index lấy từ
+    room.next_persist_index() (sau số lớn nhất đã lưu) để không đụng UNIQUE; segment_id trên màn hình không đổi.
+    Luôn gọi TRƯỚC khi ghi câu mới hơn để chunk_index giữ đúng thứ tự thời gian (Flask sắp theo chunk_index)."""
+    sync = getattr(app_state, "flask_sync", None)
+    if sync is None or not sync.enabled or not room.hydrated or not room.pending_persist:
+        return
+    while room.pending_persist:
+        args, kwargs = room.pending_persist.popleft()
+        payload = _transcript_payload(room, room.next_persist_index(), *args, **kwargs)
+        try:
+            sync.save_transcript(room.session, payload)
+        except Exception:
+            logger.exception("Không xếp hàng được phụ đề ghi bù")
+
+
 def _persist_transcript(
     app_state: Any, room: Any, segment_id: int, text: str, source: str, target: str, translated: str,
     *, audio_seconds: float, wall_end: float, processing_ms: int,
 ) -> None:
     """Xếp hàng ghi phụ đề (+ bản dịch) vào DB qua Flask — nền, không chặn, không bao giờ làm hỏng phụ đề.
-    chunk_index = segment_id (Room.seq, tiếp tục sau số đã lưu nhờ hydrate_room); thời gian tính theo giây
+    chunk_index = Room.next_persist_index() cấp lúc ghi (bình thường trùng segment_id; lệch sau sự cố Flask
+    để giữ đúng thứ tự nói); `segment_id` chỉ dùng cho hiển thị. Thời gian tính theo giây
     kể từ lúc bắt đầu phiên (hoặc câu đầu tiên của phòng nếu Flask không có giờ bắt đầu)."""
     sync = getattr(app_state, "flask_sync", None)
     if sync is None or not sync.enabled:
         return
+    args = (text, source, target, translated)
+    kwargs = {"audio_seconds": audio_seconds, "wall_end": wall_end, "processing_ms": processing_ms}
     try:
-        start_wall = wall_end - audio_seconds
-        if room.t0 is None:
-            room.t0 = start_wall
-        start = max(0.0, start_wall - room.t0)
-        sync.save_transcript(room.session, {
-            "chunk_index": segment_id, "original_text": text, "source_lang": source, "target_lang": target,
-            "translated_text": translated or None, "start_seconds": round(start, 3),
-            "end_seconds": round(start + audio_seconds, 3), "processing_time_ms": processing_ms,
-        })
+        if room.hydrated:
+            _flush_pending_persist(app_state, room)  # câu cũ hơn ghi trước
+            sync.save_transcript(room.session, _transcript_payload(room, room.next_persist_index(), *args, **kwargs))
+        else:
+            # Chưa nạp được phòng (Flask lỗi): chưa biết chunk_index/giờ bắt đầu thật -> ghi bù sau.
+            room.pending_persist.append((args, kwargs))
     except Exception:
         logger.exception("Không xếp hàng được phụ đề để lưu DB")
 
@@ -253,12 +288,15 @@ async def _process_utterance(
 
     # Giảng viên đã chọn VI/EN: giữ đúng ngôn ngữ đầu vào đó (không nhảy sang ngôn ngữ kia), đầu ra là ngôn ngữ còn lại.
     source = forced_lang or decide_language(text, result.language, result.language_prob)
+    # Câu RÕ RÀNG là ngôn ngữ còn lại (quên đổi nút): vẫn giữ lựa chọn, nhưng gắn cờ để giao diện giảng viên nhắc đổi nút.
+    mismatch = forced_language_mismatch(text, forced_lang)
     target = "vi" if source == "en" else "en"
     room = rooms.room(scope)
     sync = getattr(app_state, "flask_sync", None)
     if sync is not None and sync.enabled and not room.hydrated:
         await sync.hydrate_room(room, HISTORY_LIMIT)
-    persist = sync is not None and sync.enabled and room.hydrated
+    # Flask lỗi: vẫn xếp hàng chờ ghi bù (pending_persist) thay vì bỏ hẳn phụ đề khỏi DB.
+    persist = sync is not None and sync.enabled
     segment_id = room.next_segment_id()
     stamp = time.strftime("%H:%M:%S")
     stt_seconds = round(time.perf_counter() - started, 3)
@@ -272,6 +310,7 @@ async def _process_utterance(
         {
             "type": "final", "segment_id": segment_id, "original_text": text,
             "source_lang": source, "target_lang": target, "timestamp": stamp,
+            **({"language_mismatch": mismatch} if mismatch else {}),
         },
     )
 
@@ -279,13 +318,17 @@ async def _process_utterance(
     # vì NLLB vốn có model_lock; các câu còn lại chờ async, để thread trống cho STT.
     async def translate() -> None:
         async with room.order_lock:
+            failed = False
             try:
                 async with rooms.translation_slots:
                     translated = await asyncio.to_thread(ai_service.transcript_text, text, source, target)
             except Exception:
                 logger.exception("Dịch thất bại")
-                translated = ""
+                translated, failed = "", True
             translated = remove_repeated_phrases(translated)
+            # Dịch xong mà rỗng cũng là lỗi: giao diện phải hiện "không dịch được", không treo "…" mãi.
+            failed = failed or not translated
+            error = {"translation_error": True} if failed else {}
             if persist:
                 _persist_transcript(
                     app_state, room, segment_id, text, source, target, translated,
@@ -295,11 +338,11 @@ async def _process_utterance(
             await rooms.publish_translation(
                 scope,
                 {"type": "translation", "segment_id": segment_id,
-                 "translated_text": translated, "target_lang": target},
+                 "translated_text": translated, "target_lang": target, **error},
                 {"type": "result", "segment_id": segment_id, "original_text": text,
                  "translated_text": translated, "source_lang": source, "target_lang": target,
                  "stt_sec": stt_seconds, "duration_sec": round(time.perf_counter() - started, 3),
-                 "audio_file": wav_path, "timestamp": stamp},
+                 "audio_file": wav_path, "timestamp": stamp, **error},
             )
 
     task = asyncio.create_task(translate())
@@ -337,9 +380,8 @@ async def publish_manual_caption(payload: ManualCaption, request: Request, scope
               "source_lang": source, "target_lang": target, "timestamp": timestamp}
     await rooms.publish_final(scope, {"type": "final", **result})
     await rooms.publish_translation(scope, {"type": "translation", **result}, {"type": "result", **result})
-    if room.hydrated:
-        _persist_transcript(state, room, segment_id, text, source, target, translated,
-                            audio_seconds=0, wall_end=time.time(), processing_ms=int((time.perf_counter() - started) * 1000))
+    _persist_transcript(state, room, segment_id, text, source, target, translated,
+                        audio_seconds=0, wall_end=time.time(), processing_ms=int((time.perf_counter() - started) * 1000))
     return result
 
 
@@ -380,6 +422,7 @@ async def live_translate(
     if sync is not None and sync.enabled:
         try:  # nạp seq + lịch sử đã lưu (sau khi khởi động lại); lỗi Flask không cản kết nối
             await sync.hydrate_room(room, HISTORY_LIMIT)
+            _flush_pending_persist(app_state, room)
         except Exception:
             logger.exception("Nạp lại phòng '%s' thất bại", scope)
     logger.info("🟢 WS %s vào phòng '%s' (%s)", "giảng viên" if is_lecturer else "người xem", scope or "mặc định", websocket.client)
@@ -401,8 +444,24 @@ async def live_translate(
             except Exception:
                 logger.exception("Lỗi xử lý câu nói, duy trì kết nối")
 
-    def enqueue(audio: numpy.ndarray) -> None:
-        _enqueue_utterance(queue, rooms, audio, language)
+    dropped_unreported = 0
+    last_overload_notice = 0.0
+
+    async def enqueue(audio: numpy.ndarray) -> None:
+        """Xếp câu vào hàng đợi; nếu phải bỏ câu cũ vì quá tải thì báo giảng viên (giới hạn tần suất)."""
+        nonlocal dropped_unreported, last_overload_notice
+        if not _enqueue_utterance(queue, rooms, audio, language):
+            return
+        dropped_unreported += 1
+        now = time.monotonic()
+        if now - last_overload_notice < OVERLOAD_NOTICE_SECONDS:
+            return
+        last_overload_notice = now
+        count, dropped_unreported = dropped_unreported, 0
+        try:
+            await websocket.send_json({"type": "overload", "dropped": count})
+        except Exception:
+            pass
 
     worker_task = asyncio.create_task(worker()) if is_lecturer else None
 
@@ -426,13 +485,13 @@ async def live_translate(
                     new_lang = str(data.get("language", "auto")).lower()
                     tail = segmenter.flush()
                     if tail is not None:
-                        enqueue(tail)
+                        await enqueue(tail)
                     language = new_lang if new_lang in LANGS else "auto"
                     await websocket.send_json({"type": "language_changed", "language": language})
                 elif action == "end" and is_lecturer:
                     tail = segmenter.flush()
                     if tail is not None:
-                        enqueue(tail)
+                        await enqueue(tail)
                 continue
 
             raw = message.get("bytes")
@@ -448,7 +507,7 @@ async def live_translate(
                     logger.warning("Đã bỏ qua gói audio lỗi: %s", exc)
                     continue
                 for utterance in segmenter.feed(pcm):
-                    enqueue(utterance)
+                    await enqueue(utterance)
     except WebSocketDisconnect:
         pass
     finally:
