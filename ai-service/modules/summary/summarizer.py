@@ -8,7 +8,7 @@ Kiến trúc thiết kế (theo đúng chuẩn Adapter & Graceful Degradation):
    `http://127.0.0.1:11434/v1` với `qwen2.5:7b`), hệ thống gọi API tương thích OpenAI với
    timeout chặt; lỗi hoặc không cấu hình sẽ tự động lùi (fallback) về tầng Extractive nội bộ.
 2. Tầng Hybrid Semantic Extractive Summarizer (mặc định, 0 tốn thêm VRAM):
-   - Đọc lời giảng song ngữ từ `transcripts/<session>.jsonl` + bộ nhớ `RoomRegistry`.
+   - Đọc lời giảng song ngữ từ bộ nhớ `RoomRegistry` (đã nạp lại lịch sử phụ đề từ DB qua Flask).
    - Xếp hạng độ trọng tâm câu (Centroid Salience) bằng mô hình MiniLM đã nạp sẵn trong
      `app.state.aggregator` (hoặc tần suất từ khóa TF khi chạy độc lập không cần GPU/model).
    - Chia bố cục bài giảng theo dòng thời gian, trích xuất từ vựng học thuật Anh–Việt,
@@ -25,7 +25,6 @@ import os
 import re
 from collections import Counter
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -43,8 +42,6 @@ from modules.summary.schema import (
 )
 
 logger = logging.getLogger("classbridge.summarizer")
-
-_TRANSCRIPTS_DIR = Path(__file__).resolve().parents[2] / "transcripts"
 
 # Từ điển thuật ngữ học thuật EMI / CNTT phổ biến để làm giàu định nghĩa song ngữ chính xác
 _DOMAIN_GLOSSARY: list[tuple[tuple[str, ...], VocabularyItem]] = [
@@ -169,13 +166,9 @@ _SUBJECT_HINTS: list[tuple[str, tuple[str, ...]]] = [
 def load_session_transcript_items(
     session: str,
     live_rooms: Any = None,
-    base_dir: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Đọc toàn bộ câu phụ đề đã lưu trên đĩa kết hợp với RAM (khử trùng theo segment_id + text)."""
-    transcripts_dir = base_dir or _TRANSCRIPTS_DIR
-    safe_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", session or "default")[:80] or "default"
-    jsonl_path = transcripts_dir / f"{safe_name}.jsonl"
-
+    """Đọc câu phụ đề của phiên từ RAM (lịch sử đã nạp lại từ DB), khử trùng theo segment_id + text.
+    Bỏ nguồn `transcripts/<session>.jsonl` ngày 12/12/2026: không còn code nào ghi file này."""
     seen: set[tuple[Any, str]] = set()
     items: list[dict[str, Any]] = []
 
@@ -202,20 +195,6 @@ def load_session_transcript_items(
                 "timestamp": str(raw.get("timestamp") or ""),
             }
         )
-
-    if jsonl_path.is_file():
-        try:
-            with open(jsonl_path, encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        _add(json.loads(line))
-                    except ValueError:
-                        continue
-        except Exception:
-            logger.debug("Không đọc được file jsonl cho phiên '%s'", session, exc_info=True)
 
     if live_rooms is not None:
         try:
