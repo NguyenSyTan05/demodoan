@@ -1,6 +1,8 @@
 # Ghi chú các file STT (Speech-to-Text) trong `ai-service`
 
 > **Lưu ý (2026-11-30):** tài liệu này mô tả nhánh `DemoMidTerm-tanDepZai` trước khi gộp vào finalDemo. Một số chi tiết có thể không còn đúng với code đã gộp (ví dụ model STT mặc định giờ là large-v3-turbo, quên mật khẩu dùng mã 6 chữ số qua email, cổng proxy Flask mặc định tắt). Tài liệu hiện hành: `README.md`, `ai-service/README.md`, `CLAUDE.md`.
+>
+> **Lưu ý (2026-12-12):** `model_vi_ct2`, `model_en_ct2` và `whisper-small-classroom-ct2` đã bị xoá khỏi `trained_models/stt/` (chỉ còn con trỏ LFS, không có trọng số); code không còn nạp chúng. Model đang dùng: `whisper-large-v3-turbo-ct2` (LoRA vòng 6). Phần dưới chỉ còn giá trị lịch sử.
 
 
 Tài liệu này ghi lại rõ **file/model gốc của bạn**, **file mới thêm**, và **file đã tối ưu/cập nhật** khi tích hợp module STT vào `DemoMidTerm-master/ai-service`.

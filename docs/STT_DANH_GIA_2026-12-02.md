@@ -107,7 +107,7 @@ Các artifact bổ sung:
 
 - `fresh_holdout/manifest.json`, `samples.pkl`, `build_fresh_cached.py`: bộ test đã cố định và cách lấy dữ liệu.
 - `round10_candidate/train_candidate.py`, `train_manifest.json`, `training_result.json`, `dataset_overlap_audit.json`: cấu hình, nguồn mẫu, hash và kết quả train.
-- `round10_candidate/lora/`, `ct2/`: adapter và model candidate, tách khỏi production.
+- ~~`round10_candidate/lora/`, `ct2/`: adapter và model candidate, tách khỏi production.~~ Đã xoá ngày 12/12/2026 vì candidate bị loại; SHA256 candidate ở trên và các file JSON kết quả vẫn giữ để đối chiếu. Cùng ngày xoá adapter vòng 1–5, 7–9, `hf_cache` và `academic_audio_cache`; còn giữ `checkpoints/round_06_lora`, `best_turbo_lora`, `heldout_benchmark_v1.pkl`, `coordinator_state.json`, script train và `fresh_holdout`.
 - `round10_candidate/evaluate_pair.py`, `comparison.json`, `baseline_fresh.json`, `candidate_fresh.json`, `baseline_old.json`, `candidate_old.json`: kết quả ghép cặp chi tiết. Lệnh so sánh xác nhận hash model production trước khi đo; không thay model production.
 
 ## Chạy lại production trên holdout mới với pipeline hiện tại
