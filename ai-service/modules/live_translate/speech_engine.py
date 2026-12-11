@@ -229,13 +229,8 @@ class WhisperEngine:
         return None
 
     def _resolve_source(self) -> str:
-        if os.getenv("WHISPER_FAST_MODEL") == "1":
-            fast_cls = self._first_existing_dir([
-                _AI_SERVICE_ROOT / "trained_models" / "stt" / "whisper-small-classroom-ct2",
-            ])
-            if fast_cls:
-                return str(fast_cls)
-
+        # Máy yếu: WHISPER_HF_REPO=Systran/faster-whisper-small (tài liệu mục 10.7.1). Bản whisper-small-classroom
+        # của nhóm không còn trọng số (chỉ còn con trỏ LFS) nên đã bỏ nhánh WHISPER_FAST_MODEL (12/12/2026).
         local_turbo = self._first_existing_dir([
             _AI_SERVICE_ROOT / "trained_models" / "stt" / "whisper-large-v3-turbo-ct2",
         ])
@@ -289,10 +284,7 @@ class WhisperEngine:
             except Exception:
                 continue
 
-        local_fallback = self._first_existing_dir([
-            os.getenv("WHISPER_FALLBACK_MODEL_DIR"),
-            _AI_SERVICE_ROOT / "trained_models" / "stt" / "model_vi_ct2",
-        ])
+        local_fallback = self._first_existing_dir([os.getenv("WHISPER_FALLBACK_MODEL_DIR")])
         if local_fallback:
             return local_fallback
         return hf_override or "deepdml/faster-whisper-large-v3-turbo-ct2"
