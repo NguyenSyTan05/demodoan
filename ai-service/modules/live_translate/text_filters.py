@@ -97,7 +97,7 @@ _ARTIFACTS = (
     "nội dung bài giảng và thảo luận trên lớp học", "thảo luận trên lớp học bằng tiếng việt",
     "đầy đủ dấu thanh điệu", "dấu câu rõ ràng từng từ ngữ", "ghiền mì gõ", "fap tv",
     "storm meeting done", "thank you for listening", "thanks for listening",
-    "see you in the next video", "mbc news", "sbs news", "kbs news",
+    "see you in the next video", "trong video tiếp theo", "những video tiếp theo", "các video tiếp theo", "mbc news", "sbs news", "kbs news",
     "aplausos", "applaudissements", "oh shit", "what the fuck",
 )
 
@@ -191,49 +191,9 @@ _ROMANCE_LEAK = re.compile(
 NO_SPEECH_LIMIT = 0.30  # trên mức này coi câu ngắn/mẫu cố định là ảo giác
 LOGPROB_LIMIT = -0.75   # dưới mức này coi câu ngắn/mẫu cố định là ảo giác
 
-# ---------------------------------------------------------------------------
-# Post-processing bằng underthesea (tùy chọn — nếu chưa cài thì bỏ qua)
-# Sửa lỗi dấu thanh điệu tiếng Việt mà Whisper hay nhầm (sắc↔nặng, huyền↔nặng...)
-# ---------------------------------------------------------------------------
-_underthesea_normalize = None
-_underthesea_checked = False
-
-def _get_underthesea_normalize():
-    """Lazy-load underthesea.text_normalize. Trả None nếu chưa cài."""
-    global _underthesea_normalize, _underthesea_checked
-    if _underthesea_checked:
-        return _underthesea_normalize
-    _underthesea_checked = True
-    try:
-        from underthesea import text_normalize  # type: ignore
-        _underthesea_normalize = text_normalize
-        import logging
-        logging.getLogger("classbridge.text_filters").info(
-            "✅ underthesea text_normalize loaded — Vietnamese tone post-correction enabled"
-        )
-    except ImportError:
-        import logging
-        logging.getLogger("classbridge.text_filters").warning(
-            "⚠️  underthesea chưa được cài — bỏ qua sửa thanh điệu. "
-            "Cài bằng: pip install underthesea"
-        )
-    return _underthesea_normalize
-
-
-def apply_vi_tone_correction(text: str) -> str:
-    """Sửa lỗi dấu thanh điệu tiếng Việt sau Whisper bằng underthesea.text_normalize().
-    Nếu underthesea chưa cài, trả nguyên bản text. An toàn 100% (try/except bảo vệ)."""
-    fn = _get_underthesea_normalize()
-    if fn is None or not text:
-        return text
-    try:
-        corrected = fn(text)
-        # Chỉ dùng kết quả nếu độ dài hợp lý (không bị rút ngắn quá nhiều)
-        if corrected and len(corrected) >= len(text) * 0.7:
-            return corrected
-    except Exception:
-        pass
-    return text
+# (Đã bỏ bước "sửa dấu thanh" bằng underthesea.text_normalize, 10/12/2026: gói chưa từng được cài nên bước này
+#  không chạy; thử cài thì nó chỉ đổi vị trí dấu "hoà"->"hòa", không sửa sắc<->nặng, lại tách token làm hỏng
+#  thuật ngữ "Node.js"->"Node . js", "10:30"->"10 : 30".)
 
 
 
@@ -355,11 +315,24 @@ def is_decoder_loop(text: str) -> bool:
     return False
 
 
+_FAREWELL_ARTIFACTS = {"hen gap lai", "hẹn gặp lại", "xin chào và hẹn gặp lại", "chào tạm biệt", "xin chào tạm biệt"}
+_CLASSROOM_ADDRESS = re.compile(r"\b(?:các em|cả lớp|lớp mình|lớp ta|buổi (?:học )?(?:sau|tới)|tuần (?:sau|tới))\b")
+# Không có "xem": "nhớ xem lại bài" là lời giảng; câu rác YouTube luôn kèm video/kênh/đăng ký.
+_MEDIA_WORDS = re.compile(r"\b(?:video|kênh|clip|youtube|đăng ký|subscribe|channel)\b")
+
+
 def _artifact_dominates(normalized: str, *, low_confidence: bool) -> bool:
     """Câu rác YouTube/outro. Chỉ chặn khi cụm đó chiếm phần lớn câu hoặc độ tin cậy thấp: câu giảng dài,
     tin cậy cao, có lời chào/hẹn gặp lại ở cuối vẫn là lời nói thật."""
     spans: list[list[int]] = []
+    # Lời chào cuối buổi của GIẢNG VIÊN ("Hẹn gặp lại các em buổi sau"): Whisper chắc chắn + gọi lớp học
+    # + không nhắc video/kênh => lời nói thật, không phải câu rác YouTube ("hẹn gặp lại các bạn trong video sau").
+    classroom_farewell = (
+        not low_confidence and _CLASSROOM_ADDRESS.search(normalized) and not _MEDIA_WORDS.search(normalized)
+    )
     for artifact in _ARTIFACTS:
+        if classroom_farewell and artifact in _FAREWELL_ARTIFACTS:
+            continue
         start = normalized.find(artifact)
         while start != -1:
             spans.append([start, start + len(artifact)])
@@ -518,6 +491,13 @@ _EN_FUNCTION_WORDS = _EN_STOPWORDS | {
 }
 
 
+_EN_WEAK_CUES = _EN_FUNCTION_WORDS | {
+    "a", "an", "in", "on", "to", "it", "as", "be", "is", "so", "my", "me", "up", "out", "all", "which", "more",
+    "some", "any", "each", "every", "only", "also", "just", "very", "been", "being", "must", "may", "might",
+}
+_EN_SUFFIX = re.compile(r"(?:tion|sion|ment|ness|ing|ed|ly|ity|ies|ous|able|ible|ize|ise|ency|ancy)$")
+
+
 def _english_with_vietnamese_names(text: str) -> bool:
     """Câu tiếng Anh nhắc tên người/địa danh Việt ("Today Mr. Nguyễn will present the project"):
     - mọi từ có dấu đều viết hoa chữ đầu (tên riêng; "mèo", "này", "làm" viết thường => câu tiếng Việt),
@@ -549,9 +529,16 @@ def decide_language(text: str, whisper_lang: str | None = None, whisper_prob: fl
             words = set(re.findall(r"[a-z]+", _strip_accents(text or "").lower()))
             return "vi" if words & (_VI_UNACCENTED | _VI_UNACCENTED_AMBIGUOUS) else "en"
         return "vi"
-    words = set(re.findall(r"[a-z]+", (text or "").replace("’", "'").replace("'", "").lower()))
+    tokens = re.findall(r"[a-z]+", (text or "").replace("’", "'").replace("'", "").lower())
+    words = set(tokens)
     has_vi = bool(words & _VI_UNACCENTED) or len(words & _VI_UNACCENTED_AMBIGUOUS) >= 2
     has_en = bool(words & _EN_STOPWORDS)
+    # Whisper luôn viết tiếng Việt CÓ dấu: câu không dấu >= 3 từ, không có từ Việt, mang >= 2 dấu hiệu tiếng Anh
+    # (từ chức năng ngắn "a/in/its/of" hoặc đuôi -tion/-ing/-ed...) là tiếng Anh dù Whisper đoán "vi"
+    # ("A binary search tree keeps its keys in sorted order." trước đây bị dịch ngược chiều).
+    if not has_en and not has_vi and len(tokens) >= 3:
+        cues = sum(1 for w in tokens if w in _EN_WEAK_CUES or (len(w) >= 5 and _EN_SUFFIX.search(w)))
+        has_en = cues >= 2
     if has_en and not has_vi:
         return "en"
     if has_vi and not has_en:
@@ -614,7 +601,6 @@ def verify_and_clean_stt(
     nsp = float(getattr(result, "no_speech_prob", 0.0) or 0.0)
     lp = float(getattr(result, "avg_logprob", 0.0) or 0.0)
     det_lang = getattr(result, "language", None)
-    lang_prob = float(getattr(result, "language_prob", 1.0) or 1.0)
     if not text or is_hallucination(
         text,
         no_speech_prob=nsp,
@@ -632,7 +618,4 @@ def verify_and_clean_stt(
         norm_key = _bare(text)
         if any(_bare(prev) == norm_key for prev in recent_list[-3:]):
             return ""
-    lang_hint = forced_lang or det_lang
-    if lang_hint == "vi" or (lang_hint is None and lang_prob < 0.7):
-        text = apply_vi_tone_correction(text)
     return text

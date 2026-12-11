@@ -145,9 +145,24 @@ def preprocess_audio_for_stt(
     max_gain: float = 6.5,
 ) -> np.ndarray:
     """Sanitize PCM, strip <80Hz hum/fan noise, and normalize quiet mic speech cleanly."""
+    return preprocess_audio_with_noise_flag(
+        audio, target_rms=target_rms, min_speech_rms=min_speech_rms, max_gain=max_gain
+    )[0]
+
+
+def preprocess_audio_with_noise_flag(
+    audio: np.ndarray,
+    *,
+    target_rms: float = 0.095,
+    min_speech_rms: float = 0.0035,
+    max_gain: float = 6.5,
+) -> tuple[np.ndarray, bool | None]:
+    """Như preprocess_audio_for_stt, trả kèm kết quả is_high_freq_noise nếu đã phải tính (None nếu chưa tính).
+    Khuếch đại là phép nhân một hệ số và không làm méo (đỉnh <= 0.95) nên tỉ lệ phổ không đổi:
+    người gọi dùng lại cờ này thay vì chạy FFT trên cả câu lần thứ hai."""
     arr = np.asarray(audio)
     if arr.size == 0:
-        return np.empty(0, dtype=np.float32)
+        return np.empty(0, dtype=np.float32), None
     if arr.ndim > 1:
         arr = arr.mean(axis=int(np.argmin(arr.shape)))
     if np.issubdtype(arr.dtype, np.unsignedinteger):
@@ -167,10 +182,13 @@ def preprocess_audio_for_stt(
         samples = np.asarray(sosfilt(_HP_SOS, samples), dtype=np.float64).astype(np.float32)
     rms = float(np.sqrt(np.mean(samples * samples)))
     peak = float(np.max(np.abs(samples)))
-    if rms >= min_speech_rms and peak >= 0.010 and rms < target_rms and not is_high_freq_noise(samples):
-        safe_peak_gain = 0.95 / peak if peak > 1e-6 else max_gain
-        gain = min(target_rms / rms, max_gain, safe_peak_gain)
-        if gain > 1.0:
-            samples = samples * gain
+    noise: bool | None = None
+    if rms >= min_speech_rms and peak >= 0.010 and rms < target_rms:
+        noise = is_high_freq_noise(samples)
+        if not noise:
+            safe_peak_gain = 0.95 / peak if peak > 1e-6 else max_gain
+            gain = min(target_rms / rms, max_gain, safe_peak_gain)
+            if gain > 1.0:
+                samples = samples * gain
 
-    return np.ascontiguousarray(np.clip(samples, -1.0, 1.0), dtype=np.float32)
+    return np.ascontiguousarray(np.clip(samples, -1.0, 1.0), dtype=np.float32), noise

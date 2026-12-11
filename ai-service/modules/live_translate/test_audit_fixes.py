@@ -189,6 +189,7 @@ def test_unloaded_translation_model_raises_instead_of_empty_success():
 def test_overload_drop_notifies_lecturer(ws_env, monkeypatch):
     client, app, _ = ws_env
     monkeypatch.setattr(lt_router, "MAX_QUEUE", 1)
+    monkeypatch.setattr(lt_router, "MERGE_MAX_S", 0.1)  # tắt gộp câu: kiểm tra nhánh vẫn phải bỏ câu
     gate = __import__("threading").Event()
 
     class SlowEngine(FakeEngine):
@@ -210,10 +211,11 @@ def test_overload_drop_notifies_lecturer(ws_env, monkeypatch):
     assert app.state.live_rooms.audio_queue_dropped_total >= 1
 
 
-# --- Lỗi 7: cắt câu quá ngắn ----------------------------------------------------------------------
-def test_default_segment_length_allows_longer_sentences(monkeypatch):
+# --- Lỗi 7: độ dài câu mặc định ------------------------------------------------------------------
+# Theo tài liệu C1SE.38 (Bảng 107 trang 126): "default maximum utterance 3.2 s". Câu dài hơn: STT_MAX_UTTERANCE_S.
+def test_default_segment_length_matches_design_document(monkeypatch):
     monkeypatch.delenv("STT_MAX_UTTERANCE_S", raising=False)
-    assert UtteranceSegmenter().max_utterance_s == 4.5
+    assert UtteranceSegmenter().max_utterance_s == 3.2
 
 
 # --- Lỗi 10: Flask lỗi lúc đầu buổi -> phụ đề phải được ghi bù --------------------------------------

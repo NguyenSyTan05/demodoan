@@ -43,10 +43,59 @@ def test_decode_pcm_handles_odd_bytes_and_nan():
     assert np.isfinite(out).all() and out[2] == np.float32(0.5)
 
 
+def test_pcm16_stream_segments_like_pcm32():
+    """Frontend đổi mic giảng viên từ pcm32 sang pcm16 (giống phép đổi toPcm16 trong room/page.tsx):
+    sai số lượng tử 1/32768 nhỏ hơn nhiều ngưỡng nền ồn, nên segmenter phải cắt câu y như cũ, kể cả giọng nhỏ."""
+    from modules.live_translate.segmenter import UtteranceSegmenter
+
+    rng = np.random.default_rng(3)
+    sr = 16_000
+    t = np.arange(sr) / sr
+    parts = []
+    for amp in (0.2, 0.01, 0.05):  # giọng to, giọng rất nhỏ, giọng vừa; xen khoảng lặng có ồn nền nhẹ
+        parts += [0.002 * rng.normal(size=sr), amp * np.sin(2 * np.pi * 180 * t) * (1 + 0.3 * np.sin(2 * np.pi * 3 * t))]
+    parts.append(0.002 * rng.normal(size=sr))
+    f32 = np.clip(np.concatenate(parts), -1, 1).astype(np.float32)
+    i16 = np.where(f32 < 0, np.round(f32 * 32768), np.round(f32 * 32767)).astype(np.int16)
+
+    def spans(pcm):
+        seg, out = UtteranceSegmenter(), []
+        for i in range(0, pcm.size, 800):  # khung 50 ms như worklet gửi
+            seg.feed(pcm[i : i + 800])
+            out += seg.last_spans
+        return out
+
+    a = spans(decode_pcm32(f32.tobytes()))
+    b = spans(decode_pcm16(i16.tobytes()))
+    assert len(a) == 3 and a == b
+
+
 def test_preprocess_silence_and_int16():
     assert preprocess_audio_for_stt(np.empty(0)).size == 0
     out = preprocess_audio_for_stt((np.ones(16000) * 1000).astype(np.int16))
     assert out.dtype == np.float32 and np.abs(out).max() <= 1.0
+
+
+def test_preprocess_noise_flag_matches_recomputing_on_processed_audio():
+    """speech_engine dùng lại cờ nhiễu của bước tiền xử lý thay vì FFT lần hai: hai cách phải cho cùng kết quả."""
+    from modules.live_translate.audio_utils import is_high_freq_noise, preprocess_audio_with_noise_flag
+
+    rng = np.random.default_rng(7)
+    t = np.arange(16_000 * 2) / 16_000
+    signals = [
+        0.02 * np.sin(2 * np.pi * 220 * t),                                # giọng nhỏ -> được khuếch đại
+        0.3 * np.sin(2 * np.pi * 300 * t),                                 # giọng to -> không khuếch đại
+        0.01 * rng.normal(size=t.size),                                    # ồn trắng nhỏ
+        0.02 * np.sin(2 * np.pi * 6_000 * t),                              # tiếng rít cao tần
+        0.02 * np.sin(2 * np.pi * 6_000 * t) + 0.004 * np.sin(2 * np.pi * 200 * t),
+        np.zeros(t.size),
+        0.001 * rng.normal(size=t.size),
+    ]
+    for sig in signals:
+        processed, flag = preprocess_audio_with_noise_flag(sig.astype(np.float32))
+        np.testing.assert_array_equal(processed, preprocess_audio_for_stt(sig.astype(np.float32)))
+        if flag is not None:
+            assert flag == is_high_freq_noise(processed)
 
 
 def test_recording_off_by_default_and_unique_names(monkeypatch, tmp_path):
@@ -141,6 +190,48 @@ def test_fast_decoder_preserves_confidence_and_rejects_uncertain_output(monkeypa
         assert result is None
 
 
+def test_fast_decoder_does_not_repeat_identical_other_language_decode(monkeypatch):
+    """Bước chống lật ngôn ngữ đã thử EN beam 4 và bị loại; bước 'thử ngôn ngữ còn lại' cần đúng EN beam 4
+    -> dùng lại kết quả, không gọi decoder lần nữa (2 lượt thay vì 3), và kết quả cuối không đổi."""
+    for name in ("STT_MIN_LOGPROB", "STT_ACCURACY_RESCUE", "STT_RETRY_OTHER_LANG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("WHISPER_BEAM_SIZE", "4")  # mặc định là 1 (tài liệu); kịch bản trùng lặp cần beam 4
+    engine = WhisperEngine(device="cpu")
+    engine.device = "cuda"  # các bước cứu hộ chỉ chạy trên GPU
+    n_tokens = 99  # avg_logprob = score * 99 / 100
+    target_lp = {"vi": -0.93, "en": -0.90}  # VI rớt cổng chất lượng (< -0.92); EN qua cổng nhưng không hơn VI đủ 0.06
+    texts = {"vi": "chữ vô nghĩa", "en": "Students compare distributed systems."}
+    calls: list[tuple[str, int]] = []
+
+    def generate(enc_out, prompts, *, beam_size, **kwargs):
+        lang = "vi" if prompts[0] == [1] else "en"
+        calls.append((lang, beam_size))
+        return [SimpleNamespace(sequences_ids=[list(range(n_tokens))],
+                                scores=[target_lp[lang] * (n_tokens + 1) / n_tokens], no_speech_prob=0.02)]
+
+    tokenizers = {lang: SimpleNamespace(eot=50_257, decode=lambda tokens, t=texts[lang]: t) for lang in texts}
+    monkeypatch.setattr(
+        engine, "_get_cached_decoder_setup",
+        lambda model, lang: (tokenizers[lang], [1] if lang == "vi" else [2], []),
+    )
+    monkeypatch.setattr(engine, "_pre_vad_enabled", lambda: False)
+    engine.model = SimpleNamespace(
+        feature_extractor=lambda audio: np.zeros((80, 12), dtype=np.float32),
+        encode=lambda features: object(),
+        hf_tokenizer=object(),
+        model=SimpleNamespace(
+            generate=generate,
+            detect_language=lambda enc: [[("<|vi|>", 0.60), ("<|en|>", 0.35)]],
+        ),
+    )
+    audio = (0.1 * np.sin(np.arange(16_000) * 2 * np.pi * 220 / 16_000)).astype(np.float32)
+
+    result = engine.transcribe(audio)
+
+    assert calls == [("vi", 4), ("en", 4)]
+    assert result is not None and result.language == "en" and result.text == texts["en"]
+
+
 # --- Cổng chất lượng và công tắc thử lại ngôn ngữ còn lại (PO duyệt 04/12/2026) ------------------------------------------
 
 def test_quality_gate_matches_previous_behaviour(monkeypatch):
@@ -192,3 +283,53 @@ def test_fast_path_failure_warns_once_then_falls_back(caplog, monkeypatch):
         assert engine.transcribe(audio, "vi").text == "xin chào các bạn"
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING and "giải mã nhanh" in r.getMessage()]
     assert len(warnings) == 1
+
+
+# ---- Thứ tự chọn model theo tài liệu C1SE.38 (mục 10.7.1, Bảng 210) ----
+def _fake_ct2(folder, size):
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "model.bin", "wb") as fh:
+        fh.truncate(size)
+    return folder
+
+
+def _engine_with_root(monkeypatch, tmp_path):
+    import modules.live_translate.speech_engine as se
+
+    for name in ("WHISPER_MODEL_PATH", "WHISPER_VI_MODEL_PATH", "WHISPER_HF_REPO", "WHISPER_FAST_MODEL",
+                 "WHISPER_FALLBACK_MODEL_DIR", "WHISPER_FORCE_LEGACY_CT2"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(se, "_AI_SERVICE_ROOT", tmp_path)
+    return se
+
+
+def test_model_source_prefers_local_turbo_by_default(monkeypatch, tmp_path):
+    se = _engine_with_root(monkeypatch, tmp_path)
+    turbo = _fake_ct2(tmp_path / "trained_models" / "stt" / "whisper-large-v3-turbo-ct2", 2_000_000)
+    assert se.WhisperEngine(device="cpu")._resolve_source() == str(turbo)
+
+
+def test_model_source_skips_git_lfs_pointer(monkeypatch, tmp_path):
+    se = _engine_with_root(monkeypatch, tmp_path)
+    _fake_ct2(tmp_path / "trained_models" / "stt" / "whisper-large-v3-turbo-ct2", 134)  # con trỏ LFS
+    _fake_ct2(tmp_path / "trained_models" / "stt" / "model_vi_ct2", 134)
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
+    src = se.WhisperEngine(device="cpu")._resolve_source()
+    assert "model_vi_ct2" not in src and "whisper-large-v3-turbo-ct2" in src  # repo HF mặc định, không phải thư mục rỗng
+
+
+def test_explicit_model_path_comes_first(monkeypatch, tmp_path):
+    se = _engine_with_root(monkeypatch, tmp_path)
+    _fake_ct2(tmp_path / "trained_models" / "stt" / "whisper-large-v3-turbo-ct2", 2_000_000)
+    mine = _fake_ct2(tmp_path / "my_ct2", 2_000_000)
+    monkeypatch.setenv("WHISPER_MODEL_PATH", str(mine))
+    assert se.WhisperEngine(device="cpu")._resolve_source() == str(mine)
+
+
+def test_hf_repo_switch_overrides_local_turbo(monkeypatch, tmp_path):
+    """Bảng 210: 'Use a lightweight STT model: WHISPER_HF_REPO=Systran/faster-whisper-small'."""
+    se = _engine_with_root(monkeypatch, tmp_path)
+    _fake_ct2(tmp_path / "trained_models" / "stt" / "whisper-large-v3-turbo-ct2", 2_000_000)
+    monkeypatch.setenv("WHISPER_HF_REPO", "Systran/faster-whisper-small")
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda *a, **k: (_ for _ in ()).throw(OSError("not cached")))
+    assert se.WhisperEngine(device="cpu")._resolve_source() == "Systran/faster-whisper-small"

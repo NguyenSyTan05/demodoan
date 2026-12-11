@@ -12,6 +12,7 @@ from __future__ import annotations
 import gc
 import logging
 import os
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,7 +20,8 @@ from typing import Protocol
 
 import numpy as np
 
-from modules.live_translate.audio_utils import is_high_freq_noise, preprocess_audio_for_stt
+from modules.live_translate.audio_utils import is_high_freq_noise, preprocess_audio_with_noise_flag
+from modules.live_translate.term_fixes import fix_terms
 
 logger = logging.getLogger("classbridge.speech_engine")
 
@@ -33,6 +35,57 @@ def _min_logprob(default: float = -1.0) -> float:
         return float(os.getenv("STT_MIN_LOGPROB", str(default)))
     except ValueError:
         return default
+
+
+# Gợi ý từ vựng chuyên ngành cho Whisper (đưa vào prompt của decoder). Giảng viên Việt hay chêm thuật ngữ tiếng Anh;
+# không có gợi ý, Whisper phiên âm thành chữ Việt vô nghĩa ("backend" -> "backhand", "Redis" -> "ri đít").
+# Mặc định TẮT (xem _domain_prompt): đo thấy prompt chèn từ khoá vào câu thật. Bật: STT_DOMAIN_PROMPT=1.
+# Đổi nội dung: STT_DOMAIN_PROMPT_VI / STT_DOMAIN_PROMPT_EN.
+# CHỈ là danh sách từ, không có câu dẫn: đo trên ghi âm thật, câu dẫn kiểu "Bài giảng công nghệ thông tin..." bị Whisper
+# chép nguyên vào cuối phụ đề khi câu kết thúc bằng khoảng lặng. _strip_prompt_echo() cắt phần chép lại còn sót.
+_DEFAULT_DOMAIN_PROMPT = {
+    "vi": (
+        "backend, frontend, API, request, response, server, client, database, Redis, cache, query, React, "
+        "Next.js, component, state, props, hook, Flask, FastAPI, JWT, token, deploy, Docker, Git, GitHub, commit, "
+        "branch, merge, framework, module, function, class, object, interface, router, endpoint, WebSocket, JSON, "
+        "slide, trình chiếu slide, PowerPoint."
+    ),
+    "en": (
+        "backend, frontend, API, request, response, server, client, database, Redis, cache, query, React, "
+        "Next.js, component, state, props, hooks, Flask, FastAPI, JWT, token, deploy, Docker, Git, GitHub, commit, "
+        "branch, merge, framework, module, function, class, interface, router, endpoint, WebSocket, JSON, mutex, "
+        "slide, slideshow, PowerPoint."
+    ),
+}
+
+
+def _norm_words(text: str) -> list[str]:
+    return re.sub(r"[^\w\s]", " ", text.casefold()).split()
+
+
+def _strip_prompt_echo(text: str, prompt: str | None) -> str:
+    """Bỏ các vế câu mà Whisper chép nguyên văn từ prompt (>= 3 từ liên tiếp nằm trong prompt).
+    Vế ngắn hơn (vd. "Redis.") vẫn giữ: đó thường là lời nói thật."""
+    if not text or not prompt:
+        return text
+    hay = " " + " ".join(_norm_words(prompt)) + " "
+    kept = []
+    for part in re.split(r"(?<=[.!?])\s+", text.strip()):
+        words = _norm_words(part)
+        if len(words) >= 3 and (" " + " ".join(words) + " ") in hay:
+            continue
+        kept.append(part)
+    return " ".join(kept).strip()
+
+
+def _domain_prompt(lang: str | None) -> str | None:
+    """MẶC ĐỊNH TẮT. Đo trên 160 đoạn ghi âm thật (09/12/2026): prompt đổi 74% số câu, CHÈN từ khoá vào câu không nói tới
+    ("cảm ơn" -> "JSON, mutex.", "nếu là" -> "chiếu là"), làm mất 5 câu và bịa 4 câu. Thuật ngữ do bảng sửa (term_fixes)
+    lo, chỉ thay cụm sai đã biết. Bật lại (chấp nhận rủi ro trên): STT_DOMAIN_PROMPT=1."""
+    if os.getenv("STT_DOMAIN_PROMPT", "0").strip().lower() not in ("1", "true", "yes"):
+        return None
+    key = lang if lang in ("vi", "en") else "vi"
+    return os.getenv(f"STT_DOMAIN_PROMPT_{key.upper()}", "").strip() or _DEFAULT_DOMAIN_PROMPT[key]
 
 
 def _quality_ok(text: str, avg_lp: float, nsp: float, cr: float) -> bool:
@@ -131,7 +184,13 @@ class WhisperEngine:
             or None
         )
         self.en_model_path = en_model_path or os.getenv("WHISPER_EN_MODEL_PATH") or None
-        env_beam = int(os.getenv("WHISPER_BEAM_SIZE", "1"))
+        # Beam mặc định 1 theo tài liệu C1SE.38 (Bảng 107 trang 126: "Beam size 1 (WHISPER_BEAM_SIZE)"; đổi lại 10/12/2026).
+        # Câu tin cậy thấp vẫn được cứu bằng beam 4 trên GPU (STT_ACCURACY_RESCUE). Beam 4 cho mọi câu chính xác hơn
+        # với giọng nặng/từ chuyên ngành, tốn thêm phần decoder: WHISPER_BEAM_SIZE=4. CPU bị chặn tối đa 2 ở transcribe().
+        try:
+            env_beam = int(os.getenv("WHISPER_BEAM_SIZE", "1"))
+        except ValueError:
+            env_beam = 1
         self.beam_size = max(1, beam_size if beam_size is not None else env_beam)
         self.requested_device = os.getenv("WHISPER_DEVICE", device).lower()
         self.device = "cpu"
@@ -144,17 +203,29 @@ class WhisperEngine:
 
     # ------------------------------------------------------------------
     @staticmethod
-    def _first_existing_dir(candidates: list[str | Path | None]) -> str | None:
+    def _has_real_model(folder: str | Path) -> bool:
+        """model.bin thật, không phải con trỏ Git LFS (~134 byte) khi clone mà chưa `git lfs pull`."""
+        try:
+            return os.path.getsize(os.path.join(str(folder), "model.bin")) >= 1_000_000
+        except OSError:
+            return False
+
+    @classmethod
+    def _first_existing_dir(cls, candidates: list[str | Path | None]) -> str | None:
         for raw in candidates:
             if not raw:
                 continue
             path = str(raw)
             if not os.path.isabs(path):
                 rel_candidate = _AI_SERVICE_ROOT / path
-                if rel_candidate.is_dir() and (rel_candidate / "model.bin").is_file():
+                if rel_candidate.is_dir() and cls._has_real_model(rel_candidate):
                     return str(rel_candidate)
-            if os.path.isdir(path) and os.path.isfile(os.path.join(path, "model.bin")):
+            if os.path.isdir(path) and cls._has_real_model(path):
                 return path
+            if os.path.isfile(os.path.join(path, "model.bin")) or (
+                not os.path.isabs(path) and (_AI_SERVICE_ROOT / path / "model.bin").is_file()
+            ):
+                logger.warning("Bỏ qua %s: model.bin là con trỏ Git LFS chưa tải (chạy git lfs pull).", path)
         return None
 
     def _resolve_source(self) -> str:
@@ -176,27 +247,37 @@ class WhisperEngine:
             and any(k in self.model_path.replace("\\", "/").lower() for k in ("model_vi_ct2", "decoder-micro1"))
             and os.getenv("WHISPER_FORCE_LEGACY_CT2") != "1"
         )
-        if has_local_turbo and (self.model_path is None or is_legacy_env_ct2):
-            return str(local_turbo)
+        # Thứ tự theo tài liệu C1SE.38 (mục 10.7.1, Bảng 210): 1) WHISPER_MODEL_PATH nếu đặt và tồn tại;
+        # WHISPER_HF_REPO đặt tường minh (vd. Systran/faster-whisper-small cho máy yếu) là lựa chọn của người chạy nên
+        # được dùng cả khi có thư mục turbo; 2) thư mục turbo cục bộ; 3) các repo Hugging Face mặc định.
+        hf_override = os.getenv("WHISPER_HF_REPO", "").strip()
+        use_model_path = bool(self.model_path) and not (has_local_turbo and is_legacy_env_ct2)
+        if use_model_path:
+            explicit = self._first_existing_dir([self.model_path])
+            if explicit:
+                return explicit
+            if "/" in str(self.model_path):
+                try:
+                    from huggingface_hub import snapshot_download
 
-        explicit = self._first_existing_dir([self.model_path])
-        if explicit:
-            return explicit
-        if self.model_path and "/" in self.model_path:
+                    return snapshot_download(self.model_path, local_files_only=True)
+                except Exception:
+                    pass
+            logger.warning("WHISPER_MODEL_PATH không tồn tại (%s), chuyển sang model chuẩn.", self.model_path)
+
+        if hf_override:
             try:
                 from huggingface_hub import snapshot_download
 
-                return snapshot_download(self.model_path, local_files_only=True)
+                return snapshot_download(hf_override, local_files_only=True)
             except Exception:
-                pass
-        if self.model_path:
-            logger.warning("WHISPER_MODEL_PATH không tồn tại (%s), chuyển sang model chuẩn.", self.model_path)
+                logger.info("WHISPER_HF_REPO=%s chưa có trong cache, faster-whisper sẽ tải lần đầu.", hf_override)
+                return hf_override
 
         if has_local_turbo:
             return str(local_turbo)
 
-        hf_override = os.getenv("WHISPER_HF_REPO", "").strip()
-        for hf_repo in ((hf_override,) if hf_override else ()) + (
+        for hf_repo in (
             "deepdml/faster-whisper-large-v3-turbo-ct2",
             "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
             "Systran/faster-whisper-small",
@@ -394,7 +475,7 @@ class WhisperEngine:
             repetition_penalty=1.08,
             no_repeat_ngram_size=3,
             without_timestamps=True,
-            initial_prompt=None,
+            initial_prompt=_domain_prompt(lang),
             hotwords=None,
             compression_ratio_threshold=2.6,
             log_prob_threshold=None,
@@ -425,15 +506,20 @@ class WhisperEngine:
         return kept, info
 
     def _get_cached_decoder_setup(self, active_model, det_lang: str):
-        key = (id(active_model), det_lang)
+        hint = _domain_prompt(det_lang)
+        # Khoá cache gồm cả gợi ý: đổi STT_DOMAIN_PROMPT_* lúc chạy (test, đánh giá) không dùng nhầm prompt cũ.
+        key = (id(active_model), det_lang, hint or "")
         cached = self._tok_cache.get(key)
         if cached is not None:
             return cached
         from faster_whisper.transcribe import Tokenizer, get_suppressed_tokens
 
         tok = Tokenizer(active_model.hf_tokenizer, True, task="transcribe", language=det_lang)
-        prompt = list(active_model.get_prompt(tok, [], without_timestamps=True))
+        previous = tok.encode(" " + hint) if hint else []
+        prompt = list(active_model.get_prompt(tok, previous, without_timestamps=True))
         suppressed = list(get_suppressed_tokens(tok, (-1,)))
+        if len(self._tok_cache) >= 64:  # nhiều phòng, mỗi phòng một danh sách: không để cache phình vô hạn
+            self._tok_cache.clear()
         self._tok_cache[key] = (tok, prompt, suppressed)
         return tok, prompt, suppressed
 
@@ -476,7 +562,17 @@ class WhisperEngine:
         # Tiếng Việt UTF-8 BPE tốn ~18-22 token/giây khi nói nhanh; giới hạn 288 tránh cắt cụt cuối câu dài
         dyn_max_len = min(288, max(36, int(duration_s * 22.0) + 16))
 
+        # Decode tất định (temperature 0): cùng (ngôn ngữ, beam) trên cùng enc_out luôn ra cùng kết quả.
+        # Nhớ lại để lượt "thử ngôn ngữ còn lại" không decode lại đúng thứ bước chống lật ngôn ngữ đã thử.
+        decoded: dict[tuple[str, int], tuple[str, float, float, float]] = {}
+
         def _decode_from_enc(lang_code: str, beam: int) -> tuple[str, float, float, float]:
+            key = (lang_code, beam)
+            if key not in decoded:
+                decoded[key] = _decode_uncached(lang_code, beam)
+            return decoded[key]
+
+        def _decode_uncached(lang_code: str, beam: int) -> tuple[str, float, float, float]:
             tok_l, prompt_l, supp_l = self._get_cached_decoder_setup(active_model, lang_code)
             gen_l = active_model.model.generate(
                 enc_out,
@@ -484,7 +580,9 @@ class WhisperEngine:
                 beam_size=beam,
                 patience=1.2 if beam > 1 else 1.0,
                 length_penalty=1.0,
-                max_length=dyn_max_len,
+                # max_length của CT2 tính CẢ token prompt: phải cộng độ dài prompt (gợi ý từ vựng ~100 token),
+                # nếu không câu bị cụt ("How do we detect and"). Whisper tối đa 448 vị trí.
+                max_length=min(448, len(prompt_l) + dyn_max_len),
                 repetition_penalty=1.08,
                 no_repeat_ngram_size=3,
                 suppress_blank=True,
@@ -492,6 +590,8 @@ class WhisperEngine:
                 return_scores=True,
                 return_no_speech_prob=True,
             )[0]
+            if not gen_l.sequences_ids or not gen_l.sequences_ids[0]:
+                return "", float("-inf"), 1.0, 99.0  # không sinh được token nào: coi như không có lời
             raw_toks = [t for t in gen_l.sequences_ids[0] if t < tok_l.eot]
             s_len = len(gen_l.sequences_ids[0])
             # CT2 đã chuẩn hoá score theo độ dài (length_penalty=1).
@@ -558,15 +658,24 @@ class WhisperEngine:
         return os.getenv("STT_RETRY_OTHER_LANG", "1").strip().lower() not in ("0", "false", "no")
 
     def transcribe(self, audio: np.ndarray, language: str | None = None) -> SpeechResult | None:
+        """Nhận dạng rồi sửa các thuật ngữ IT bị phiên âm sai (term_fixes) trước khi chuyển sang dịch."""
+        result = self._transcribe_raw(audio, language)
+        if result is not None and result.text:
+            result.text = fix_terms(_strip_prompt_echo(result.text, _domain_prompt(result.language)))
+            if not result.text:
+                return None  # cả câu chỉ là chép lại prompt: coi như không có lời
+        return result
+
+    def _transcribe_raw(self, audio: np.ndarray, language: str | None = None) -> SpeechResult | None:
         if self.model is None:
             raise RuntimeError("Whisper model is not loaded")
         if audio.size == 0:
             return None
 
-        processed = preprocess_audio_for_stt(audio)
+        processed, noise = preprocess_audio_with_noise_flag(audio)
         rms = float(np.sqrt(np.mean(processed * processed)))
         peak = float(np.max(np.abs(processed)))
-        if (rms < 0.004 and peak < 0.012) or is_high_freq_noise(processed):
+        if (rms < 0.004 and peak < 0.012) or (noise if noise is not None else is_high_freq_noise(processed)):
             return None
         if self._pre_vad_enabled() and not self._has_speech_vad(audio, processed):
             return None

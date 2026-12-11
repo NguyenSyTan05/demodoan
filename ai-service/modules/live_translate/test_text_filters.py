@@ -200,3 +200,54 @@ class TestFillerOnNoise:
     ])
     def test_real_sentences_never_dropped(self, text):
         assert not self._drop(text, rms=0.001, recent_texts=[text])
+
+
+# --- Kiểm tra sâu theo ngữ cảnh (2026-12-09) ---------------------------------------------------------------
+from types import SimpleNamespace as _NS
+
+import pytest as _pytest
+
+from modules.live_translate.text_filters import decide_language as _decide, verify_and_clean_stt as _verify
+
+
+@_pytest.mark.parametrize("text", [
+    "A binary search tree keeps its keys in sorted order.",
+    "Normalization reduces redundancy in a relational database.",
+    "I live in a nice city",
+    "So I keep moving forward",
+])
+def test_unaccented_english_without_stopwords_is_english_even_if_whisper_says_vi(text):
+    assert _decide(text, "vi", 0.95) == "en"
+
+
+@_pytest.mark.parametrize("text, whisper", [
+    ("Hôm nay mình sẽ deploy cái backend lên server nhé.", "en"),
+    ("Mình dùng Redis để cache dữ liệu cho nhanh hơn.", "en"),
+    ("Backend, frontend, API, request, response.", "vi"),   # danh sách thuật ngữ: theo Whisper
+    ("Ok các em, next slide.", "en"),
+])
+def test_mixed_and_term_lists_keep_vietnamese_context(text, whisper):
+    assert _decide(text, whisper, 0.9) == ("vi" if whisper == "vi" or "các em" in text or "mình" in text.lower() else "en")
+
+
+def _res(text, nsp=0.02, lp=-0.2, lang="vi"):
+    return _NS(text=text, no_speech_prob=nsp, avg_logprob=lp, language=lang, language_prob=0.95)
+
+
+def test_lecturer_farewell_to_class_is_kept_when_confident():
+    assert _verify(_res("Hẹn gặp lại các em buổi sau."), rms=0.05)
+    assert _verify(_res("Hẹn gặp lại cả lớp."), rms=0.05)
+    assert _verify(_res("Hẹn gặp lại các em, nhớ xem lại bài nhé."), rms=0.05)
+
+
+@_pytest.mark.parametrize("text", [
+    "Hẹn gặp lại các bạn trong video tiếp theo.",
+    "Hẹn gặp lại các em trong video tiếp theo nhé.",   # nhắc video => câu rác YouTube
+    "Xin chào và hẹn gặp lại.",
+])
+def test_youtube_style_farewell_is_still_blocked(text):
+    assert _verify(_res(text), rms=0.05) == ""
+
+
+def test_low_confidence_classroom_farewell_still_blocked():
+    assert _verify(_res("Hẹn gặp lại các em.", nsp=0.6, lp=-1.2), rms=0.05) == ""

@@ -65,12 +65,15 @@ class TestSegmenter:
 
 
 class TestLatencyKnobs:
-    """Độ trễ phụ đề: nói liền hơi dài không còn phải đợi ~6 s mới thấy chữ."""
+    """Độ trễ phụ đề: nói liền không ngắt hơi vẫn thấy chữ trong ~3.7 s
+    (giới hạn câu 3.2 s theo tài liệu C1SE.38, Bảng 107 trang 126 và bảng biến môi trường trang 199)."""
 
-    def test_default_max_utterance_is_short(self):
-        assert UtteranceSegmenter().max_utterance_s <= 4.5
+    def test_default_max_utterance_is_short(self, monkeypatch):
+        monkeypatch.delenv("STT_MAX_UTTERANCE_S", raising=False)
+        assert UtteranceSegmenter().max_utterance_s == 3.2
 
-    def test_continuous_speech_emits_within_default_limit(self):
+    def test_continuous_speech_emits_within_default_limit(self, monkeypatch):
+        monkeypatch.delenv("STT_MAX_UTTERANCE_S", raising=False)
         seg = UtteranceSegmenter()
         emitted_at = None
         chunk = FRAME_SAMPLES
@@ -79,7 +82,7 @@ class TestLatencyKnobs:
             if seg.feed(audio[i : i + chunk]):
                 emitted_at = (i + chunk) / SAMPLE_RATE
                 break
-        assert emitted_at is not None and emitted_at <= 5.0, emitted_at
+        assert emitted_at is not None and emitted_at <= 3.7, emitted_at
 
     def test_env_overrides_and_is_clamped(self, monkeypatch):
         monkeypatch.setenv("STT_MAX_UTTERANCE_S", "2.5")
@@ -93,10 +96,11 @@ class TestLatencyKnobs:
 
     def test_longer_silence_setting_keeps_slow_speech_in_one_sentence(self, monkeypatch):
         monkeypatch.setenv("STT_SILENCE_MS", "800")
+        # Chỉ kiểm khoảng lặng: cố định giới hạn câu 8 s (mặc định 3.2 s sẽ cắt cưỡng bức câu 3.3 s này).
         audio = np.concatenate([silence(0.3), speech(1.0), silence(0.5), speech(1.0), silence(1.2)])
-        assert len(feed_all(UtteranceSegmenter(), audio)) == 1
+        assert len(feed_all(UtteranceSegmenter(max_utterance_s=8.0), audio)) == 1
         monkeypatch.setenv("STT_SILENCE_MS", "400")
-        assert len(feed_all(UtteranceSegmenter(), audio)) == 2
+        assert len(feed_all(UtteranceSegmenter(max_utterance_s=8.0), audio)) == 2
 
     def test_explicit_silence_keeps_short_pause_inside_technical_phrase(self, monkeypatch):
         monkeypatch.setenv("STT_SILENCE_MS", "400")
@@ -159,3 +163,117 @@ class TestHighNoiseResilience:
         out = feed_all(seg, audio)
         assert len(out) == 1
         assert 1.0 <= len(out[0]) / SAMPLE_RATE <= 2.4
+
+
+def syllables(seconds: float, rng: np.random.Generator, gap_s: float = 0.0) -> np.ndarray:
+    """Lời nói liền mạch giả lập: âm tiết 180 ms to, xen khe 50 ms nhỏ dần (không có khoảng lặng thật trừ gap_s)."""
+    out: list[np.ndarray] = []
+    n = int(seconds / 0.23)
+    for i in range(n):
+        out.append((rng.normal(size=int(SAMPLE_RATE * 0.18)) * 0.18).astype(np.float32))
+        out.append((rng.normal(size=int(SAMPLE_RATE * 0.05)) * 0.04).astype(np.float32))
+    return np.concatenate(out)
+
+
+class TestNoWordLoss:
+    """Nối câu không mất từ: vị trí cắt, mồi pre-roll, nền ồn không bị lời nói đẩy lên."""
+
+    def test_last_span_matches_emitted_audio(self):
+        rng = np.random.default_rng(3)
+        audio = np.concatenate([silence(0.4), syllables(2.0, rng), silence(0.4), syllables(6.0, rng), silence(0.8)])
+        seg = UtteranceSegmenter()
+        n = 0
+        for i in range(0, len(audio), 1_600):
+            for u in seg.feed(audio[i : i + 1_600]):
+                s, e = seg.last_span
+                assert np.array_equal(audio[s:e], u)
+                n += 1
+        assert n >= 2
+
+    def test_next_sentence_keeps_soft_onset_right_after_cut(self):
+        """Câu sau bắt đầu ngay khi câu trước vừa đủ lặng để cắt: phần âm đầu nhẹ nằm trong khoảng lặng đó
+        phải có mặt trong câu sau."""
+        quiet_onset = (RNG.normal(size=int(SAMPLE_RATE * 0.15)) * 0.004).astype(np.float32)
+        first = np.concatenate([silence(0.3), speech(1.2)])
+        audio = np.concatenate([first, silence(0.1), quiet_onset, speech(1.0), silence(1.0)])
+        onset_at = len(first) + int(SAMPLE_RATE * 0.1)
+        seg = UtteranceSegmenter()
+        spans = []
+        for i in range(0, len(audio), FRAME_SAMPLES):
+            if seg.feed(audio[i : i + FRAME_SAMPLES]):
+                spans.append(seg.last_span)
+        assert len(spans) == 2
+        assert spans[1][0] <= onset_at, (spans, onset_at)
+
+    def test_continuous_speech_is_never_dropped_and_rarely_cut_mid_syllable(self):
+        rng = np.random.default_rng(5)
+        # 12 s nói liền, chỉ có 2 nhịp nghỉ ngắn 120 ms (giữa cụm từ)
+        parts = [silence(0.3), syllables(3.6, rng), silence(0.12), syllables(3.6, rng), silence(0.12),
+                 syllables(4.0, rng), silence(1.0)]
+        audio = np.concatenate(parts)
+        seg = UtteranceSegmenter()
+        covered = np.zeros(len(audio), dtype=bool)
+        for i in range(0, len(audio), 1_600):
+            for _ in seg.feed(audio[i : i + 1_600]):
+                s, e = seg.last_span
+                covered[s:e] = True
+        loud = np.abs(audio) > 0.25  # mẫu chắc chắn là lời nói
+        assert covered[loud].mean() == 1.0  # không mất mẫu lời nói nào
+        assert seg._noise_floor < 0.03     # nói liền không đẩy nền ồn lên ngang lời nói
+
+    def test_near_limit_cut_lands_in_short_pause(self):
+        rng = np.random.default_rng(9)
+        head = np.concatenate([silence(0.3), syllables(3.8, rng)])
+        audio = np.concatenate([head, silence(0.12), syllables(3.0, rng), silence(1.0)])
+        seg = UtteranceSegmenter(max_utterance_s=4.5)  # nhịp nghỉ ở ~4.1 s nằm trong 1.8 s cuối trước giới hạn
+        first = None
+        for i in range(0, len(audio), 1_600):
+            if seg.feed(audio[i : i + 1_600]) and first is None:
+                first = seg.last_span
+        assert first is not None
+        pause = (len(head), len(head) + int(SAMPLE_RATE * 0.12))
+        assert pause[0] - FRAME_SAMPLES <= first[1] <= pause[1] + 2 * FRAME_SAMPLES, (first, pause)
+
+    def test_noisy_room_starting_with_speech_still_cuts_fast(self):
+        """Phòng ồn đều (RMS 0.02) mà buổi học bắt đầu NGAY bằng lời nói: nền ồn vẫn học được từ các khoảng nghỉ,
+        câu sau khoảng nghỉ 0.4 s được cắt nhanh chứ không đợi tới giới hạn độ dài câu."""
+        rng = np.random.default_rng(21)
+        body = np.concatenate([syllables(1.6, rng), silence(0.4), syllables(1.6, rng), silence(0.4),
+                               syllables(1.6, rng), silence(0.4), syllables(1.4, rng), silence(0.6)])
+        audio = body + (rng.normal(size=body.size) * 0.02).astype(np.float32)
+        seg = UtteranceSegmenter()
+        cuts = []
+        for i in range(0, len(audio), FRAME_SAMPLES):
+            if seg.feed(audio[i : i + FRAME_SAMPLES]):
+                cuts.append(seg.last_span)
+        assert len(cuts) >= 3, cuts
+        assert all((e - s) / SAMPLE_RATE < 3.0 for s, e in cuts), cuts
+
+    def test_quiet_voice_in_loud_room_is_not_learned_as_noise(self):
+        """Giọng nhỏ (gấp ~3 lần tiếng ồn) nói liền trong phòng ồn: không được coi lời nói là nền ồn rồi bỏ cả câu."""
+        rng = np.random.default_rng(23)
+        voice = np.concatenate([syllables(4.0, rng) * (0.10 / 0.18), silence(1.0)])
+        audio = voice + (rng.normal(size=voice.size) * 0.03).astype(np.float32)
+        seg = UtteranceSegmenter()
+        got = sum(len(u) for i in range(0, len(audio), 1_600) for u in seg.feed(audio[i : i + 1_600]))
+        tail = seg.flush()
+        got += len(tail) if tail is not None else 0
+        assert got / SAMPLE_RATE >= 3.5, got / SAMPLE_RATE
+
+
+def test_flush_mid_stream_keeps_spans_contiguous():
+    """Đổi ngôn ngữ giữa buổi -> router gọi flush() khi còn mẩu lẻ (< 50 ms) không phải lời nói.
+    Câu tiếp theo vẫn phải khớp đúng vị trí trong luồng (không ghép thiếu mẩu bị bỏ)."""
+    rng = np.random.default_rng(31)
+    audio = np.concatenate([silence(0.6), syllables(1.5, rng), silence(0.8)])
+    audio += (rng.normal(size=audio.size) * 0.001).astype(np.float32)  # ồn nền nhẹ: các mẩu lặng khác nhau
+    seg = UtteranceSegmenter()
+    pos = 0
+    first = audio[:5_150]  # dừng lẻ giữa khung, phần lẻ đang nằm trong carry, trước khi có lời
+    seg.feed(first)
+    pos += len(first)
+    assert seg.flush() is None
+    for i in range(pos, len(audio), 1_600):
+        for u, (s, e) in zip(seg.feed(audio[i : i + 1_600]), seg.last_spans):
+            assert np.array_equal(audio[s:e], u)
+    assert seg.last_span is not None

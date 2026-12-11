@@ -156,17 +156,76 @@ def test_invalid_format_rejected(env):
             pass
 
 
+def test_utterance_end_time_comes_from_stream_position_not_processing_time():
+    """Mốc kết thúc câu = lúc nhận gói trừ phần âm thanh nhận sau cuối câu; một gói chứa hai câu
+    thì câu đầu kết thúc sớm hơn. Không phụ thuộc lúc worker xử lý (hàng đợi dồn không làm trễ mốc)."""
+    from modules.live_translate.segmenter import UtteranceSegmenter
+
+    sr = 16_000
+    t = np.arange(sr) / sr
+    voice = (0.2 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    gap = np.zeros(sr, dtype=np.float32)
+    packet = np.concatenate([gap, voice, gap, voice, gap])  # 5 s: lặng, câu 1, lặng, câu 2, lặng
+    seg = UtteranceSegmenter()
+    utterances = seg.feed(packet)
+    assert len(utterances) == 2 and len(seg.last_spans) == 2
+
+    received_at = 1_000.0
+    ends = [lt_router._utterance_ended_at(seg, span, received_at) for span in seg.last_spans]
+    # câu 1 kết thúc ~ giây 2 của gói (cộng đuôi lặng segmenter gom), tức ~3 s trước lúc nhận xong gói 5 s
+    assert received_at - 3.2 <= ends[0] <= received_at - 2.5
+    assert received_at - 1.2 <= ends[1] <= received_at - 0.5
+    assert ends[0] < ends[1] <= received_at
+    assert lt_router._utterance_ended_at(seg, None, received_at) == received_at
+
+
+def test_audio_queue_overflow_merges_same_language_utterances_instead_of_dropping():
+    rooms = RoomRegistry()
+    queue = asyncio.Queue(maxsize=2)
+    sr = 16_000
+    a = np.full(sr, 0.1, dtype=np.float32)
+    b = np.full(sr, 0.2, dtype=np.float32)
+    c = np.full(sr, 0.3, dtype=np.float32)
+
+    assert not lt_router._enqueue_utterance(queue, rooms, a, "vi", 1.0)
+    assert not lt_router._enqueue_utterance(queue, rooms, b, "vi", 2.0)
+    assert not lt_router._enqueue_utterance(queue, rooms, c, "vi", 3.0)  # đầy: gộp a+b, không bỏ câu nào
+
+    merged, lang, ended = queue.get_nowait()
+    assert lang == "vi" and ended == 2.0  # mốc kết thúc của câu sau trong cặp
+    gap = lt_router._MERGE_GAP.size
+    assert merged.size == 2 * sr + gap
+    assert np.all(merged[:sr] == 0.1) and np.all(merged[sr : sr + gap] == 0) and np.all(merged[sr + gap :] == 0.2)
+    assert queue.get_nowait()[0] is c
+    assert rooms.metrics_snapshot()["audio_queue_dropped_total"] == 0
+
+
+def test_audio_queue_overflow_drops_oldest_when_merge_would_be_too_long():
+    rooms = RoomRegistry()
+    queue = asyncio.Queue(maxsize=2)
+    long_audio = np.zeros(int(lt_router.MERGE_MAX_S * 16_000), dtype=np.float32)
+    first, second, third = long_audio.copy(), long_audio.copy(), long_audio.copy()
+
+    lt_router._enqueue_utterance(queue, rooms, first, "vi", 1.0)
+    lt_router._enqueue_utterance(queue, rooms, second, "vi", 2.0)
+    assert lt_router._enqueue_utterance(queue, rooms, third, "vi", 3.0)
+
+    kept = [queue.get_nowait()[0] for _ in range(2)]
+    assert kept[0] is second and kept[1] is third  # câu cũ nhất bị bỏ, thứ tự giữ nguyên
+    assert rooms.metrics_snapshot()["audio_queue_dropped_total"] == 1
+
+
 def test_audio_queue_overflow_is_counted_and_keeps_newest_utterance():
     rooms = RoomRegistry()
     queue = asyncio.Queue(maxsize=1)
     old_audio = np.zeros(800, dtype=np.float32)
     new_audio = np.ones(800, dtype=np.float32)
 
-    assert not lt_router._enqueue_utterance(queue, rooms, old_audio, "vi")
-    assert lt_router._enqueue_utterance(queue, rooms, new_audio, "en")
-    audio, language = queue.get_nowait()
+    assert not lt_router._enqueue_utterance(queue, rooms, old_audio, "vi", 100.0)
+    assert lt_router._enqueue_utterance(queue, rooms, new_audio, "en", 105.5)
+    audio, language, ended_at = queue.get_nowait()
 
-    assert audio is new_audio and language == "en"
+    assert audio is new_audio and language == "en" and ended_at == 105.5
     assert rooms.metrics_snapshot() == {
         "active_rooms": 0,
         "connected_websockets": 0,

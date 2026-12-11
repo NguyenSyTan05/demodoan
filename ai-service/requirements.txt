@@ -28,9 +28,7 @@ sentence-transformers>=3.0,<4.0
 scikit-learn>=1.4,<2.0
 scipy>=1.12,<2.0
 hdbscan>=0.8.38,<1.0
-pytest>=8.0,<9.0
 
 # 5. Database & ORM
 sqlalchemy>=2.0,<3.0
 sqlalchemy[asyncio]>=2.0,<3.0
-databases>=0.7,<1.0
