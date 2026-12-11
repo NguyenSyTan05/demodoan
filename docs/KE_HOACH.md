@@ -194,3 +194,10 @@ Test hồi quy: `ai-service/modules/live_translate/test_audit_fixes.py`.
 - Còn mở (chưa sửa được triệt để): chế độ ALL với tiếng Anh giọng Việt vẫn có thể bị Whisper nhận thành tiếng Việt; một lượt STT + một lượt dịch dùng chung cho cả server (nhiều lớp cùng lúc vẫn chậm, nay chỉ được báo)
 
 _(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_
+
+### STT (nhánh fix/stt-hardening, 2026-12-11)
+- [x] Đưa ngưỡng cắt câu về 3.2 s theo Bảng 107 tài liệu C1SE.38; theo dõi dialect.py/term_fixes.py (2026-12-11, cd030aa)
+- [x] Nối câu: mảnh tạm hiện ngay, nghe lại cả câu rồi thay bằng bản cuối; WER bộ 95 clip 22.5% → 9.4%, xen kẽ Anh–Việt 36% → 16% (2026-12-11, 1d33ce2)
+- [x] Test giải mã WebM, dịch NLLB, nạp Whisper; cảnh báo NLLB chạy CPU khi Whisper chạy GPU (2026-12-11, d224acf)
+- [ ] Sức chứa: 1–3 phòng ổn trên RTX 3050 (venv torch CUDA); 4 phòng quá tải (bản dịch p50 ~15 s) — cần giới hạn số phòng hoặc gộp lô dịch
+- [ ] Đo lại WER trên FLEURS / L2-ARCTIC (bộ hiện tại nhỏ, nhãn sinh từ cùng model)
