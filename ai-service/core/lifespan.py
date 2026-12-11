@@ -43,6 +43,17 @@ except ImportError:  # pragma: no cover
 logger = logging.getLogger("classbridge.lifespan")
 
 
+def nllb_cpu_warning(stt_device: str | None, nllb_device: object, nllb_ready: bool) -> str | None:
+    """Whisper chạy GPU (CTranslate2 tự có CUDA) nhưng NLLB chạy CPU vì venv cài torch bản CPU.
+    Đo RTX 3050: NLLB CPU ~3.5 s/câu -> 2 phòng song song bản dịch trễ ~13 s; NLLB GPU ~0.2 s, chạy ổn 3 phòng."""
+    if not nllb_ready or str(stt_device) != "cuda" or str(nllb_device) != "cpu":
+        return None
+    return (
+        "⚠️ Whisper chạy GPU nhưng NLLB-200 chạy CPU (torch trong venv này không có CUDA): bản dịch chậm ~3.5 s/câu, "
+        "từ 2 phòng trở lên sẽ trễ nhiều. Dùng venv có torch CUDA (deploy/start-all.ps1 tự chọn) hoặc cài torch CUDA."
+    )
+
+
 # --- Quản lý vòng đời (Lifespan): Tải toàn bộ model 1 lần khi khởi động ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -74,6 +85,9 @@ async def lifespan(app: FastAPI):
             "✅ STT %s (%s/%s) & NLLB-200 (%s) đã sẵn sàng",
             engine.name, engine.device, engine.compute_type, ai_service.device,
         )
+        warning = nllb_cpu_warning(engine.device, getattr(ai_service, "device", None), app.state.nllb_ready)
+        if warning:
+            logger.warning(warning)
 
         # 2. Tải Multilingual MiniLM cho Semantic Question Aggregator
         #    (ai_service làm translator: chuẩn hoá câu hỏi thành dạng
