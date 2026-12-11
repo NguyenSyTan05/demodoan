@@ -201,3 +201,4 @@ _(Thêm việc mới ở đây, kèm ngày và người phát hiện.)_
 - [x] Test giải mã WebM, dịch NLLB, nạp Whisper; cảnh báo NLLB chạy CPU khi Whisper chạy GPU (2026-12-11, d224acf)
 - [ ] Sức chứa: 1–3 phòng ổn trên RTX 3050 (venv torch CUDA); 4 phòng quá tải (bản dịch p50 ~15 s) — cần giới hạn số phòng hoặc gộp lô dịch
 - [ ] Đo lại WER trên FLEURS / L2-ARCTIC (bộ hiện tại nhỏ, nhãn sinh từ cùng model)
+- [x] Tóm tắt bài học, phiên bản và ghi chú sinh viên lưu vào DB qua Flask `/internal` đúng tài liệu (lesson_summaries, lesson_summary_versions, student_notes); bỏ đọc `transcripts/*.jsonl` (2026-12-12, dc34183, 5aa4a0b)
