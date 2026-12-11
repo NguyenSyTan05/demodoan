@@ -88,13 +88,14 @@ def _enqueue_utterance(
     audio: numpy.ndarray,
     language: str,
     ended_at: float | None = None,
+    forced: bool = False,
 ) -> bool:
     """Keep a WS audio queue bounded and make overload loss observable.
     `ended_at` (epoch giây): lúc câu nói kết thúc, đi kèm câu qua hàng đợi để mốc thời gian lưu DB không bị trễ
-    theo độ dài hàng đợi.
+    theo độ dài hàng đợi. `forced`: câu bị cắt vì chạm giới hạn độ dài (câu nói còn tiếp, xem nối câu).
     Hàng đợi đầy: GỘP hai câu liền kề cùng ngôn ngữ (tổng <= MERGE_MAX_S) để giữ lời giảng; không gộp được mới bỏ
     câu cũ nhất. Trả True chỉ khi thật sự phải bỏ một câu."""
-    item = (audio, language, time.time() if ended_at is None else ended_at)
+    item = (audio, language, time.time() if ended_at is None else ended_at, forced)
     dropped = False
     if queue.full():
         items: list[Any] = []
@@ -129,9 +130,62 @@ def _merge_adjacent_utterances(items: list[Any]) -> bool:
             continue
         if a[0].size + _MERGE_GAP.size + b[0].size > max_samples:
             continue
-        items[i : i + 2] = [(numpy.concatenate([a[0], _MERGE_GAP, b[0]]), a[1], b[2])]
+        # Câu gộp mang cờ của phần sau: phần sau còn bị chặt thì câu nói vẫn tiếp diễn.
+        b_forced = b[3] if len(b) > 3 else False
+        items[i : i + 2] = [(numpy.concatenate([a[0], _MERGE_GAP, b[0]]), a[1], b[2], b_forced)]
         return True
     return False
+
+
+# ----------------------------------------------------------------------------- nối câu
+# Câu bị cắt vì chạm STT_MAX_UTTERANCE_S (3.2 s theo tài liệu) hiện ngay dưới dạng mảnh TẠM (chưa dịch, chưa lưu).
+# Khi người nói ngắt hơi (câu kết thúc thật), Whisper nghe lại CẢ câu liền và thay các mảnh tạm bằng bản cuối;
+# chỉ bản cuối được dịch và lưu DB. Đo 95 đoạn có lời chuẩn: WER 22.5% -> 18.2%, câu xen Anh–Việt 39.3% -> 29.9%,
+# bản cuối hiện ~1.5 s (p95) sau khi nói xong. Tắt: STT_JOIN_SENTENCES=0.
+JOIN_MAX_S = 15.0  # câu nối dài hơn thì chốt luôn (vẫn trong cửa sổ 30 s của Whisper)
+# Mảnh NGẮN kết thúc bằng khoảng nghỉ ("Lúc khi enter cái password") thiếu ngữ cảnh, Whisper hay nghe lệch (nhất là câu
+# xen Anh–Việt): cũng chỉ hiện TẠM rồi nối với mảnh sau. Đo cùng 95 đoạn: WER 18.2% -> 9.4%, câu xen 29.9% -> 16.0%
+# (ngưỡng 1.5 s: 12.5%; 2.5 s: 8.4%). Người nói dừng hẳn: chốt sau STT_JOIN_IDLE_S. Tắt riêng phần này: STT_JOIN_SHORT_S=0.
+JOIN_HOLD_MAX_S = 10.0  # chuỗi đã dài từng này thì mảnh ngắn kế tiếp không giữ thêm
+
+
+def _join_enabled() -> bool:
+    return os.getenv("STT_JOIN_SENTENCES", "1").strip().lower() not in ("0", "false", "no")
+
+
+def _env_seconds(name: str, default: float, high: float) -> float:
+    try:
+        return min(high, max(0.0, float(os.getenv(name, default))))
+    except ValueError:
+        return default
+
+
+def _join_short_s() -> float:
+    return _env_seconds("STT_JOIN_SHORT_S", 2.0, 5.0)
+
+
+def _join_idle_s() -> float:
+    return _env_seconds("STT_JOIN_IDLE_S", 2.0, 10.0) or 2.0
+
+
+class _SentenceChain:
+    """Các mảnh tạm của MỘT câu nói đang dở (mỗi kết nối giảng viên một chuỗi)."""
+
+    def __init__(self) -> None:
+        self.audio: list[numpy.ndarray] = []
+        self.segment_ids: list[int] = []
+        self.texts: list[str] = []
+        self.language = "auto"  # ngôn ngữ đầu vào giảng viên chọn khi mảnh đầu vào chuỗi
+
+    def __bool__(self) -> bool:
+        return bool(self.audio)
+
+    @property
+    def seconds(self) -> float:
+        return sum(a.size for a in self.audio) / TARGET_SAMPLE_RATE
+
+    def clear(self) -> None:
+        self.audio, self.segment_ids, self.texts = [], [], []
 
 
 def _utterance_ended_at(segmenter: UtteranceSegmenter, span: tuple[int, int] | None, received_at: float) -> float:
@@ -329,23 +383,12 @@ def _persist_transcript(
         logger.exception("Không xếp hàng được phụ đề để lưu DB")
 
 
-async def _process_utterance(
-    app_state: Any, scope: str, audio: numpy.ndarray, language: str, translations: set[asyncio.Task],
-    ended_at: float | None = None,
-) -> None:
-    # Chờ bất đồng bộ khi dịch quá chậm; không tạo task vô hạn cho mỗi câu.
-    if len(translations) >= MAX_PENDING_TRANSLATIONS:
-        await asyncio.wait(tuple(translations), return_when=asyncio.FIRST_COMPLETED)
+async def _transcribe_clean(
+    app_state: Any, scope: str, audio: numpy.ndarray, forced_lang: str | None,
+) -> tuple[Any, str]:
+    """Nhận dạng + lọc ảo giác một đoạn âm thanh. Trả (kết quả Whisper | None, chữ đã lọc | "")."""
     engine: SpeechEngine = app_state.speech_engine
     rooms: RoomRegistry = app_state.live_rooms
-    started = time.perf_counter()
-    # Lúc câu nói kết thúc (đo khi segmenter cắt câu), không phải lúc worker lấy câu ra: hàng đợi dồn thì
-    # start_seconds/end_seconds lưu DB không bị trễ dần.
-    wall_end = time.time() if ended_at is None else ended_at
-
-    wav_path = await asyncio.to_thread(_save_utterance_wav, scope, audio) if _save_audio_enabled() else None
-
-    forced_lang = None if language == "auto" else language
     # One Whisper model is shared by all rooms. Queue asynchronously before
     # entering the executor so requests cannot exhaust worker threads behind
     # the engine's own model lock.
@@ -358,7 +401,7 @@ async def _process_utterance(
         raise
     if result is None:
         rooms.record_stt_attempt((time.perf_counter() - stt_started) * 1000.0, accepted=False)
-        return
+        return None, ""
     room_recent = rooms.room(scope).history
     text = _clean_verified_stt_text(
         result,
@@ -367,26 +410,119 @@ async def _process_utterance(
         recent_texts=[item.get("original_text", "") for item in list(room_recent)[-4:]],
     )
     rooms.record_stt_attempt((time.perf_counter() - stt_started) * 1000.0, accepted=bool(text))
-    if not text:
-        return
+    return result, text
 
-    # Giảng viên đã chọn VI/EN: giữ đúng ngôn ngữ đầu vào đó (không nhảy sang ngôn ngữ kia), đầu ra là ngôn ngữ còn lại.
-    source = forced_lang or decide_language(text, result.language, result.language_prob)
-    # Câu RÕ RÀNG là ngôn ngữ còn lại (quên đổi nút): vẫn giữ lựa chọn, nhưng gắn cờ để giao diện giảng viên nhắc đổi nút.
-    mismatch = forced_language_mismatch(text, forced_lang)
-    target = "vi" if source == "en" else "en"
-    room = rooms.room(scope)
+
+async def _ensure_hydrated(app_state: Any, room: Any) -> None:
     sync = getattr(app_state, "flask_sync", None)
     if sync is not None and sync.enabled and not room.hydrated:
         await sync.hydrate_room(room, HISTORY_LIMIT)
         _flush_pending_persist(app_state, room)  # câu cũ nhận số trước câu sắp phát
+
+
+async def _process_utterance(
+    app_state: Any, scope: str, audio: numpy.ndarray, language: str, translations: set[asyncio.Task],
+    ended_at: float | None = None, forced: bool = False, chain: _SentenceChain | None = None,
+) -> None:
+    """Xử lý một câu từ hàng đợi. `chain` (một chuỗi cho mỗi kết nối giảng viên) bật nối câu: câu `forced`
+    (bị cắt vì chạm giới hạn) chỉ hiện TẠM; câu kết thúc thật thì nghe lại cả chuỗi và thay các mảnh tạm."""
+    # Chờ bất đồng bộ khi dịch quá chậm; không tạo task vô hạn cho mỗi câu.
+    if len(translations) >= MAX_PENDING_TRANSLATIONS:
+        await asyncio.wait(tuple(translations), return_when=asyncio.FIRST_COMPLETED)
+    rooms: RoomRegistry = app_state.live_rooms
+    started = time.perf_counter()
+    # Lúc câu nói kết thúc (đo khi segmenter cắt câu), không phải lúc worker lấy câu ra: hàng đợi dồn thì
+    # start_seconds/end_seconds lưu DB không bị trễ dần.
+    wall_end = time.time() if ended_at is None else ended_at
+    forced_lang = None if language == "auto" else language
+    room = rooms.room(scope)
+    join = chain is not None and _join_enabled()
+
+    wav_path = (
+        await asyncio.to_thread(_save_utterance_wav, scope, audio) if _save_audio_enabled() and audio.size else None
+    )
+
+    provisional_ids: list[int] = []
+    provisional_texts: list[str] = []
+    last_piece: numpy.ndarray | None = None
+    short = (
+        join and audio.size and not forced
+        and audio.size / TARGET_SAMPLE_RATE < _join_short_s()
+        and (chain.seconds if chain else 0.0) < JOIN_HOLD_MAX_S
+    )
+    if short:
+        forced = True  # mảnh ngắn: giữ như mảnh bị cắt, chờ mảnh sau (hoặc chốt khi người nói dừng hẳn)
+    if join and forced:
+        assert chain is not None
+        # 1a) Mảnh TẠM: hiện ngay lời gốc (không dịch, không lưu) để người xem không phải chờ hết câu.
+        result, piece_text = await _transcribe_clean(app_state, scope, audio, forced_lang)
+        await _ensure_hydrated(app_state, room)
+        piece_id = room.next_segment_id()
+        if not chain:
+            chain.language = language
+        chain.audio.append(audio)
+        chain.segment_ids.append(piece_id)
+        chain.texts.append(piece_text)
+        if piece_text:
+            piece_src = forced_lang or decide_language(piece_text, result.language, result.language_prob)
+            piece_mismatch = forced_language_mismatch(piece_text, forced_lang)
+            await rooms.publish_final(
+                scope,
+                {
+                    "type": "final", "segment_id": piece_id, "original_text": piece_text,
+                    "source_lang": piece_src, "target_lang": "vi" if piece_src == "en" else "en",
+                    "timestamp": time.strftime("%H:%M:%S"), "provisional": True,
+                    **({"language_mismatch": piece_mismatch} if piece_mismatch else {}),
+                },
+            )
+        if chain.seconds < JOIN_MAX_S:
+            return
+        # Nói liền quá JOIN_MAX_S: chốt luôn phần đã có.
+        provisional_ids, provisional_texts = list(chain.segment_ids), list(chain.texts)
+        audio = numpy.concatenate(chain.audio)
+        chain.clear()
+    elif join and chain:
+        assert chain is not None
+        # 1b) Câu kết thúc thật sau các mảnh tạm: nghe lại CẢ câu liền.
+        # audio rỗng = chốt chuỗi khi tắt mic / rời phòng (không có mảnh mới).
+        provisional_ids, provisional_texts = list(chain.segment_ids), list(chain.texts)
+        last_piece = audio if audio.size else None
+        audio = numpy.concatenate([*chain.audio, audio]) if audio.size else numpy.concatenate(chain.audio)
+        chain.clear()
+    elif not audio.size:
+        return
+
+    result, text = await _transcribe_clean(app_state, scope, audio, forced_lang)
+    if not text and provisional_ids:
+        # Nghe lại cả câu bị lọc bỏ: giữ các mảnh tạm (đã hiện cho người xem) + nghe riêng mảnh cuối.
+        tail_result, tail_text = (None, "")
+        if last_piece is not None:
+            tail_result, tail_text = await _transcribe_clean(app_state, scope, last_piece, forced_lang)
+        text = " ".join(t for t in [*provisional_texts, tail_text] if t)
+        result = result or tail_result
+    if not text:
+        return
+
+    # Giảng viên đã chọn VI/EN: giữ đúng ngôn ngữ đầu vào đó (không nhảy sang ngôn ngữ kia), đầu ra là ngôn ngữ còn lại.
+    if result is not None:
+        source = forced_lang or decide_language(text, result.language, result.language_prob)
+    else:
+        source = forced_lang or decide_language(text, None, 0.0)
+    # Câu RÕ RÀNG là ngôn ngữ còn lại (quên đổi nút): vẫn giữ lựa chọn, nhưng gắn cờ để giao diện giảng viên nhắc đổi nút.
+    mismatch = forced_language_mismatch(text, forced_lang)
+    target = "vi" if source == "en" else "en"
+    await _ensure_hydrated(app_state, room)
+    sync = getattr(app_state, "flask_sync", None)
     # Flask lỗi: vẫn xếp hàng chờ ghi bù (pending_persist) thay vì bỏ hẳn phụ đề khỏi DB.
     persist = sync is not None and sync.enabled
-    segment_id = room.next_segment_id()
+    # Bản cuối dùng số của mảnh tạm đầu tiên (giữ đúng vị trí dòng phụ đề); các mảnh sau bị thay thế.
+    segment_id = provisional_ids[0] if provisional_ids else room.next_segment_id()
+    replaces = provisional_ids[1:]
     stamp = time.strftime("%H:%M:%S")
     stt_seconds = round(time.perf_counter() - started, 3)
     # Không ghi nội dung lời nói ở mức INFO (riêng tư); chỉ ghi độ trễ. Nội dung xem ở mức DEBUG.
-    logger.info("STT [%s] %.0fms (audio %.2fs, %d ký tự)", source, stt_seconds * 1000.0, len(audio) / 16_000, len(text))
+    logger.info("STT [%s] %.0fms (audio %.2fs, %d ký tự%s)", source, stt_seconds * 1000.0, len(audio) / 16_000,
+                len(text), f", nối {len(provisional_ids) + (1 if last_piece is not None else 0)} mảnh" if provisional_ids else "")
     logger.debug("STT text [%s]: %s", source, text)
 
     # 1) Lời gốc hiện ngay cho người xem 'progressive'
@@ -395,6 +531,7 @@ async def _process_utterance(
         {
             "type": "final", "segment_id": segment_id, "original_text": text,
             "source_lang": source, "target_lang": target, "timestamp": stamp,
+            **({"replaces": replaces} if replaces else {}),
             **({"language_mismatch": mismatch} if mismatch else {}),
         },
     )
@@ -526,26 +663,53 @@ async def live_translate(
     segmenter = UtteranceSegmenter()
     queue: asyncio.Queue = asyncio.Queue(maxsize=MAX_QUEUE)
     translations: set[asyncio.Task] = set()
+    chain = _SentenceChain()  # mảnh tạm của câu đang dở (nối câu)
+
+    async def finalize_chain() -> None:
+        try:
+            await _process_utterance(
+                app_state, scope, numpy.zeros(0, dtype=numpy.float32), chain.language, translations,
+                None, False, chain,
+            )
+        except Exception:
+            chain.clear()
+            logger.exception("Lỗi chốt câu nối, duy trì kết nối")
 
     async def worker() -> None:
         while True:
-            item = await queue.get()
+            if chain:
+                # Có mảnh tạm đang chờ: người nói dừng hẳn quá STT_JOIN_IDLE_S thì chốt bản cuối luôn.
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=_join_idle_s())
+                except asyncio.TimeoutError:
+                    await finalize_chain()
+                    continue
+            else:
+                item = await queue.get()
             if item is None:
+                if chain:  # tắt mic / rời phòng giữa câu đang dở: chốt bản cuối từ các mảnh đã có
+                    await finalize_chain()
                 return
-            audio, utterance_language, ended_at = item
+            audio, utterance_language, ended_at = item[0], item[1], item[2]
+            forced = bool(item[3]) if len(item) > 3 else False
+            if chain and chain.language != utterance_language:
+                await finalize_chain()  # giảng viên đổi VI/EN giữa câu: không nối hai ngôn ngữ đầu vào
             try:
-                await _process_utterance(app_state, scope, audio, utterance_language, translations, ended_at)
+                await _process_utterance(
+                    app_state, scope, audio, utterance_language, translations, ended_at, forced, chain,
+                )
             except Exception:
+                chain.clear()
                 logger.exception("Lỗi xử lý câu nói, duy trì kết nối")
 
     dropped_unreported = 0
     last_overload_notice = 0.0
     background_sends: set[asyncio.Task] = set()
 
-    async def enqueue(audio: numpy.ndarray, ended_at: float) -> None:
+    async def enqueue(audio: numpy.ndarray, ended_at: float, forced: bool = False) -> None:
         """Xếp câu vào hàng đợi; nếu phải bỏ câu cũ vì quá tải thì báo giảng viên (giới hạn tần suất)."""
         nonlocal dropped_unreported, last_overload_notice
-        if not _enqueue_utterance(queue, rooms, audio, language, ended_at):
+        if not _enqueue_utterance(queue, rooms, audio, language, ended_at, forced):
             return
         dropped_unreported += 1
         now = time.monotonic()
@@ -603,8 +767,8 @@ async def live_translate(
                     logger.warning("Đã bỏ qua gói audio lỗi: %s", exc)
                     continue
                 utterances = segmenter.feed(pcm)
-                for utterance, span in zip(utterances, segmenter.last_spans):
-                    await enqueue(utterance, _utterance_ended_at(segmenter, span, received_at))
+                for utterance, span, cut in zip(utterances, segmenter.last_spans, segmenter.last_forced_flags):
+                    await enqueue(utterance, _utterance_ended_at(segmenter, span, received_at), cut)
     except WebSocketDisconnect:
         pass
     finally:
@@ -613,7 +777,7 @@ async def live_translate(
             async def drain() -> None:
                 tail = segmenter.flush()
                 if tail is not None:
-                    await queue.put((tail, language, time.time()))
+                    await queue.put((tail, language, time.time(), False))
                 await queue.put(None)
                 await worker_task
                 if translations:

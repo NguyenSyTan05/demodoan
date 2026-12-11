@@ -277,3 +277,15 @@ def test_flush_mid_stream_keeps_spans_contiguous():
         for u, (s, e) in zip(seg.feed(audio[i : i + 1_600]), seg.last_spans):
             assert np.array_equal(audio[s:e], u)
     assert seg.last_span is not None
+
+
+def test_forced_cut_flags_follow_last_spans():
+    """Nói liền 10 s: các câu cắt vì chạm giới hạn mang cờ True; câu kết thúc bằng khoảng lặng mang cờ False."""
+    seg = UtteranceSegmenter(max_utterance_s=3.2)
+    audio = np.concatenate([silence(0.3), speech(10.0), silence(1.0)])
+    flags: list[bool] = []
+    for i in range(0, len(audio), 1_600):
+        out = seg.feed(audio[i : i + 1_600])
+        assert len(out) == len(seg.last_forced_flags) == len(seg.last_spans)
+        flags += seg.last_forced_flags
+    assert flags and all(flags[:-1]) and flags[-1] is False

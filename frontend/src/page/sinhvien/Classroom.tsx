@@ -10,7 +10,8 @@ import QAToast from "../../components/room/QAToast/QAToast";
 
 type CaptionMessage =
   | { type: "history"; items?: CaptionMessage[] }
-  | { type: "final"; segment_id: number; source_lang: string; original_text: string; timestamp: string }
+  // provisional: mảnh tạm của câu nói còn tiếp; replaces: bản cuối thay (xoá) các mảnh tạm có số này
+  | { type: "final"; segment_id: number; source_lang: string; original_text: string; timestamp: string; provisional?: boolean; replaces?: number[] }
   | { type: "translation"; segment_id: number; target_lang: string; translated_text: string; translation_error?: boolean }
   | { type: "result"; segment_id: number; source_lang: string; target_lang: string; original_text: string; translated_text: string | null; timestamp: string; translation_error?: boolean };
 
@@ -179,9 +180,16 @@ export default function StudentClassroom() {
         return;
       }
       if (data.type === "final") {
+        if (data.replaces?.length) {
+          const gone = new Set(data.replaces);
+          setTranscripts((prev) => prev.filter((t) => !gone.has(t.id)));
+        }
+        const src = data.source_lang === "en" ? "en" : "vi";
         upsertLine(data.segment_id, {
-          [data.source_lang === "en" ? "en" : "vi"]: data.original_text,
-          src: data.source_lang === "en" ? "en" : "vi",
+          [src]: data.original_text,
+          // Bản cuối có thể đổi ngôn ngữ so với mảnh tạm: xoá chữ cũ ở cột kia, chờ bản dịch.
+          [src === "en" ? "vi" : "en"]: "",
+          src,
           time: data.timestamp,
         });
       } else if (data.type === "translation") {

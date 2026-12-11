@@ -104,6 +104,10 @@ class UtteranceSegmenter:
         self._utt_start = 0    # vị trí (mẫu) của self._frames[0]
         self.last_span: tuple[int, int] | None = None
         self.last_spans: list[tuple[int, int]] = []  # vị trí từng câu của lần feed() gần nhất (cùng thứ tự)
+        # True = câu bị CẮT CƯỠNG BỨC vì chạm max_utterance_s (người nói chưa ngắt hơi, câu còn tiếp);
+        # False = câu kết thúc theo khoảng lặng / flush. Cùng thứ tự với last_spans. Router dùng để nối câu.
+        self.last_forced: bool = False
+        self.last_forced_flags: list[bool] = []
 
     @property
     def stream_samples(self) -> int:
@@ -121,11 +125,13 @@ class UtteranceSegmenter:
         self._carry = buf[usable:].copy() if usable < len(buf) else np.empty(0, dtype=np.float32)
         out: list[np.ndarray] = []
         self.last_spans = []
+        self.last_forced_flags = []
         for start in range(0, usable, FRAME_SAMPLES):
             utt = self._step(buf[start : start + FRAME_SAMPLES])
             if utt is not None:
                 out.append(utt)
                 self.last_spans.append(self.last_span)
+                self.last_forced_flags.append(self.last_forced)
         return out
 
     def flush(self) -> np.ndarray | None:
@@ -150,6 +156,7 @@ class UtteranceSegmenter:
 
     # ------------------------------------------------------------------
     def _emit_all(self) -> np.ndarray | None:
+        self.last_forced = False
         audio = np.concatenate(self._frames) if self._frames else None
         if audio is not None:
             self.last_span = (self._utt_start, self._utt_start + len(audio))
@@ -319,6 +326,7 @@ class UtteranceSegmenter:
         cut = self._best_cut(sustain_th)
         head = frames[:cut]
         head_len = sum(len(f) for f in head)
+        self.last_forced = True
         self.last_span = (self._utt_start, self._utt_start + head_len)
         self._utt_start += head_len
         self._frames = frames[cut:]

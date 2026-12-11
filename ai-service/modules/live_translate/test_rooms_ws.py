@@ -191,8 +191,8 @@ def test_audio_queue_overflow_merges_same_language_utterances_instead_of_droppin
     assert not lt_router._enqueue_utterance(queue, rooms, b, "vi", 2.0)
     assert not lt_router._enqueue_utterance(queue, rooms, c, "vi", 3.0)  # đầy: gộp a+b, không bỏ câu nào
 
-    merged, lang, ended = queue.get_nowait()
-    assert lang == "vi" and ended == 2.0  # mốc kết thúc của câu sau trong cặp
+    merged, lang, ended, forced = queue.get_nowait()
+    assert lang == "vi" and ended == 2.0 and forced is False  # mốc kết thúc của câu sau trong cặp
     gap = lt_router._MERGE_GAP.size
     assert merged.size == 2 * sr + gap
     assert np.all(merged[:sr] == 0.1) and np.all(merged[sr : sr + gap] == 0) and np.all(merged[sr + gap :] == 0.2)
@@ -223,7 +223,7 @@ def test_audio_queue_overflow_is_counted_and_keeps_newest_utterance():
 
     assert not lt_router._enqueue_utterance(queue, rooms, old_audio, "vi", 100.0)
     assert lt_router._enqueue_utterance(queue, rooms, new_audio, "en", 105.5)
-    audio, language, ended_at = queue.get_nowait()
+    audio, language, ended_at, _forced = queue.get_nowait()
 
     assert audio is new_audio and language == "en" and ended_at == 105.5
     assert rooms.metrics_snapshot() == {
@@ -418,3 +418,182 @@ def test_chosen_language_is_kept_and_translated_to_the_other(env, monkeypatch, c
     assert final["source_lang"] == chosen and final["target_lang"] == other
     assert second["type"] == "translation" and second["translated_text"] == "x" and second["target_lang"] == other
     assert [call[1:] for call in translated_calls] == [(chosen, other)]
+
+
+# ---- Nối câu: mảnh tạm (cắt vì chạm giới hạn) -> nghe lại cả câu, thay bằng bản cuối ----
+class _Collector:
+    def __init__(self) -> None:
+        self.messages: list[dict] = []
+
+    async def send_json(self, message) -> None:
+        self.messages.append(message)
+
+
+class _LengthEngine(FakeEngine):
+    """Chữ phụ thuộc độ dài âm thanh: mỗi 0.5 s một từ, để biết engine nghe mảnh hay cả câu."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.durations: list[float] = []
+
+    def transcribe(self, audio, language=None):
+        self.calls += 1
+        self.durations.append(round(audio.size / SR, 2))
+        words = " ".join(f"tu{i}" for i in range(max(1, int(audio.size / SR / 0.5))))
+        return SpeechResult(text=f"hôm nay chúng ta học {words}", language="vi", language_prob=0.99,
+                            no_speech_prob=0.01, avg_logprob=-0.2, duration=audio.size / SR)
+
+
+def _join_state():
+    state = SimpleNamespace(speech_engine=_LengthEngine(), live_rooms=RoomRegistry())
+    viewer = _Collector()
+    state.live_rooms.join("room", viewer, progressive=True)
+    return state, viewer
+
+
+def test_forced_pieces_are_provisional_then_replaced_by_one_final(monkeypatch):
+    monkeypatch.delenv("STT_JOIN_SENTENCES", raising=False)
+
+    async def scenario():
+        state, viewer = _join_state()
+        chain = lt_router._SentenceChain()
+        pending: set[asyncio.Task] = set()
+        piece = np.full(int(3.2 * SR), 0.1, dtype=np.float32)
+        tail = np.full(int(1.0 * SR), 0.1, dtype=np.float32)
+        await lt_router._process_utterance(state, "room", piece, "auto", pending, None, True, chain)
+        await lt_router._process_utterance(state, "room", piece, "auto", pending, None, True, chain)
+        await lt_router._process_utterance(state, "room", tail, "auto", pending, None, False, chain)
+        await asyncio.gather(*tuple(pending))
+        return state, viewer, chain
+
+    state, viewer, chain = asyncio.run(scenario())
+    finals = [m for m in viewer.messages if m["type"] == "final"]
+    translations = [m for m in viewer.messages if m["type"] == "translation"]
+    assert [m.get("provisional") for m in finals] == [True, True, None]
+    first_id, second_id = finals[0]["segment_id"], finals[1]["segment_id"]
+    assert finals[2]["segment_id"] == first_id and finals[2]["replaces"] == [second_id]
+    # Bản cuối là kết quả nghe lại CẢ câu 7.4 s, không phải ghép chữ của các mảnh
+    assert state.speech_engine.durations == [3.2, 3.2, 7.4]
+    assert "tu13" in finals[2]["original_text"]
+    # Chỉ bản cuối được dịch và vào lịch sử (lưu DB)
+    assert [m["segment_id"] for m in translations] == [first_id]
+    assert [h["segment_id"] for h in state.live_rooms.room("room").history] == [first_id]
+    assert not chain
+
+
+def test_join_disabled_keeps_old_behaviour(monkeypatch):
+    monkeypatch.setenv("STT_JOIN_SENTENCES", "0")
+
+    async def scenario():
+        state, viewer = _join_state()
+        chain = lt_router._SentenceChain()
+        pending: set[asyncio.Task] = set()
+        piece = np.full(int(3.2 * SR), 0.1, dtype=np.float32)
+        await lt_router._process_utterance(state, "room", piece, "auto", pending, None, True, chain)
+        await lt_router._process_utterance(state, "room", piece, "auto", pending, None, False, chain)
+        await asyncio.gather(*tuple(pending))
+        return viewer
+
+    finals = [m for m in asyncio.run(scenario()).messages if m["type"] == "final"]
+    assert len(finals) == 2 and all("provisional" not in m and "replaces" not in m for m in finals)
+
+
+def test_unfinished_chain_is_finalised_when_mic_stops(monkeypatch):
+    """Tắt mic giữa câu: worker gọi với âm thanh rỗng, bản cuối thay các mảnh tạm đã hiện."""
+    monkeypatch.delenv("STT_JOIN_SENTENCES", raising=False)
+
+    async def scenario():
+        state, viewer = _join_state()
+        chain = lt_router._SentenceChain()
+        pending: set[asyncio.Task] = set()
+        piece = np.full(int(3.2 * SR), 0.1, dtype=np.float32)
+        for _ in range(2):
+            await lt_router._process_utterance(state, "room", piece, "auto", pending, None, True, chain)
+        await lt_router._process_utterance(state, "room", np.zeros(0, dtype=np.float32), "auto", pending,
+                                           None, False, chain)
+        await asyncio.gather(*tuple(pending))
+        return state, viewer
+
+    state, viewer = asyncio.run(scenario())
+    finals = [m for m in viewer.messages if m["type"] == "final"]
+    assert state.speech_engine.durations == [3.2, 3.2, 6.4]
+    assert finals[-1]["segment_id"] == finals[0]["segment_id"] and finals[-1]["replaces"] == [finals[1]["segment_id"]]
+
+
+def test_very_long_continuous_speech_is_finalised_at_join_limit(monkeypatch):
+    monkeypatch.delenv("STT_JOIN_SENTENCES", raising=False)
+    monkeypatch.setattr(lt_router, "JOIN_MAX_S", 6.0)
+
+    async def scenario():
+        state, viewer = _join_state()
+        chain = lt_router._SentenceChain()
+        pending: set[asyncio.Task] = set()
+        piece = np.full(int(3.2 * SR), 0.1, dtype=np.float32)
+        for _ in range(2):  # 6.4 s >= 6.0: chốt ngay, không chờ hết câu
+            await lt_router._process_utterance(state, "room", piece, "auto", pending, None, True, chain)
+        await asyncio.gather(*tuple(pending))
+        return viewer, chain
+
+    viewer, chain = asyncio.run(scenario())
+    assert not chain
+    assert [m["type"] for m in viewer.messages].count("translation") == 1
+
+
+def test_websocket_continuous_speech_sends_provisional_then_final(env, monkeypatch):
+    monkeypatch.delenv("STT_JOIN_SENTENCES", raising=False)
+    monkeypatch.delenv("STT_MAX_UTTERANCE_S", raising=False)
+    client, _ = env
+    with client.websocket_connect(f"{URL}?session=join-room&role=lecturer&fmt=pcm16&progressive=1") as lecturer:
+        for _ in range(70):  # 7 s nói liền không ngắt hơi -> chạm 3.2 s hai lần
+            lecturer.send_bytes(pcm16(0.1, 0.25))
+        for _ in range(12):
+            lecturer.send_bytes(pcm16(0.1, 0.0))
+        messages = []
+        while not any(m["type"] == "translation" for m in messages):
+            messages.append(lecturer.receive_json())
+    finals = [m for m in messages if m["type"] == "final"]
+    assert finals[0].get("provisional") is True
+    last = finals[-1]
+    assert "provisional" not in last and last["segment_id"] == finals[0]["segment_id"]
+    assert set(last.get("replaces", [])) == {m["segment_id"] for m in finals[1:-1]}
+
+
+def test_short_piece_is_held_and_joined_with_next_piece(monkeypatch):
+    """Mảnh ngắn (< STT_JOIN_SHORT_S) kết thúc bằng khoảng nghỉ: hiện TẠM, nối với mảnh sau rồi mới dịch."""
+    monkeypatch.delenv("STT_JOIN_SENTENCES", raising=False)
+    monkeypatch.setenv("STT_JOIN_SHORT_S", "2.0")
+
+    async def scenario():
+        state, viewer = _join_state()
+        chain = lt_router._SentenceChain()
+        pending: set[asyncio.Task] = set()
+        short = np.full(int(1.2 * SR), 0.1, dtype=np.float32)
+        longer = np.full(int(2.4 * SR), 0.1, dtype=np.float32)
+        await lt_router._process_utterance(state, "room", short, "auto", pending, None, False, chain)
+        assert chain and not pending  # đang giữ, chưa dịch
+        await lt_router._process_utterance(state, "room", longer, "auto", pending, None, False, chain)
+        await asyncio.gather(*tuple(pending))
+        return state, viewer, chain
+
+    state, viewer, chain = asyncio.run(scenario())
+    finals = [m for m in viewer.messages if m["type"] == "final"]
+    assert finals[0]["provisional"] is True and "provisional" not in finals[1]
+    assert finals[1]["segment_id"] == finals[0]["segment_id"] and "replaces" not in finals[1]
+    assert state.speech_engine.durations == [1.2, 3.6]
+    assert [m["type"] for m in viewer.messages].count("translation") == 1 and not chain
+
+
+def test_short_piece_is_finalised_after_speaker_stops(env, monkeypatch):
+    """Câu ngắn đứng một mình ("OK, các em."): chốt bản cuối sau STT_JOIN_IDLE_S dù không có mảnh sau."""
+    monkeypatch.delenv("STT_JOIN_SENTENCES", raising=False)
+    monkeypatch.setenv("STT_JOIN_SHORT_S", "2.0")
+    monkeypatch.setenv("STT_JOIN_IDLE_S", "0.3")
+    client, _ = env
+    with client.websocket_connect(f"{URL}?session=idle-room&role=lecturer&fmt=pcm16&progressive=1") as lecturer:
+        say_one_sentence(lecturer)  # 1.2 s nói + 1 s lặng, rồi im (kết nối vẫn mở)
+        messages = []
+        while not any(m["type"] == "translation" for m in messages):
+            messages.append(lecturer.receive_json())
+    finals = [m for m in messages if m["type"] == "final"]
+    assert finals[0]["provisional"] is True and "provisional" not in finals[-1]
+    assert finals[-1]["segment_id"] == finals[0]["segment_id"]

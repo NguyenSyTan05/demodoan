@@ -18,6 +18,18 @@ type RoomRole = "lecturer" | "student";
 
 const isStudentRole = (role?: string) => role === "sinh_vien" || role === "student";
 
+// Gửi mic giảng viên dạng PCM16 (fmt=pcm16): nửa băng thông của float32, Whisper không phân biệt được.
+// Đổi ở đây chứ không trong pcm-processor.js: worklet cũ còn trong cache trình duyệt vẫn gửi float32 đúng như trước.
+const toPcm16 = (buffer: ArrayBuffer): ArrayBuffer => {
+  const input = new Float32Array(buffer);
+  const out = new Int16Array(input.length);
+  for (let i = 0; i < input.length; i++) {
+    const s = Math.max(-1, Math.min(1, Number.isFinite(input[i]) ? input[i] : 0));
+    out[i] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+  }
+  return out.buffer;
+};
+
 interface FinalMsg {
   type: "final";
   segment_id: number;
@@ -29,6 +41,10 @@ interface FinalMsg {
   mono?: boolean;
   /** Giảng viên chọn VI/EN nhưng câu nói rõ ràng là ngôn ngữ này. */
   language_mismatch?: "en" | "vi";
+  /** Mảnh TẠM của câu nói còn đang tiếp (bị cắt vì quá dài): chưa dịch, sẽ được thay bằng bản cuối. */
+  provisional?: boolean;
+  /** Bản cuối của câu nối: các mảnh tạm có số này bị thay (xoá), dòng `segment_id` giữ bản cuối. */
+  replaces?: number[];
 }
 interface TranslationMsg {
   type: "translation";
@@ -64,7 +80,6 @@ interface HistoryMsg {
 
 const PENDING = "…";
 const MAX_LIVE_LINES = 300;
-
 function RoomApp({ embedded }: { embedded: boolean }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [speechLang, setSpeechLang] = useState<SpeechLang>("auto");
@@ -145,8 +160,16 @@ function RoomApp({ embedded }: { embedded: boolean }) {
       if (epochRef.current) generationRef.current += 1;
       epochRef.current = data.epoch;
     }
-    const id = generationRef.current ? `seg-${generationRef.current}-${data.segment_id}` : `seg-${data.segment_id}`;
+    const lineId = (segment: number) =>
+      generationRef.current ? `seg-${generationRef.current}-${segment}` : `seg-${segment}`;
+    const id = lineId(data.segment_id);
     if (data.type === "final") {
+      if (data.replaces?.length) {
+        // Bản cuối của câu nối: bỏ các dòng mảnh tạm (dòng của mảnh đầu được cập nhật ngay dưới đây).
+        const gone = new Set(data.replaces.map(lineId));
+        setEnTrans((prev) => prev.filter((l) => !gone.has(l.id)));
+        setVnTrans((prev) => prev.filter((l) => !gone.has(l.id)));
+      }
       const [src, dst] =
         data.source_lang === "en" ? [setEnTrans, setVnTrans] : [setVnTrans, setEnTrans];
       upsertLine(src, id, { text: data.original_text, timestamp: data.timestamp, original: true });
@@ -232,7 +255,7 @@ function RoomApp({ embedded }: { embedded: boolean }) {
       if (!isSubscribed) return;
       const params = asStudent
         ? { role: "viewer", progressive: 1 }
-        : { role: "lecturer", fmt: "pcm32", progressive: 1, lang: speechLangRef.current };
+        : { role: "lecturer", fmt: "pcm16", progressive: 1, lang: speechLangRef.current };
       const url = base
         ? `${base}${base.includes("?") ? "&" : "?"}${new URLSearchParams({
             ...(currentSession() ? { session: currentSession()! } : {}),
@@ -352,13 +375,14 @@ function RoomApp({ embedded }: { embedded: boolean }) {
         }
         if (event.data?.type !== "pcm_data") return;
         const socket = flushRef.current?.node === node ? flushRef.current.socket : wsRef.current;
+        const pcm16 = toPcm16(event.data.buffer);
         if (socket?.readyState === WebSocket.OPEN) {
-          socket.send(event.data.buffer);
+          socket.send(pcm16);
         } else if (isRecordingRef.current) {
           if (pendingPcmRef.current.length >= 100) {
             pendingPcmRef.current.shift();
           }
-          pendingPcmRef.current.push(event.data.buffer);
+          pendingPcmRef.current.push(pcm16);
         }
       };
       const mute = ctx.createGain();
@@ -427,7 +451,6 @@ function RoomApp({ embedded }: { embedded: boolean }) {
       wsRef.current.send(JSON.stringify({ action: "set_language", language: value }));
     }
   };
-
   if (role === null) return null;
 
   // Trong khung của trang chính: nhờ trang chính đóng phòng/chuyển trang; ngoài khung thì chuyển trang trực tiếp.
@@ -510,8 +533,7 @@ function RoomApp({ embedded }: { embedded: boolean }) {
       captionNotice={captionNotice}
       onDismissCaptionNotice={() => setCaptionNotice(null)}
       speechLang={speechLang}
-      onSpeechLang={changeSpeechLang}
-      onMic={handleMicToggle}
+      onSpeechLang={changeSpeechLang}      onMic={handleMicToggle}
       onRoomStatus={setLecturerRoomActive}
       onExit={exitLecturerRoom}
     />
