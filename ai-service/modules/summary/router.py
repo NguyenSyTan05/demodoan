@@ -44,6 +44,34 @@ from modules.summary.summary_store import DiskBackedSummaryStore
 router = APIRouter()
 
 
+# Lưu bền theo tài liệu C1SE.38 (lesson_summaries, lesson_summary_versions, student_notes) qua Flask /internal;
+# file JSON cục bộ của DiskBackedSummaryStore chỉ còn là bộ đệm. Flask tắt/lỗi -> vẫn chạy bằng file cục bộ.
+def _flask_sync(request: Request):
+    sync = getattr(request.app.state, "flask_sync", None)
+    return sync if sync is not None and getattr(sync, "enabled", False) else None
+
+
+async def _store(request: Request, session: str) -> DiskBackedSummaryStore:
+    """Kho tóm tắt của phiên, nạp một lần bản đã lưu trong DB (lần đầu truy cập sau khởi động / ở máy khác)."""
+    store: DiskBackedSummaryStore = request.app.state.summary_stores.get(session)
+    sync = _flask_sync(request)
+    if sync is not None and not getattr(store, "_db_hydrated", False):
+        data = await sync.load_summary(session)
+        if data is not None:  # None = Flask lỗi -> thử lại ở lần gọi sau
+            notes = data.get("notes")
+            store.restore(data.get("summary"), notes if isinstance(notes, list) else [])
+            store._db_hydrated = True  # type: ignore[attr-defined]
+    return store
+
+
+def _save_summary(request: Request, store: DiskBackedSummaryStore, session: str, record: LessonSummaryRecord):
+    saved = store.save_summary(record)
+    sync = _flask_sync(request)
+    if sync is not None and saved.generation_status == "COMPLETED":
+        sync.save_summary(session, saved.model_dump())
+    return saved
+
+
 def _collect_session_inputs(request: Request, session: str) -> tuple[
     list[dict[str, Any]],
     list[dict[str, Any]],
@@ -108,7 +136,7 @@ async def get_lesson_summary(
 ) -> LessonSummaryRecord:
     """Lấy bản tóm tắt bài giảng & Heatmap mới nhất của phiên học."""
     session = access.session
-    store: DiskBackedSummaryStore = request.app.state.summary_stores.get(session)
+    store = await _store(request, session)
     saved = store.get_summary()
 
     transcripts, questions, answers_by_rep, slide_events, slide_texts = _collect_session_inputs(request, session)
@@ -152,7 +180,7 @@ async def get_lesson_summary(
         aggregator=aggregator,
     )
     if generated.generation_status == "COMPLETED":
-        return store.save_summary(generated)
+        return _save_summary(request, store, session, generated)
     return generated
 
 
@@ -164,7 +192,7 @@ async def regenerate_lesson_summary(
 ) -> LessonSummaryRecord:
     """Giảng viên chủ động tạo hoặc tạo lại bản tóm tắt AI cho phiên học."""
     session = access.session
-    store: DiskBackedSummaryStore = request.app.state.summary_stores.get(session)
+    store = await _store(request, session)
     transcripts, questions, answers_by_rep, slide_events, slide_texts = _collect_session_inputs(request, session)
     aggregator = getattr(request.app.state, "aggregator", None)
 
@@ -179,7 +207,7 @@ async def regenerate_lesson_summary(
         lesson_title=payload.lesson_title,
         lecturer_notes=payload.lecturer_notes,
     )
-    return store.save_summary(generated)
+    return _save_summary(request, store, session, generated)
 
 
 @router.put("/api/v1/summaries", response_model=LessonSummaryRecord)
@@ -190,7 +218,7 @@ async def update_lesson_summary(
 ) -> LessonSummaryRecord:
     """Giảng viên hiệu đính nội dung bản tóm tắt và lưu phiên bản mới."""
     session = access.session
-    store: DiskBackedSummaryStore = request.app.state.summary_stores.get(session)
+    store = await _store(request, session)
     current = store.get_summary()
     if current is None:
         transcripts, questions, answers_by_rep, slide_events, slide_texts = _collect_session_inputs(request, session)
@@ -219,7 +247,7 @@ async def update_lesson_summary(
         patch["vocabulary"] = payload.vocabulary
 
     updated = current.model_copy(update=patch)
-    return store.save_summary(updated)
+    return _save_summary(request, store, session, updated)
 
 
 @router.get("/api/v1/summaries/notes", response_model=StudentNoteListResponse)
@@ -228,7 +256,7 @@ async def list_personal_notes(
     access: RoomAccess = Depends(require_room_access(ANY_MEMBER, allow_closed=True)),
 ) -> StudentNoteListResponse:
     """Lấy danh sách ghi chú cá nhân của người dùng hiện tại trong phiên học."""
-    store: DiskBackedSummaryStore = request.app.state.summary_stores.get(access.session)
+    store = await _store(request, access.session)
     return StudentNoteListResponse(notes=store.list_notes(access.user.sub))
 
 
@@ -239,8 +267,15 @@ async def save_personal_note(
     access: RoomAccess = Depends(require_room_access(STUDENT_OR_LECTURER, allow_closed=True)),
 ) -> StudentNoteOutput:
     """Sinh viên / giảng viên tạo hoặc cập nhật ghi chú học tập cá nhân cho phiên học."""
-    store: DiskBackedSummaryStore = request.app.state.summary_stores.get(access.session)
-    return store.upsert_note(access.user.sub, access.session, payload)
+    store = await _store(request, access.session)
+    note = store.upsert_note(access.user.sub, access.session, payload)
+    sync = _flask_sync(request)
+    if sync is not None:  # Flask chỉ lưu ghi chú của sinh viên (student_notes.student_id NOT NULL)
+        sync.save_note(access.session, note.note_id, {
+            "owner_email": access.user.sub, "title": note.title, "content": note.content,
+            "source_type": note.source_type, "is_pinned": note.is_pinned,
+        })
+    return note
 
 
 @router.delete("/api/v1/summaries/notes/{note_id}")
@@ -249,7 +284,10 @@ async def delete_personal_note(
     request: Request,
     access: RoomAccess = Depends(require_room_access(STUDENT_OR_LECTURER, allow_closed=True)),
 ) -> dict[str, str]:
-    store: DiskBackedSummaryStore = request.app.state.summary_stores.get(access.session)
+    store = await _store(request, access.session)
     if not store.delete_note(access.user.sub, note_id):
         raise HTTPException(status_code=404, detail="Note not found")
+    sync = _flask_sync(request)
+    if sync is not None:
+        sync.delete_note(access.session, note_id, access.user.sub)
     return {"status": "deleted"}

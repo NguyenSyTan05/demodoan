@@ -13,8 +13,13 @@ DELETE /internal/sessions/<sid>/answers/<rep_client_id>
 GET    /internal/sessions/<sid>/qa                           câu hỏi + trả lời để nạp lại RAM của ai-service
 POST   /internal/sessions/<sid>/transcripts                  {chunk_index, original_text, source_lang, ...}
 GET    /internal/sessions/<sid>/transcripts?limit=50         lịch sử phụ đề + chunk_index lớn nhất + giờ bắt đầu phiên
+PUT    /internal/sessions/<sid>/summary                      {summary: LessonSummaryRecord} -> lesson_summaries + lesson_summary_versions
+GET    /internal/sessions/<sid>/summary                      bản tóm tắt AI mới nhất + ghi chú sinh viên để nạp lại ai-service
+PUT    /internal/sessions/<sid>/notes/<note_id>              {owner_email, title, content, source_type, is_pinned} -> student_notes
+DELETE /internal/sessions/<sid>/notes/<note_id>              {owner_email}
 """
 
+import json
 import math
 import uuid
 from datetime import datetime, timezone
@@ -703,6 +708,278 @@ def load_transcripts(session_id):
         })
     except SQLAlchemyError:
         return _db_error("load_transcripts")
+
+# ---------------------------------------------------------------------------
+# Tóm tắt bài học + phiên bản + ghi chú sinh viên (tài liệu C1SE.38: lesson_summaries,
+# lesson_summary_versions, student_notes). Hàng của giảng viên nhập tay "trọng tâm"
+# (model_name = FOCUS_MODEL, routes/lesson_materials.py) là hàng riêng, không bị đụng.
+# ---------------------------------------------------------------------------
+
+FOCUS_MODEL = "lecturer-focus"  # trùng routes/lesson_materials.FOCUS_MODEL
+MAX_SUMMARY_BYTES = 1_000_000
+SUMMARY_LIST_FIELDS = ("lecture_structure", "key_concepts", "vocabulary", "examples", "key_takeaways",
+                       "further_clarification")
+NOTE_SOURCES = ("PERSONAL", "AI_COPY", "LECTURER")
+MAX_NOTE_TITLE = 255
+MAX_NOTE_CONTENT = 50_000
+
+
+def _short(value, limit):
+    text_value = _clean_text(value, 100_000) if isinstance(value, str) else None
+    return text_value[:limit] if text_value else None
+
+
+def _ai_summary_row(sid):
+    return db.session.execute(
+        text(
+            """
+            SELECT CAST(summary_id AS TEXT) AS summary_id FROM lesson_summaries
+            WHERE session_id = :sid AND model_name IS DISTINCT FROM :focus
+            ORDER BY updated_at DESC, summary_id LIMIT 1
+            """
+        ),
+        {"sid": sid, "focus": FOCUS_MODEL},
+    ).mappings().first()
+
+
+@internal_sync_bp.route("/sessions/<session_id>/summary", methods=["PUT"])
+@service_required
+def save_summary(session_id):
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    record = _json().get("summary")
+    if not isinstance(record, dict):
+        return _err("invalid_summary", 422)
+    try:
+        summary_data = json.dumps(record, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return _err("invalid_summary", 422)
+    if len(summary_data.encode("utf-8")) > MAX_SUMMARY_BYTES or "\x00" in summary_data:
+        return _err("invalid_summary", 422)
+    if any(not isinstance(record.get(f, []), list) for f in SUMMARY_LIST_FIELDS):
+        return _err("invalid_summary", 422)
+    if record.get("generation_status") != "COMPLETED":
+        return jsonify({"persisted": False, "reason": "not_completed"})
+    model_name = _short(record.get("model_name"), 120) or "ai-summary"
+    if model_name == FOCUS_MODEL:
+        return _err("invalid_summary", 422)
+    try:
+        session = _session_row(sid)
+        if not session:
+            return _err("session_not_found", 404)
+        params = {
+            "sid": sid, "lid": session["lecturer_id"],
+            "title": _short(record.get("lesson_title"), 255),
+            "subject": _short(record.get("detected_subject"), 200),
+            "overview": _short(record.get("overview"), 100_000),
+            "model": model_name,
+            **{f: json.dumps(record.get(f) or [], ensure_ascii=False) for f in SUMMARY_LIST_FIELDS},
+        }
+        existing = _ai_summary_row(sid)
+        if existing:
+            summary_id = existing["summary_id"]
+            db.session.execute(
+                text(
+                    """
+                    UPDATE lesson_summaries SET lesson_title = :title, detected_subject = :subject,
+                           overview = :overview, lecture_structure = CAST(:lecture_structure AS jsonb),
+                           key_concepts = CAST(:key_concepts AS jsonb), vocabulary = CAST(:vocabulary AS jsonb),
+                           examples = CAST(:examples AS jsonb), key_takeaways = CAST(:key_takeaways AS jsonb),
+                           further_clarification = CAST(:further_clarification AS jsonb), model_name = :model,
+                           generation_status = 'COMPLETED', error_message = NULL, updated_at = CURRENT_TIMESTAMP
+                    WHERE summary_id = :summary_id
+                    """
+                ),
+                {**params, "summary_id": summary_id},
+            )
+        else:
+            summary_id = str(uuid.uuid4())
+            db.session.execute(
+                text(
+                    """
+                    INSERT INTO lesson_summaries (summary_id, session_id, generated_by_lecturer_id, lesson_title,
+                           detected_subject, overview, lecture_structure, key_concepts, vocabulary, examples,
+                           key_takeaways, further_clarification, model_name, generation_status)
+                    VALUES (:summary_id, :sid, :lid, :title, :subject, :overview,
+                           CAST(:lecture_structure AS jsonb), CAST(:key_concepts AS jsonb),
+                           CAST(:vocabulary AS jsonb), CAST(:examples AS jsonb), CAST(:key_takeaways AS jsonb),
+                           CAST(:further_clarification AS jsonb), :model, 'COMPLETED')
+                    """
+                ),
+                {**params, "summary_id": summary_id},
+            )
+        # Số phiên bản do DB cấp (MAX + 1) để ai-service mất file cục bộ vẫn không đụng UNIQUE(summary_id, version_number).
+        version = db.session.execute(
+            text("SELECT COALESCE(MAX(version_number), 0) + 1 FROM lesson_summary_versions WHERE summary_id = :id"),
+            {"id": summary_id},
+        ).scalar_one()
+        db.session.execute(
+            text(
+                """
+                INSERT INTO lesson_summary_versions (version_id, summary_id, version_number, summary_data,
+                                                     created_by_lecturer_id)
+                VALUES (:vid, :id, :ver, CAST(:data AS jsonb), :lid)
+                """
+            ),
+            {"vid": str(uuid.uuid4()), "id": summary_id, "ver": version, "data": summary_data,
+             "lid": session["lecturer_id"]},
+        )
+        db.session.commit()
+        return jsonify({"persisted": True, "summary_id": summary_id, "version_number": version})
+    except SQLAlchemyError:
+        return _db_error("save_summary")
+
+
+def _note_student_id(sid, email):
+    """student_id của sinh viên (theo email) thuộc lớp của phiên. Giảng viên/khách -> None (student_notes cần sinh viên)."""
+    if not isinstance(email, str) or not email.strip():
+        return None
+    return db.session.execute(
+        text(
+            """
+            SELECT CAST(st.student_id AS TEXT)
+            FROM sessions s
+            JOIN class_members cm ON cm.class_id = s.class_id
+            JOIN students st ON st.student_id = cm.student_id
+            WHERE s.session_id = :sid AND lower(st.email) = lower(:email)
+            LIMIT 1
+            """
+        ),
+        {"sid": sid, "email": email.strip()},
+    ).scalar()
+
+
+@internal_sync_bp.route("/sessions/<session_id>/notes/<note_id>", methods=["PUT"])
+@service_required
+def save_note(session_id, note_id):
+    sid, nid = _norm_session(session_id), _norm_session(note_id)
+    if not sid or not nid:
+        return _err("invalid_id", 400)
+    body = _json()
+    title = _short(body.get("title"), MAX_NOTE_TITLE)
+    content = body.get("content", "")
+    source = body.get("source_type", "PERSONAL")
+    pinned = body.get("is_pinned", False)
+    if (
+        not title or not isinstance(content, str) or len(content) > MAX_NOTE_CONTENT
+        or source not in NOTE_SOURCES or not isinstance(pinned, bool)
+    ):
+        return _err("invalid_note", 422)
+    content = content.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8")
+    try:
+        if not _session_row(sid):
+            return _err("session_not_found", 404)
+        student_id = _note_student_id(sid, body.get("owner_email"))
+        if not student_id:
+            return jsonify({"persisted": False, "reason": "owner_not_student"})
+        owner = db.session.execute(
+            text("SELECT CAST(student_id AS TEXT) FROM student_notes WHERE note_id = :nid"), {"nid": nid}
+        ).scalar()
+        if owner and owner != student_id:
+            return _err("note_conflict", 409)
+        summary = _ai_summary_row(sid)
+        params = {"nid": nid, "stid": student_id, "sid": sid, "sumid": summary["summary_id"] if summary else None,
+                  "title": title, "content": content, "source": source, "pinned": pinned}
+        if owner:
+            db.session.execute(
+                text(
+                    """
+                    UPDATE student_notes SET title = :title, content = :content, source_type = :source,
+                           is_pinned = :pinned, summary_id = COALESCE(:sumid, summary_id),
+                           updated_at = CURRENT_TIMESTAMP
+                    WHERE note_id = :nid AND student_id = :stid
+                    """
+                ),
+                params,
+            )
+        else:
+            db.session.execute(
+                text(
+                    """
+                    INSERT INTO student_notes (note_id, student_id, session_id, summary_id, title, content,
+                                               source_type, is_pinned)
+                    VALUES (:nid, :stid, :sid, :sumid, :title, :content, :source, :pinned)
+                    """
+                ),
+                params,
+            )
+        db.session.commit()
+        return jsonify({"persisted": True, "note_id": nid})
+    except SQLAlchemyError:
+        return _db_error("save_note")
+
+
+@internal_sync_bp.route("/sessions/<session_id>/notes/<note_id>", methods=["DELETE"])
+@service_required
+def delete_note(session_id, note_id):
+    sid, nid = _norm_session(session_id), _norm_session(note_id)
+    if not sid or not nid:
+        return _err("invalid_id", 400)
+    try:
+        student_id = _note_student_id(sid, _json().get("owner_email"))
+        if not student_id:
+            return _err("note_not_found", 404)
+        deleted = db.session.execute(
+            text("DELETE FROM student_notes WHERE note_id = :nid AND student_id = :stid AND session_id = :sid"),
+            {"nid": nid, "stid": student_id, "sid": sid},
+        )
+        db.session.commit()
+        if not deleted.rowcount:
+            return _err("note_not_found", 404)
+        return jsonify({"status": "deleted"})
+    except SQLAlchemyError:
+        return _db_error("delete_note")
+
+
+@internal_sync_bp.route("/sessions/<session_id>/summary", methods=["GET"])
+@service_required
+def load_summary(session_id):
+    sid = _norm_session(session_id)
+    if not sid:
+        return _err("invalid_session_id", 400)
+    try:
+        if not _session_row(sid):
+            return _err("session_not_found", 404)
+        latest = db.session.execute(
+            text(
+                """
+                SELECT v.summary_data FROM lesson_summary_versions v
+                JOIN lesson_summaries ls ON ls.summary_id = v.summary_id
+                WHERE ls.session_id = :sid AND ls.model_name IS DISTINCT FROM :focus
+                ORDER BY ls.updated_at DESC, v.version_number DESC LIMIT 1
+                """
+            ),
+            {"sid": sid, "focus": FOCUS_MODEL},
+        ).scalar()
+        if isinstance(latest, str):
+            try:
+                latest = json.loads(latest)
+            except ValueError:
+                latest = None
+        notes = db.session.execute(
+            text(
+                """
+                SELECT CAST(n.note_id AS TEXT) AS note_id, st.email, n.title, n.content, n.source_type,
+                       n.is_pinned, n.updated_at
+                FROM student_notes n JOIN students st ON st.student_id = n.student_id
+                WHERE n.session_id = :sid
+                ORDER BY n.updated_at
+                """
+            ),
+            {"sid": sid},
+        ).mappings().all()
+        return jsonify({
+            "summary": latest if isinstance(latest, dict) else None,
+            "notes": [
+                {"note_id": r["note_id"], "owner_email": r["email"], "title": r["title"], "content": r["content"],
+                 "source_type": r["source_type"], "is_pinned": bool(r["is_pinned"]), "updated_at": _iso(r["updated_at"])}
+                for r in notes
+            ],
+        })
+    except SQLAlchemyError:
+        return _db_error("load_summary")
+
 
 @internal_sync_bp.route("/sessions/<session_id>/question-authors", methods=["GET"])
 @service_required

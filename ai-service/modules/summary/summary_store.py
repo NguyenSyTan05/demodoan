@@ -4,7 +4,9 @@ summary_store.py (modules/summary)
 Kho lưu trữ bản tóm tắt bài giảng (kèm lịch sử phiên bản) và ghi chú học tập
 của sinh viên theo từng phiên học. Dữ liệu được ghi bền vững xuống đĩa JSON
 (`transcripts/summaries/<session>.json`) nên không bị mất khi khởi động lại
-FastAPI server.
+FastAPI server. Bản lưu chính theo tài liệu C1SE.38 là DB: router gửi tóm tắt, phiên bản và ghi chú
+sinh viên qua Flask `/internal` (lesson_summaries, lesson_summary_versions, student_notes) và nạp lại
+bằng `restore()` khi máy này không có file.
 """
 
 from __future__ import annotations
@@ -76,6 +78,33 @@ class DiskBackedSummaryStore:
             )
         except Exception:
             logger.warning("Không ghi được file summary cho phiên '%s'", self._session, exc_info=True)
+
+    def restore(self, summary: dict | None, notes: list[dict]) -> None:
+        """Nạp bản đã lưu trong DB (qua Flask) khi máy này không có file: chỉ thêm cái còn thiếu, không đè bản cục bộ."""
+        with self._lock:
+            self._ensure_loaded()
+            changed = False
+            if self._summary is None and isinstance(summary, dict):
+                try:
+                    self._summary = LessonSummaryRecord(**summary)
+                    changed = True
+                except Exception:
+                    logger.warning("Bỏ qua bản tóm tắt hỏng khi nạp lại phiên '%s'", self._session, exc_info=True)
+            for raw in notes or []:
+                try:
+                    if raw["note_id"] in self._notes:
+                        continue
+                    self._notes[raw["note_id"]] = StudentNoteOutput(
+                        note_id=raw["note_id"], owner=raw["owner_email"], session_id=self._session,
+                        title=raw["title"], content=raw.get("content") or "",
+                        source_type=raw.get("source_type") or "PERSONAL", is_pinned=bool(raw.get("is_pinned")),
+                        updated_at=raw.get("updated_at") or datetime.now(timezone.utc).isoformat(),
+                    )
+                    changed = True
+                except Exception:
+                    logger.warning("Bỏ qua ghi chú hỏng khi nạp lại phiên '%s'", self._session)
+            if changed:
+                self._persist()
 
     def get_summary(self) -> LessonSummaryRecord | None:
         with self._lock:

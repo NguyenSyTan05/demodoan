@@ -53,7 +53,7 @@ Token chỉ được kiểm lúc kết nối; kết nối đang mở không bị
 ## Module từ nhánh nhóm (Đợt 4 gộp)
 | Module | Nội dung |
 |---|---|
-| `modules/summary/` | Tóm tắt bài học (luật hoặc LLM `SUMMARY_LLM_*`), ghi chú sinh viên; lưu JSON theo phiên (`app.state.summary_stores`). Xem lại được sau khi phiên kết thúc (`allow_closed`) |
+| `modules/summary/` | Tóm tắt bài học (luật hoặc LLM `SUMMARY_LLM_*`), ghi chú sinh viên; lưu vào DB qua Flask (`lesson_summaries`, `lesson_summary_versions`, `student_notes`), file JSON theo phiên chỉ là bộ đệm. Xem lại được sau khi phiên kết thúc (`allow_closed`) |
 | `modules/rag_chatbot/` | Chatbot hỏi đáp theo nội dung buổi học (RAG); Qdrant tuỳ chọn (`QDRANT_URL`); guardrail, PII masker, governor (ngân sách token, `AI_KILL_SWITCH`) |
 | `modules/room_media.py`, `modules/qa/reply_events.py`, `modules/qa/room_audio.py` | WebSocket báo trả lời, âm thanh phòng, signaling presenter; cùng cơ chế token qua subprotocol |
 | `core/batcher.py` | Gom lô khi encode câu hỏi; `/api/v1/metrics` (cần token) đọc số liệu governor và STT trực tiếp |
@@ -64,7 +64,8 @@ Token chỉ được kiểm lúc kết nối; kết nối đang mở không bị
 thành viên của phiên đã kết thúc vẫn được vào (dùng cho tóm tắt, chatbot). Các route khác vẫn trả 403 `session_closed`.
 
 ## Lưu bền qua Flask (`core/flask_sync.py`)
-RAM vẫn phục vụ realtime; câu hỏi, câu trả lời và phụ đề (+ bản dịch) còn được ghi nền vào PostgreSQL **qua Flask**
+RAM vẫn phục vụ realtime; câu hỏi, câu trả lời, phụ đề (+ bản dịch), tóm tắt bài học (+ mỗi lần lưu là một phiên bản)
+và ghi chú của sinh viên còn được ghi nền vào PostgreSQL **qua Flask**
 (`/internal/...` trong `backend/routes/internal_sync.py`). ai-service không có `DATABASE_URL`.
 - Xác thực: ai-service tự ký JWT 5 phút bằng `SECRET_KEY` (`role="service"`, `type="internal"`); Flask chỉ nhận token này ở `/internal`
   và từ chối nó ở mọi route khác; token người dùng bị 403 ở `/internal`. Không có bí mật mới.
@@ -72,6 +73,10 @@ RAM vẫn phục vụ realtime; câu hỏi, câu trả lời và phụ đề (+ 
   (có log). Flask lỗi không làm hỏng REST/WebSocket. Idempotent: gửi lại không tạo bản trùng.
 - Nạp lại: lần đầu một phòng được truy cập sau khi khởi động, kéo câu hỏi/trả lời (`GET /internal/sessions/<id>/qa`) và
   `seq` + 50 dòng phụ đề gần nhất (`.../transcripts`) từ Flask. Flask lỗi -> dùng RAM trống, 30 giây sau thử lại.
+  Tóm tắt và ghi chú: lần đầu mở sau khởi động, nếu máy không có bản cục bộ thì nạp `GET /internal/sessions/<id>/summary`.
+- Tóm tắt: `PUT .../summary` cập nhật một hàng AI trong `lesson_summaries` (không đụng hàng "trọng tâm" giảng viên nhập tay,
+  `model_name='lecturer-focus'`) và thêm một hàng `lesson_summary_versions` (số phiên bản do DB cấp).
+- Ghi chú: `PUT/DELETE .../notes/<note_id>` vào `student_notes`; ghi chú của giảng viên chỉ ở ai-service (bảng cần `student_id`).
 - `AI_PERSIST_MODE=off` tắt hẳn (test mặc định tắt). Thiếu/ngắn `SECRET_KEY` -> tự tắt kèm cảnh báo.
 - Chỉ lưu khi `session` là UUID; câu hỏi của giảng viên/quản trị chỉ ở RAM (bảng `questions` cần `student_session_id`).
 - Phụ đề: chỉ giảng viên của phiên (đã xác thực WebSocket) mới tạo được phụ đề để ghi; Flask chỉ nhận khi phiên tồn tại và chưa ENDED/CANCELLED.

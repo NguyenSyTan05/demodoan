@@ -130,7 +130,8 @@ async def lifespan(app: FastAPI):
         app.state.slide_manager = QAConnectionManager()
         logger.info("Slide event store sẵn sàng (theo phiên, InMemory — chưa có database)")
 
-        # 6b. Tóm tắt bài học + ghi chú sinh viên (file JSON theo phiên; AI_STORAGE_BACKEND=hybrid ghi thêm vào DB).
+        # 6b. Tóm tắt bài học + ghi chú sinh viên: file JSON theo phiên làm bộ đệm; bản chính ghi vào DB qua Flask
+        #     (modules/summary/router.py -> flask_sync: lesson_summaries, lesson_summary_versions, student_notes).
         app.state.summary_stores = SessionScoped(build_summary_store, pass_key=True)
 
         # 6c. Chatbot RAG. Qdrant là tuỳ chọn (chỉ bật khi có QDRANT_URL); lỗi kích thước vector thì dừng khởi động.

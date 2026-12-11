@@ -281,6 +281,25 @@ class FlaskSync:
     def save_transcript(self, session: str, payload: dict) -> bool:
         return self.submit("transcript", session, "POST", self.session_path(session, "transcripts"), payload)
 
+    # Tóm tắt + ghi chú sinh viên -> lesson_summaries / lesson_summary_versions / student_notes (tài liệu C1SE.38).
+    def save_summary(self, session: str, record: dict) -> bool:
+        return self.submit("summary", session, "PUT", self.session_path(session, "summary"), {"summary": record})
+
+    def save_note(self, session: str, note_id: str, payload: dict) -> bool:
+        return self.submit("note", session, "PUT", self.session_path(session, f"notes/{quote(note_id, safe='')}"), payload)
+
+    def delete_note(self, session: str, note_id: str, owner_email: str) -> bool:
+        return self.submit(
+            "note", session, "DELETE", self.session_path(session, f"notes/{quote(note_id, safe='')}"),
+            {"owner_email": owner_email},
+        )
+
+    async def load_summary(self, session: str) -> dict | None:
+        """{summary, notes} đã lưu trong DB; {} nếu Flask không có phiên; None nếu tắt lưu bền hoặc Flask lỗi."""
+        if not self.enabled or not is_uuid(session):
+            return None
+        return await self._get(self.session_path(session, "summary"))
+
     # --- worker ---------------------------------------------------------
     async def _run(self) -> None:
         assert self._queue is not None and self._tqueue is not None and self._wake is not None
