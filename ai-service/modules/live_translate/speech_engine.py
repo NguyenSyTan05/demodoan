@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import threading
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -22,6 +23,7 @@ import numpy as np
 
 from modules.live_translate.audio_utils import is_high_freq_noise, preprocess_audio_with_noise_flag
 from modules.live_translate.term_fixes import fix_terms
+from modules.live_translate.text_filters import _VI_DIACRITICS, forced_language_mismatch
 
 logger = logging.getLogger("classbridge.speech_engine")
 
@@ -121,6 +123,62 @@ class SpeechResult:
     no_speech_prob: float
     avg_logprob: float
     duration: float
+    # Chế độ EN mà lần giải mã đầu RÕ là câu tiếng Việt ("vi"): chữ hiện ra đã giải mã lại không dấu,
+    # cờ này để router gắn language_mismatch -> giao diện giảng viên nhắc đổi nút.
+    language_mismatch: str | None = None
+
+
+# Byte đầu UTF-8 của mọi chữ có dấu tiếng Việt: C3-C6 (à â ă đ ĩ ơ ư...), E1 (U+1000-1FFF: ạ ả ấ ờ ữ...),
+# CC-CD (dấu kết hợp U+0300-036F: "a" + dấu sắc rời). Cấm token chứa các byte này thì model không viết được chữ Việt
+# (cũng mất é/ñ trong tên nước ngoài: chấp nhận ở chế độ EN).
+_VI_LEAD_BYTES = frozenset({0xC3, 0xC4, 0xC5, 0xC6, 0xCC, 0xCD, 0xE1})
+
+
+def _gpt2_byte_decoder() -> dict[str, int]:
+    """Ký tự trong từ điển BPE byte-level của Whisper (GPT-2 bytes_to_unicode) -> byte gốc."""
+    bs = [*range(ord("!"), ord("~") + 1), *range(ord("¡"), ord("¬") + 1), *range(ord("®"), ord("ÿ") + 1)]
+    cs = bs[:]
+    extra = 0
+    for b in range(256):
+        if b not in bs:
+            bs.append(b)
+            cs.append(256 + extra)
+            extra += 1
+    return {chr(c): b for b, c in zip(bs, cs)}
+
+
+def _vi_letter_token_ids(hf_tokenizer) -> list[int]:
+    """Mã các token viết ra (một phần) chữ có dấu; token đặc biệt <|...|> không đổi được ra byte nên bỏ qua."""
+    decoder = _gpt2_byte_decoder()
+    ids = []
+    for piece, token_id in hf_tokenizer.get_vocab().items():
+        raw = [decoder.get(ch) for ch in piece]
+        if None not in raw and _VI_LEAD_BYTES.intersection(raw):
+            ids.append(int(token_id))
+    return sorted(ids)
+
+
+# Câu tiếng Việt thật khi quên đổi nút (đo 13/12/2026, 18 câu) dài 9-53 từ; cụm ngắn như "Cờ lắp" (nói "class")
+# tuy có 2 chữ dấu riêng tiếng Việt vẫn là nghe nhầm từ tiếng Anh: không gắn cờ nhắc đổi nút.
+_CLEAR_VI_MIN_WORDS = 4
+
+
+def _english_mode_check(text: str) -> tuple[bool, str | None]:
+    """Chế độ EN (người dùng chốt 13/12/2026: cột tiếng Anh KHÔNG được ra chữ Việt).
+    Trả (cần giải mã lại cấm chữ có dấu?, "vi" nếu lần đầu RÕ là câu tiếng Việt để giao diện nhắc đổi nút)."""
+    fixed = fix_terms(unicodedata.normalize("NFC", text))  # NFC: "a" + dấu rời cũng bị nhận ra là chữ có dấu
+    if not _VI_DIACRITICS.search(fixed):
+        return False, None
+    words = re.findall(r"[^\W\d_]+", fixed)
+    clear_vi = len(words) >= _CLEAR_VI_MIN_WORDS and forced_language_mismatch(fixed, "en") == "vi"
+    return True, ("vi" if clear_vi else None)
+
+
+def _strip_vietnamese_marks(text: str) -> str:
+    """Lớp chặn cuối của chế độ EN: bỏ dấu mọi chữ (NFD, bỏ dấu kết hợp; đ -> d). Bình thường không dùng tới vì
+    lượt giải mã lại đã cấm token chữ có dấu."""
+    plain = "".join(ch for ch in unicodedata.normalize("NFD", text) if not unicodedata.combining(ch))
+    return unicodedata.normalize("NFC", plain.replace("đ", "d").replace("Đ", "D"))
 
 
 class SpeechEngine(Protocol):
@@ -199,6 +257,7 @@ class WhisperEngine:
         self.en_model = None
         self._vi_source: str | None = None
         self._tok_cache: dict[tuple[int, str], tuple[object, list[int], list[int]]] = {}
+        self._vi_block_cache: dict[int, list[int]] = {}
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------
@@ -450,6 +509,7 @@ class WhisperEngine:
         *,
         use_vad: bool = True,
         max_no_speech: float = 0.90,
+        block_vi: bool = False,
     ) -> tuple[list, object]:
         vad_opts = {
             "threshold": 0.22,
@@ -474,6 +534,7 @@ class WhisperEngine:
             no_speech_threshold=0.92,
             vad_filter=use_vad,
             vad_parameters=vad_opts if use_vad else None,
+            suppress_tokens=[-1, *self._vi_block_ids(active_model)] if block_vi else [-1],
         )
         kept = [s for s in segments if _keep_segment(s, max_no_speech=max_no_speech)]
         return kept, info
@@ -487,15 +548,26 @@ class WhisperEngine:
         rms: float,
         *,
         max_no_speech: float = 0.90,
+        block_vi: bool = False,
     ) -> tuple[list, object]:
         kept, info = self._decode_once(
-            active_model, processed, lang, effective_beam, use_vad=True, max_no_speech=max_no_speech
+            active_model, processed, lang, effective_beam, use_vad=True, max_no_speech=max_no_speech,
+            block_vi=block_vi,
         )
         if not kept and processed.size >= 4_000 and rms >= 0.015:
             kept, info = self._decode_once(
-                active_model, processed, lang, effective_beam, use_vad=False, max_no_speech=max_no_speech
+                active_model, processed, lang, effective_beam, use_vad=False, max_no_speech=max_no_speech,
+                block_vi=block_vi,
             )
         return kept, info
+
+    def _vi_block_ids(self, active_model) -> list[int]:
+        """Danh sách token chữ có dấu của model này (tính một lần, ~2.600 mã)."""
+        key = id(active_model)
+        ids = self._vi_block_cache.get(key)
+        if ids is None:
+            ids = self._vi_block_cache[key] = _vi_letter_token_ids(active_model.hf_tokenizer)
+        return ids
 
     def _get_cached_decoder_setup(self, active_model, det_lang: str):
         hint = _domain_prompt(det_lang)
@@ -556,16 +628,18 @@ class WhisperEngine:
 
         # Decode tất định (temperature 0): cùng (ngôn ngữ, beam) trên cùng enc_out luôn ra cùng kết quả.
         # Nhớ lại để lượt "thử ngôn ngữ còn lại" không decode lại đúng thứ bước chống lật ngôn ngữ đã thử.
-        decoded: dict[tuple[str, int], tuple[str, float, float, float]] = {}
+        decoded: dict[tuple[str, int, bool], tuple[str, float, float, float]] = {}
 
-        def _decode_from_enc(lang_code: str, beam: int) -> tuple[str, float, float, float]:
-            key = (lang_code, beam)
+        def _decode_from_enc(lang_code: str, beam: int, block_vi: bool = False) -> tuple[str, float, float, float]:
+            key = (lang_code, beam, block_vi)
             if key not in decoded:
-                decoded[key] = _decode_uncached(lang_code, beam)
+                decoded[key] = _decode_uncached(lang_code, beam, block_vi)
             return decoded[key]
 
-        def _decode_uncached(lang_code: str, beam: int) -> tuple[str, float, float, float]:
+        def _decode_uncached(lang_code: str, beam: int, block_vi: bool) -> tuple[str, float, float, float]:
             tok_l, prompt_l, supp_l = self._get_cached_decoder_setup(active_model, lang_code)
+            if block_vi:
+                supp_l = [*supp_l, *self._vi_block_ids(active_model)]
             gen_l = active_model.model.generate(
                 enc_out,
                 [prompt_l],
@@ -629,6 +703,16 @@ class WhisperEngine:
                 det_lang = alt_lang
                 det_prob = max(det_prob, 0.75)
 
+        # Giảng viên chọn EN mà ra chữ Việt: bảng term_fixes sửa trước ("Cờ lách" -> "Class", chạy lại trong
+        # transcribe()); còn chữ Việt thì giải mã lại trên enc_out sẵn có, cấm token chữ có dấu (cùng beam).
+        # Câu RÕ là tiếng Việt (quên đổi nút) cũng giải mã lại, nhưng gắn cờ để giao diện nhắc đổi nút. Đo 13/12/2026 trên
+        # 18 câu như vậy: 14 câu không qua cổng chất lượng sau khi cấm dấu -> không hiện gì (và không có lời nhắc).
+        mismatch = None
+        if lang == "en" and text:
+            redo, mismatch = _english_mode_check(text)
+            if redo:
+                text, avg_lp, nsp, cr = _decode_from_enc("en", effective_beam, True)
+
         del enc_out
 
         if not _quality_ok(text, avg_lp, nsp, cr):
@@ -641,6 +725,7 @@ class WhisperEngine:
             no_speech_prob=nsp,
             avg_logprob=avg_lp,
             duration=round(processed.size / 16_000.0, 3),
+            language_mismatch=mismatch,
         )
 
     # ------------------------------------------------------------------
@@ -654,6 +739,10 @@ class WhisperEngine:
         result = self._transcribe_raw(audio, language)
         if result is not None and result.text:
             result.text = fix_terms(_strip_prompt_echo(result.text, _domain_prompt(result.language)))
+            if language == "en" and _VI_DIACRITICS.search(unicodedata.normalize("NFC", result.text)):
+                # Lớp chặn cuối: cột tiếng Anh không bao giờ ra chữ Việt, kể cả đường giải mã nào chưa lường tới.
+                logger.warning("Chế độ EN vẫn còn chữ có dấu sau giải mã lại: bỏ dấu")
+                result.text = _strip_vietnamese_marks(result.text)
             if not result.text:
                 return None  # cả câu chỉ là chép lại prompt: coi như không có lời
         return result
@@ -704,6 +793,14 @@ class WhisperEngine:
             kept, info = self._decode_with_vad_rescue(
                 active_model, processed, lang, effective_beam, rms
             )
+            # Như nhánh nhanh: chọn EN mà ra chữ Việt -> giải mã lại, cấm chữ có dấu; câu rõ tiếng Việt thì gắn cờ.
+            mismatch = None
+            if lang == "en":
+                redo, mismatch = _english_mode_check(" ".join(s.text.strip() for s in kept))
+                if redo:
+                    kept, info = self._decode_with_vad_rescue(
+                        active_model, processed, lang, effective_beam, rms, block_vi=True
+                    )
             det_lang = lang or getattr(info, "language", None)
             det_prob = 1.0 if lang else float(getattr(info, "language_probability", 0.0) or 0.0)
 
@@ -724,4 +821,5 @@ class WhisperEngine:
             no_speech_prob=max(float(getattr(s, "no_speech_prob", 0.0)) for s in kept),
             avg_logprob=sum(float(getattr(s, "avg_logprob", 0.0)) for s in kept) / len(kept),
             duration=float(getattr(info, "duration", 0.0) or 0.0),
+            language_mismatch=mismatch,
         )

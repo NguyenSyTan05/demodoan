@@ -134,6 +134,23 @@ def test_matching_language_has_no_mismatch_flag(ws_env):
     assert "language_mismatch" not in final
 
 
+def test_engine_mismatch_flag_reaches_lecturer(ws_env):
+    """Chế độ EN, nói rõ tiếng Việt: engine trả chữ đã bỏ dấu kèm cờ "vi" -> giao diện giảng viên vẫn nhắc đổi nút."""
+    client, app, _ = ws_env
+
+    class VietnameseInEnglishMode(FakeEngine):
+        def transcribe(self, audio, language=None):
+            return SpeechResult(text="Home nay chung ta hoc bai moi", language="en", language_prob=1.0,
+                                no_speech_prob=0.01, avg_logprob=-0.2, duration=1.0, language_mismatch="vi")
+
+    app.state.speech_engine = VietnameseInEnglishMode()
+    with client.websocket_connect(f"{URL}?session=33333333-vn&role=lecturer&fmt=pcm16&progressive=1&lang=en") as lecturer:
+        say_one_sentence(lecturer)
+        final = lecturer.receive_json()
+    assert final["type"] == "final" and final["source_lang"] == "en"
+    assert final["language_mismatch"] == "vi"
+
+
 # --- Lỗi 12 (rà lần 2): chế độ ALL, câu tiếng Anh có tên riêng tiếng Việt bị coi là tiếng Việt ---------
 @pytest.mark.parametrize("text,expected", [
     ("Today Mr. Nguyễn will present the project", "en"),

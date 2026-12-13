@@ -232,6 +232,114 @@ def test_fast_decoder_does_not_repeat_identical_other_language_decode(monkeypatc
     assert result is not None and result.language == "en" and result.text == texts["en"]
 
 
+# --- Chế độ EN không hiện chữ Việt (13/12/2026): "class" giọng Việt từng ra "Cờ lách" ở cột tiếng Anh --------------------
+
+def _byte_level(raw: bytes) -> str:
+    """Chuỗi byte -> dạng chữ trong từ điển BPE byte-level của Whisper."""
+    from modules.live_translate.speech_engine import _gpt2_byte_decoder
+    enc = {b: ch for ch, b in _gpt2_byte_decoder().items()}
+    return "".join(enc[b] for b in raw)
+
+
+def test_vi_letter_token_ids_cover_vietnamese_letters_only():
+    from modules.live_translate.speech_engine import _vi_letter_token_ids
+    vocab = {
+        _byte_level(b" class"): 1, _byte_level("Cờ".encode()): 2, _byte_level("á".encode()): 3,
+        _byte_level(" lách".encode()): 4, _byte_level("đ".encode()): 5, _byte_level(b" flag"): 6, "<|en|>": 7,
+        _byte_level("ư".encode()): 8, _byte_level("“".encode()): 9, _byte_level(bytes([0xE1])): 10,
+        _byte_level(bytes([0xBB, 0x9D])): 11,  # chỉ byte đuôi: không tự viết ra chữ nào khi thiếu byte đầu
+        _byte_level("́".encode()): 12,     # dấu sắc rời (kết hợp): "a" + dấu cũng thành chữ có dấu
+    }
+    assert _vi_letter_token_ids(SimpleNamespace(get_vocab=lambda: vocab)) == [2, 3, 4, 5, 8, 10, 12]
+
+
+def _english_mode_engine(monkeypatch, first: str, blocked: str):
+    """Engine giả: lần giải mã thường ra `first`, lần cấm chữ có dấu (có mã 77 trong suppress_tokens) ra `blocked`."""
+    for name in ("STT_MIN_LOGPROB", "STT_ACCURACY_RESCUE", "STT_RETRY_OTHER_LANG"):
+        monkeypatch.delenv(name, raising=False)
+    engine = WhisperEngine(device="cpu")
+    calls: list[bool] = []
+    state = {"text": ""}
+
+    def generate(enc_out, prompts, *, suppress_tokens, **kwargs):
+        calls.append(77 in suppress_tokens)
+        state["text"] = blocked if calls[-1] else first
+        return [SimpleNamespace(sequences_ids=[list(range(10))], scores=[-0.2], no_speech_prob=0.01)]
+
+    tokenizer = SimpleNamespace(eot=50_257, decode=lambda tokens: state["text"])
+    monkeypatch.setattr(engine, "_get_cached_decoder_setup", lambda *args: (tokenizer, [50_258], [5]))
+    monkeypatch.setattr(engine, "_pre_vad_enabled", lambda: False)
+    engine.model = SimpleNamespace(
+        feature_extractor=lambda audio: np.zeros((80, 12), dtype=np.float32),
+        encode=lambda features: object(),
+        hf_tokenizer=SimpleNamespace(get_vocab=lambda: {_byte_level("ờ".encode()): 77, _byte_level(b"class"): 78}),
+        model=SimpleNamespace(generate=generate, detect_language=lambda enc: [[("<|vi|>", 0.9), ("<|en|>", 0.1)]]),
+    )
+    return engine, calls
+
+
+_TONE = (0.1 * np.sin(np.arange(16_000) * 2 * np.pi * 220 / 16_000)).astype(np.float32)
+
+
+@pytest.mark.parametrize("first", ["Liện the sea.", "Chưa lies in.", "The flag cờ",
+                                   "Cờ lắp"])  # thử trực tiếp: nói "class"; 2 chữ dấu riêng nhưng chỉ 2 từ -> vẫn giải lại
+def test_english_mode_redecodes_short_vietnamese_looking_output(monkeypatch, first):
+    engine, calls = _english_mode_engine(monkeypatch, first, "Lies in the sea.")
+    result = engine.transcribe(_TONE, language="en")
+    assert calls == [False, True]
+    assert result is not None and result.text == "Lies in the sea." and result.language_mismatch is None
+
+
+@pytest.mark.parametrize("first", ["Hôm nay chúng ta học bài mới", "Các em ngồi xuống"])
+def test_english_mode_never_shows_clear_vietnamese_but_flags_it(monkeypatch, first):
+    """Người dùng chốt 13/12/2026: cột tiếng Anh KHÔNG ra chữ Việt, kể cả khi giảng viên quên đổi nút.
+    Câu rõ tiếng Việt (>= 4 từ) vẫn giải mã lại không dấu, kèm cờ "vi" để giao diện nhắc đổi nút."""
+    engine, calls = _english_mode_engine(monkeypatch, first, "Home nay chung ta hoc bai moi")
+    result = engine.transcribe(_TONE, language="en")
+    assert calls == [False, True]
+    assert result is not None and result.text == "Home nay chung ta hoc bai moi" and result.language_mismatch == "vi"
+
+
+def test_english_mode_last_guard_strips_marks_if_redecode_still_has_them(monkeypatch):
+    """Lớp chặn cuối: dù lượt cấm dấu vẫn trả chữ có dấu (không được xảy ra), cột tiếng Anh cũng chỉ nhận chữ không dấu."""
+    engine, calls = _english_mode_engine(monkeypatch, "Cờ lắp", "Cờ lắp đặt")
+    result = engine.transcribe(_TONE, language="en")
+    assert calls == [False, True]
+    assert result is not None and result.text == "Co lap dat"
+
+
+def test_english_mode_detects_decomposed_marks(monkeypatch):
+    """Chữ có dấu viết dạng rời (NFD: "o" + dấu) cũng phải bị nhận ra và giải mã lại."""
+    import unicodedata
+    engine, calls = _english_mode_engine(monkeypatch, unicodedata.normalize("NFD", "Liện"), "Lean.")
+    result = engine.transcribe(_TONE, language="en")
+    assert calls == [False, True]
+    assert result is not None and result.text == "Lean."
+
+
+@pytest.mark.parametrize("first,expected", [("Cờ lách", "Class"), ("Cờ lát bình", "ClassBridge")])
+def test_english_mode_uses_term_table_before_redecode(monkeypatch, first, expected):
+    """Bảng term_fixes sửa được thì dùng luôn (thử trực tiếp: nói "class" ra "Cờ lách"), không cần giải mã lại."""
+    monkeypatch.delenv("STT_TERM_FIXES", raising=False)
+    monkeypatch.delenv("STT_TERM_FIXES_FILE", raising=False)
+    engine, calls = _english_mode_engine(monkeypatch, first, "SHOULD NOT APPEAR")
+    result = engine.transcribe(_TONE, language="en")
+    assert calls == [False]
+    assert result is not None and result.text == expected
+
+
+@pytest.mark.parametrize("language,text", [
+    ("en", "Hold on a second."),
+    ("vi", "Lá cờ bay"),                      # chế độ tiếng Việt không bị ảnh hưởng
+    (None, "Hôm nay chúng ta học bài mới"),   # chế độ tự động (ALL) không bị ảnh hưởng
+])
+def test_no_redecode_for_english_text_or_other_modes(monkeypatch, language, text):
+    engine, calls = _english_mode_engine(monkeypatch, text, "SHOULD NOT APPEAR")
+    result = engine.transcribe(_TONE, language=language)
+    assert calls == [False]
+    assert result is not None and result.text == text and result.language_mismatch is None
+
+
 # --- Cổng chất lượng và công tắc thử lại ngôn ngữ còn lại (PO duyệt 04/12/2026) ------------------------------------------
 
 def test_quality_gate_matches_previous_behaviour(monkeypatch):

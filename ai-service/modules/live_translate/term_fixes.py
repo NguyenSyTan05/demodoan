@@ -90,8 +90,61 @@ DEFAULT_TERM_FIXES: dict[str, str] = {
     "trụ sở lại": "trụ sở lại",
     "pao pơ poi": "PowerPoint",
     "pao bơ poi": "PowerPoint",
+    # Từ demo (13/12/2026). Thử trực tiếp ở chế độ EN: nói "class" ra "Cờ lách", nói "ClassBridge" ra "Cờ lát bình".
+    # Mỗi cụm đã dò trên 13.834 câu tiếng Việt thật (GigaSpeech2, LSVSC, VLSP, ViMD, FPT, giọng nhóm): không khớp câu nào.
+    "cờ lát bình": "ClassBridge",
+    "cờ lát bờ rít": "ClassBridge",
+    "cờ lát bờ rịt": "ClassBridge",
+    "cờ lách bờ rít": "ClassBridge",
+    "cờ lát brít": "ClassBridge",
+    "class bờ rít": "ClassBridge",
+    "class bridge": "ClassBridge",
+    "cờ lách": "class",      # KHÔNG thêm "cờ lát": câu thật "lá cờ lát nữa kéo lên"
+    "cờ lát xờ": "class",
+    "sờ cun": "school",
+    "xờ cun": "school",
+    "sờ kun": "school",
+    "xờ kun": "school",
+    "sờ tiu đần": "student",
+    "xờ tiu đần": "student",
+    "sờ tiu đờn": "student",
+    "sờ tu đần": "student",
+    "sờ chiu đần": "student",
+    "đét lai": "deadline",
+    "đét lai n": "deadline",
+    "đẹt lai": "deadline",
+    "ê bi ai": "API",
+    "ây bi ai": "API",
+    "a pi ai": "API",
+    "đây ta bết": "database",
+    "đê ta bết": "database",
+    "xơ vơ": "server",
+    "sơ vờ": "server",
+    # Thử trực tiếp lần 2 (13/12/2026, chế độ EN): "teacher" ra "tick choo"/"ticture". Dò thêm 2.272 câu tiếng Anh: 0 khớp.
+    # KHÔNG thêm các cách nghe nhầm là từ/cụm có thật: "good luck"/"colab" (class), "cờ lắp" (class; "cột cờ lắp đặt").
+    # "so cool" chỉ sửa khi đứng riêng cả câu: xem STANDALONE_FIXES.
+    "tick choo": "teacher",
+    "tick yo": "teacher",     # thử trực tiếp lần 3; dò 15.334 câu thật: 0 khớp
+    "ticto": "teacher",
+    "tic to": "teacher",
+    "tick toe": "teacher",
+    "tick chu": "teacher",
+    "ticture": "teacher",
+    "tích chơ": "teacher",
+    "tít chơ": "teacher",
+    "ti chơ": "teacher",
+    "tia chơ": "teacher",
+    "scool": "school",
+    "sờ cool": "school",
+    "xờ cool": "school",
 }
 
+# Cụm có thật trong tiếng Anh nhưng khi đứng RIÊNG CẢ CÂU (nói một từ) thì là từ demo bị nghe nhầm.
+# Thử trực tiếp 13/12/2026: nói "school" ra "So cool." Câu "That was so cool" vẫn giữ nguyên.
+STANDALONE_FIXES: dict[str, str] = {
+    "so cool": "school",
+    "good luck": "class",   # thử trực tiếp: nói "class" ra "Good luck." (người dùng chọn 13/12/2026: chỉ khi đứng riêng)
+}
 
 @dataclass(frozen=True)
 class Replacer:
@@ -173,4 +226,10 @@ def fix_terms(text: str) -> str:
     """Thay các cụm phiên âm sai bằng thuật ngữ đúng (bảng chung). Trả nguyên văn nếu tắt hoặc không có gì để sửa."""
     if not text or not _enabled():
         return text
-    return apply_replacer(_compiled(os.getenv("STT_TERM_FIXES_FILE", "").strip()), text)
+    fixed = apply_replacer(_compiled(os.getenv("STT_TERM_FIXES_FILE", "").strip()), text)
+    core = fixed.strip()
+    tail = core[len(core.rstrip(".!?,")):]
+    new = STANDALONE_FIXES.get(_key(core.rstrip(".!?,")))
+    if new:  # cả câu chỉ là cụm này: giữ dấu câu cuối, viết hoa chữ đầu như câu gốc
+        return (new[:1].upper() + new[1:] if core[:1].isupper() else new) + tail
+    return fixed

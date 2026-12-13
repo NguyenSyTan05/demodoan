@@ -39,6 +39,39 @@ def test_leaves_normal_text_untouched(text):
     assert fix_terms(text) == text
 
 
+@pytest.mark.parametrize("raw,expected", [
+    ("Cờ lách", "Class"),                    # thử trực tiếp 13/12/2026: nói "class" ở chế độ EN
+    ("Cờ lát bình", "ClassBridge"),          # nói "ClassBridge"
+    ("Welcome to class bridge", "Welcome to ClassBridge"),
+    ("hôm nay cờ lách mình có sờ tiu đần mới", "hôm nay class mình có student mới"),
+    ("nộp bài trước đét lai nha", "nộp bài trước deadline nha"),
+    ("sờ cun của mình gọi ê bi ai lên xơ vơ", "school của mình gọi API lên server"),
+    ("Tick choo.", "Teacher."),              # thử trực tiếp lần 2: nói "teacher" ở chế độ EN
+    ("Ticture", "Teacher"),
+    ("Scool", "School"),
+    ("Tick yo.", "Teacher."),               # thử trực tiếp lần 3
+    ("Ticto", "Teacher"),
+    ("So cool.", "School."),                # đứng riêng cả câu: nói "school"
+    ("so cool", "school"),
+    ("Good luck.", "Class."),               # đứng riêng cả câu: nói "class"
+])
+def test_demo_words(raw, expected):
+    assert fix_terms(raw) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "Lá cờ lát nữa sẽ được kéo lên",  # "cờ lát" thật: KHÔNG được thành "class"
+    "That demo was so cool",          # cụm tiếng Anh thật: không đổi thành "school"
+    "So cool, right?",                # không đứng riêng cả câu
+    "Open the notebook in Google Colab and good luck",
+    "Cột cờ lắp đặt năm ngoái",
+    "Bạn sơ cứu cho người bị thương",
+    "Cái bình này của lớp",
+])
+def test_demo_words_leave_real_vietnamese(text):
+    assert fix_terms(text) == text
+
+
 def test_switch_off(monkeypatch):
     monkeypatch.setenv("STT_TERM_FIXES", "0")
     assert fix_terms("lên backhand") == "lên backhand"

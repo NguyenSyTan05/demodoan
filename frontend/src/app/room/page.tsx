@@ -339,6 +339,8 @@ function RoomApp({ embedded }: { embedded: boolean }) {
         audio: {
           channelCount: 1,
           echoCancellation: true,
+          // Bật lại 13/12/2026 (người dùng chọn): tắt thì giọng rõ dấu hơn nhưng nền ồn lọt vào (đo: giọng hơn nền 12-22 dB
+          // khi tắt, 38 dB khi bật), từ đơn tiếng Anh dễ nghe nhầm. Phòng yên tĩnh có thể đặt lại false.
           noiseSuppression: true,
           autoGainControl: true,
           sampleRate: { ideal: 16000 },

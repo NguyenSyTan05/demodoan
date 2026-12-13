@@ -465,7 +465,7 @@ async def _process_utterance(
         chain.texts.append(piece_text)
         if piece_text:
             piece_src = forced_lang or decide_language(piece_text, result.language, result.language_prob)
-            piece_mismatch = forced_language_mismatch(piece_text, forced_lang)
+            piece_mismatch = forced_language_mismatch(piece_text, forced_lang) or getattr(result, "language_mismatch", None)
             await rooms.publish_final(
                 scope,
                 {
@@ -509,7 +509,8 @@ async def _process_utterance(
     else:
         source = forced_lang or decide_language(text, None, 0.0)
     # Câu RÕ RÀNG là ngôn ngữ còn lại (quên đổi nút): vẫn giữ lựa chọn, nhưng gắn cờ để giao diện giảng viên nhắc đổi nút.
-    mismatch = forced_language_mismatch(text, forced_lang)
+    # Chế độ EN mà nói rõ tiếng Việt: engine đã giải mã lại không dấu, cờ nằm trong kết quả (language_mismatch).
+    mismatch = forced_language_mismatch(text, forced_lang) or getattr(result, "language_mismatch", None)
     target = "vi" if source == "en" else "en"
     await _ensure_hydrated(app_state, room)
     sync = getattr(app_state, "flask_sync", None)
