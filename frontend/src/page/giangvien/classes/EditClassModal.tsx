@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog, notify } from "@/lib/notify";
 import { useEffect, useState, type FormEvent } from "react";
 import { isAxiosError } from "axios";
 import { Plus, Trash2, X } from "lucide-react";
@@ -261,7 +262,7 @@ export default function EditClassModal({ classItem, onClose, onSaved }: Props) {
           active: schedule.active,
         })),
       });
-      alert(t.saved);
+      notify.success(t.saved);
       onSaved();
       onClose();
     } catch (saveError) {
@@ -347,7 +348,7 @@ export default function EditClassModal({ classItem, onClose, onSaved }: Props) {
                       aria-label={t.remove + " " + (index + 1)} title={t.remove}
                       onClick={() => {
                         if (schedule.id) {
-                          if (window.confirm(t.confirmRemove)) patchSchedule(index, { active: false });
+                          void confirmDialog({ message: t.confirmRemove, danger: true }).then(accepted => { if (accepted) patchSchedule(index, { active: false }); });
                         } else {
                           setSchedules(current => current.filter((_, itemIndex) => itemIndex !== index));
                         }

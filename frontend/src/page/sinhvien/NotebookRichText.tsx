@@ -1,5 +1,6 @@
 "use client";
 
+import { notify } from "@/lib/notify";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bold, Code2, Highlighter, ImagePlus, Italic, Link, List, ListOrdered, Redo2, Sigma, Table2, Underline, Undo2 } from "lucide-react";
@@ -119,7 +120,7 @@ export default function NotebookRichText({html, language, label, onChange, onAct
             if (!["https:","http:","mailto:"].includes(url.protocol)) return;
             if (caret.current?.collapsed !== false) command("insertHTML",`<a href="${escapeHtml(url.href)}">${escapeHtml(value)}</a>`);
             else command("createLink",url.href);
-          } catch { window.alert(t("Liên kết không hợp lệ.","Invalid link.")); }
+          } catch { notify.error(t("Liên kết không hợp lệ.","Invalid link.")); }
         }}><Link size={16}/></button>
       <button type="button" title={t("Chèn đoạn code","Insert code")} aria-label={t("Chèn đoạn code","Insert code")}
         onMouseDown={e=>e.preventDefault()} onClick={insertCode}><Code2 size={16}/></button>

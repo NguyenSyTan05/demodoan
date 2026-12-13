@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/lib/notify";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, BookOpen, CalendarDays, Download, GraduationCap, Layers, Lightbulb, NotebookPen, Search, Volume2, X } from "lucide-react";
 import { openDialog } from "@/lib/compat";
@@ -255,8 +256,11 @@ export default function StudentKeywords({ language }: { language: "vi" | "en" })
       term.en, term.vi ?? "", personal, ...points.map(point => point.text),
     ].some(text => text.toLowerCase().includes(query.toLowerCase()))));
   const numberOfPages = Math.max(1, Math.ceil((result?.total ?? 0) / (result?.pageSize ?? 25)));
-  const mayLeaveNotebook = () => !lectureDirty || window.confirm(t(
-    "Bạn đang chỉnh sửa sổ tay. Bỏ phần chưa lưu và tiếp tục?", "Leave the notebook and discard unsaved changes?"));
+  const mayLeaveNotebook = (proceed: () => void) => {
+    if (!lectureDirty) { proceed(); return; }
+    void confirmDialog({ message: t("Bạn đang chỉnh sửa sổ tay. Bỏ phần chưa lưu và tiếp tục?", "Leave the notebook and discard unsaved changes?"), danger: true })
+      .then(accepted => { if (accepted) proceed(); });
+  };
   const selectedLesson = lessons.find(item => item.id === session);
   const selectedClass = result?.classes.find(item => item.classId === (selectedLesson?.classId || classId));
   const selectedScope = useMemo(() => selectedClass ? {
@@ -273,7 +277,7 @@ export default function StudentKeywords({ language }: { language: "vi" | "en" })
         "Explore specialized vocabulary and notes from lectures, course materials, and transcripts.")}</p>}
     </header>
     <nav className={styles.keywordViews} aria-label={t("Chế độ xem từ vựng", "Vocabulary views")}>
-      <button type="button" aria-pressed={view === "vocabulary"} onClick={() => { if (mayLeaveNotebook()) setView("vocabulary"); }}>
+      <button type="button" aria-pressed={view === "vocabulary"} onClick={() => mayLeaveNotebook(() => setView("vocabulary"))}>
         <BookOpen size={17} />{t("Từ vựng chuyên ngành", "Specialized vocabulary")}
       </button>
       <button type="button" aria-pressed={view === "notebook"} onClick={() => { setNoteFocus(null); setView("notebook"); }}>
@@ -284,7 +288,7 @@ export default function StudentKeywords({ language }: { language: "vi" | "en" })
       <label className={styles.filterField}>
         <span id="keyword-course-label">{view==="notebook"&&<GraduationCap size={17} aria-hidden="true"/>}{t("Môn học", "Course")}</span>
         <select aria-labelledby="keyword-course-label" value={course}
-          onChange={event => { if (!mayLeaveNotebook()) return; setCourse(event.target.value); setClassId(""); setSession(""); setPage(1); }}>
+          onChange={event => { const value = event.target.value; mayLeaveNotebook(() => { setCourse(value); setClassId(""); setSession(""); setPage(1); }); }}>
           <option value="">{t("Tất cả môn học", "All courses")}</option>
           {Array.from(courses, ([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
@@ -292,7 +296,7 @@ export default function StudentKeywords({ language }: { language: "vi" | "en" })
       <label className={styles.filterField}>
         <span id="keyword-lesson-label">{view==="notebook"&&<CalendarDays size={17} aria-hidden="true"/>}{t("Buổi học", "Lesson")}</span>
         <select aria-labelledby="keyword-lesson-label" value={session} disabled={lessonError}
-          onChange={event => { if (!mayLeaveNotebook()) return; setSession(event.target.value); setPage(1); }}>
+          onChange={event => { const value = event.target.value; mayLeaveNotebook(() => { setSession(value); setPage(1); }); }}>
           <option value="">{t("Tất cả buổi học", "All lessons")}</option>
           {lessonOptions.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
         </select>
@@ -300,7 +304,7 @@ export default function StudentKeywords({ language }: { language: "vi" | "en" })
       <label className={styles.filterField}>
         <span id="keyword-class-label">{view==="notebook"&&<Layers size={17} aria-hidden="true"/>}{t("Học phần", "Class")}</span>
         <select aria-labelledby="keyword-class-label" value={classId}
-          onChange={event => { if (!mayLeaveNotebook()) return; setClassId(event.target.value); setSession(""); setPage(1); }}>
+          onChange={event => { const value = event.target.value; mayLeaveNotebook(() => { setClassId(value); setSession(""); setPage(1); }); }}>
           <option value="">{t("Tất cả học phần", "All classes")}</option>
           {classOptions.map(item => <option value={item.classId} key={item.classId}>{item.classCode} · {item.className}</option>)}
         </select>

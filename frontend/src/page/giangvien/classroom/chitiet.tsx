@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/lib/notify";
 import axios from "axios";
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { useNavigate } from "@/lib/router-compat";
@@ -332,7 +333,7 @@ export default function ChiTietPhienHoc({
   const handleEndSession = async () => {
     if (
       !sessionId ||
-      !window.confirm(copy("Bạn có chắc chắn muốn kết thúc phiên học này không?", "Are you sure you want to end this session?"))
+      !(await confirmDialog({ message: copy("Bạn có chắc chắn muốn kết thúc phiên học này không?", "Are you sure you want to end this session?"), danger: true }))
     ) {
       return;
     }

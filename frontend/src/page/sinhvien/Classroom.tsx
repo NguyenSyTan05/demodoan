@@ -1,5 +1,6 @@
 "use client";
 
+import { notify } from "@/lib/notify";
 import { useAppLanguage } from "@/lib/language";
 import { isAxiosError } from "axios";
 import React, { useState, useEffect, useRef } from "react";
@@ -266,7 +267,7 @@ export default function StudentClassroom() {
       setTimeout(() => setSuccessNotif(false), 2500);
     } catch (error) {
       console.error("Lỗi gửi câu hỏi:", error);
-      alert(t("Không gửi được câu hỏi. Vui lòng thử lại.", "Could not send the question. Please try again."));
+      notify.error(t("Không gửi được câu hỏi. Vui lòng thử lại.", "Could not send the question. Please try again."));
     } finally {
       clearTimeout(timeoutId);
       setIsSending(false);

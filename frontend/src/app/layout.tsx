@@ -6,6 +6,7 @@ import AiAccessNotice from "../components/shell/AiAccessNotice";
 import SiteShell from "../components/shell/site-shell";
 import AccountSettings from "@/components/settings/AccountSettings";
 import EmbedGate from "../components/shell/EmbedGate";
+import NotifyHost from "../components/shell/NotifyHost";
 import { RoomHostProvider } from "../components/room/RoomHost";
 
 export const metadata: Metadata = {
@@ -49,6 +50,7 @@ export default function RootLayout({
             <ReplyNotice />
           </EmbedGate>
           <AiAccessNotice />
+          <NotifyHost />
           <RoomHostProvider>
             <SiteShell>{children}</SiteShell>
           </RoomHostProvider>

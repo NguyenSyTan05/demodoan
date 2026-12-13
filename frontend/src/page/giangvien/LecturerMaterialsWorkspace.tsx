@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, FileText, Sparkles, Upload } from "lucide-react";
 import api from "@/services/api";
 import { useAppLanguage } from "@/lib/language";
+import { apiErrorMessage, notify } from "@/lib/notify";
 import styles from "./lecturerMaterials.module.css";
 
 type Tab = "slides" | "summary" | "scription";
@@ -84,8 +85,8 @@ export default function LecturerMaterialsWorkspace() {
           setLessonState({ sessionId: requestedSessionId, lesson: data });
           setError("");
         }
-      } catch {
-        if (!request.signal.aborted) setError(t("Không thể tải học liệu của buổi học.", "Could not load the lesson materials."));
+      } catch (failure) {
+        if (!request.signal.aborted) setError(apiErrorMessage(failure, t("Không thể tải học liệu của buổi học.", "Could not load the lesson materials.")));
       } finally {
         loading = false;
       }
@@ -103,7 +104,7 @@ export default function LecturerMaterialsWorkspace() {
     if (!file || !session || uploading) return;
     const extension = file.name.split(".").at(-1)?.toLowerCase();
     if (!extension || !acceptedExtensions.includes(extension) || file.size > 20 * 1024 * 1024) {
-      setError(t("Chỉ import PDF, PowerPoint, Word, ODT hoặc ODP tối đa 20 MB.", "Import a PDF, PowerPoint, Word, ODT, or ODP file up to 20 MB."));
+      notify.error(t("Chỉ import PDF, PowerPoint, Word, ODT hoặc ODP tối đa 20 MB.", "Import a PDF, PowerPoint, Word, ODT, or ODP file up to 20 MB."));
       return;
     }
     setUploading(true);
@@ -115,11 +116,14 @@ export default function LecturerMaterialsWorkspace() {
       await api.post(`/auth/lecturer/sessions/${encodeURIComponent(session.id)}/materials`, form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      const { data } = await api.get<Lesson>(`/learning/sessions/${encodeURIComponent(session.id)}`);
-      setLessonState({ sessionId: session.id, lesson: data });
-      setNotice(t("Đã import bài giảng. Sinh viên sẽ nhận học liệu mới khi trang của họ tự làm mới.", "Lecture material imported. Students receive it when their page refreshes."));
-    } catch {
-      setError(t("Không thể import bài giảng. Vui lòng thử lại.", "Could not import the lecture material. Please try again."));
+      // Tệp đã lưu xong; nếu chỉ làm mới danh sách bị lỗi thì không báo "import thất bại".
+      try {
+        const { data } = await api.get<Lesson>(`/learning/sessions/${encodeURIComponent(session.id)}`);
+        setLessonState({ sessionId: session.id, lesson: data });
+      } catch { /* vòng tự làm mới 30 giây sẽ tải lại */ }
+      notify.success(t("Đã import bài giảng. Sinh viên sẽ nhận học liệu mới khi trang của họ tự làm mới.", "Lecture material imported. Students receive it when their page refreshes."));
+    } catch (failure) {
+      notify.error(apiErrorMessage(failure, t("Không thể import bài giảng. Vui lòng thử lại.", "Could not import the lecture material. Please try again.")));
     } finally {
       setUploading(false);
     }

@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog, notify } from "@/lib/notify";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { timeoutSignal } from "@/lib/compat";
 import { isAxiosError } from "axios";
@@ -523,10 +524,10 @@ export default function StudentQA({ initialClassId = "", initialSessionId = "", 
                       <div className={styles.cards}>
                         {classGroups.map(group => <QuestionCard key={group.id} group={group} t={t} en={en} formatDate={formatDate}
                           onRemove={async (target, questionId) => {
-                            if (!window.confirm(t("Xóa câu hỏi này? Giảng viên sẽ không còn thấy câu hỏi.", "Delete this question? The lecturer will no longer see it."))) return;
+                            if (!(await confirmDialog({ message: t("Xóa câu hỏi này? Giảng viên sẽ không còn thấy câu hỏi.", "Delete this question? The lecturer will no longer see it."), danger: true }))) return;
                             const response = await aiFetch("/api/v1/questions/" + encodeURIComponent(questionId), { method: "DELETE" }, target.sessionId);
                             if (response.ok || response.status === 404) void loadFeed(true);
-                            else window.alert(t("Chưa xóa được câu hỏi. Bạn có thể thử lại.", "Could not delete the question. Please retry."));
+                            else notify.error(t("Chưa xóa được câu hỏi. Bạn có thể thử lại.", "Could not delete the question. Please retry."));
                           }} />)}
                       </div>
                     </section>

@@ -11,15 +11,11 @@ const segmentOrder = (id: string) => {
   return match ? Number(match[1] ?? 0) * 1e9 + Number(match[2]) : Number.MAX_SAFE_INTEGER;
 };
 
-/** Nội dung một ô phụ đề: đánh dấu lời gốc, và báo "không dịch được" thay vì để trống/"…". */
+/** Nội dung một ô phụ đề: báo "không dịch được" thay vì để trống/"…". Không gắn nhãn "Gốc/Original" nữa (thừa, dễ dính vào chữ khi sao chép). */
 function CaptionText({ item, t }: { item?: TranScript; t: (vi: string, en: string) => string }) {
   if (!item) return null;
   if (item.failed) return <span className="italic text-amber-300">{t("(Không dịch được câu này)", "(Could not translate this line)")}</span>;
-  return <>
-    {item.original && <span className="mr-1.5 rounded bg-slate-700 px-1 py-px align-middle text-[10px] font-semibold uppercase tracking-wide text-slate-200"
-      title={t("Lời gốc giảng viên nói", "What the lecturer said")}>{t("Gốc", "Original")}</span>}
-    {item.text}
-  </>;
+  return <>{item.text}</>;
 }
 
 /**

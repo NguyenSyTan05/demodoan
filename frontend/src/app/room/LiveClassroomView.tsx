@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/lib/notify";
 import CaptionScroll, { CaptionScrollBoth } from "@/components/room/CaptionScroll";
 import { PenDisplay, type Stroke } from "@/components/room/PenLayer";
 import { StageControls, useStageView } from "@/components/room/StageControls";
@@ -226,7 +227,7 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
   /** Sinh viên xóa câu hỏi do chính mình gửi (ai-service chỉ cho xóa nếu đúng chủ câu hỏi). */
   async function removeOwnQuestion(id: string) {
     if (removingId) return;
-    if (!window.confirm(t("Xóa câu hỏi này? Giảng viên sẽ không còn thấy câu hỏi.", "Delete this question? The lecturer will no longer see it."))) return;
+    if (!(await confirmDialog({ message: t("Xóa câu hỏi này? Giảng viên sẽ không còn thấy câu hỏi.", "Delete this question? The lecturer will no longer see it."), danger: true }))) return;
     setRemovingId(id);
     setRemoveError(false);
     try {

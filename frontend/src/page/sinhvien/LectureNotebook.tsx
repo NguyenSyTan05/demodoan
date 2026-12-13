@@ -1,6 +1,7 @@
 "use client";
 
 import { last } from "@/lib/compat";
+import { confirmDialog } from "@/lib/notify";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, Ellipsis, FileText, GraduationCap, Headphones, Link2, Pencil, Plus, Redo2, Star, Timer, Trash2, Undo2, X } from "lucide-react";
 import api from "@/services/api";
@@ -157,12 +158,15 @@ function LessonEdition({scope,language,query,onOpen,onDirtyChange}: {
     onDirtyChange(editing);
     if (!editing) return;
     const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
+    let bypass=false;
     const leave=(e:MouseEvent)=>{
-      if (e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey) return;
+      if (bypass||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey) return;
       const link=(e.target as Element)?.closest<HTMLAnchorElement>('a[href]');
       if (link&&link.target!=="_blank"&&link.origin===location.origin&&link.pathname!==location.pathname
-        &&!window.confirm(language==="vi"?"Bạn đang chỉnh sửa sổ tay. Rời trang?":"You are editing the notebook. Leave this page?")) {
+        ) {
         e.preventDefault();e.stopImmediatePropagation();
+        void confirmDialog({message:language==="vi"?"Bạn đang chỉnh sửa sổ tay. Rời trang?":"You are editing the notebook. Leave this page?"})
+          .then(ok=>{if(ok){bypass=true;try{link.click();}finally{bypass=false;}}});
       }
     };
     window.addEventListener("beforeunload",warn);
@@ -367,8 +371,9 @@ function LessonEdition({scope,language,query,onOpen,onDirtyChange}: {
           <Star size={15}/>{node.important?t("Bỏ đánh dấu quan trọng","Unmark important"):t("Đánh dấu quan trọng","Mark important")}</button>
         <button type="button" className={styles.danger} onClick={()=>{
           setMenu("");
-          if(window.confirm(t("Xóa mục và các mục con?","Delete this section and its subsections?")))
-            update({...displayed,sections:transform(displayed.sections,node.id,(siblings,i)=>siblings.filter((_,j)=>i!==j))});
+          void confirmDialog({message:t("Xóa mục và các mục con?","Delete this section and its subsections?"),danger:true}).then(ok=>{
+            if(ok)update({...displayed,sections:transform(displayed.sections,node.id,(siblings,i)=>siblings.filter((_,j)=>i!==j))});
+          });
         }}>
           <Trash2 size={15}/>{t("Xóa","Delete")}</button>
       </div>}
@@ -381,8 +386,8 @@ function LessonEdition({scope,language,query,onOpen,onDirtyChange}: {
     <div ref={setToolbarHost} className={styles.toolbarHost}/>
     <button className={styles.primary} type="button" disabled={status==="saving"||status==="conflict"}
       onClick={()=>void write("save",displayed)}><Check size={16}/>{t("Lưu","Save")}</button>
-    <button type="button" disabled={status==="saving"} onClick={()=>{if(window.confirm(
-      t("Bỏ thay đổi chưa lưu?","Discard unsaved changes?")))void write("cancel");}}><X size={16}/>{t("Hủy","Cancel")}</button>
+    <button type="button" disabled={status==="saving"} onClick={()=>{void confirmDialog({message:
+      t("Bỏ thay đổi chưa lưu?","Discard unsaved changes?"),danger:true}).then(ok=>{if(ok)void write("cancel");});}}><X size={16}/>{t("Hủy","Cancel")}</button>
   </div>;
 
   function renderNode(node:NotebookNode,number:string,nested=false) {
@@ -460,7 +465,7 @@ function LessonEdition({scope,language,query,onOpen,onDirtyChange}: {
       onClick={()=>{setPast(list=>[...list,displayed]);setEdition(future[0]);setFuture(list=>list.slice(1));}}><Redo2 size={17}/>{t("Làm lại mục","Redo section")}</button>
             </>}<button type="button" disabled={status==="saving"} onClick={()=>add(undefined,"personal")}>{t("Thêm ghi chú cá nhân","Add personal note")}</button>
             <button type="button" disabled={status==="saving"||status==="conflict"||(!data.saved&&!data.draft&&!editing)}
-              onClick={()=>{if(window.confirm(t("Khôi phục bản AI và xóa bản cá nhân của buổi này?","Restore AI original and remove your personal edition for this lesson?")))void write("restore");}}>
+              onClick={()=>{void confirmDialog({message:t("Khôi phục bản AI và xóa bản cá nhân của buổi này?","Restore AI original and remove your personal edition for this lesson?"),danger:true}).then(ok=>{if(ok)void write("restore");});}}>
               {t("Khôi phục bản AI","Restore AI original")}</button></div>
           </details>
         </div>}
@@ -475,9 +480,9 @@ function LessonEdition({scope,language,query,onOpen,onDirtyChange}: {
           :status==="cancelled"?t("Đã bỏ thay đổi chưa lưu.","Unsaved changes discarded.")
           :status==="restored"?t("Đã khôi phục bản AI.","AI original restored."):status==="conflict"?t("Một thiết bị khác đã cập nhật sổ tay. Bản đang sửa chưa ghi đè dữ liệu.","Another device updated this notebook. Your edits have not overwritten it.")
           :t("Không lưu được sổ tay. Hãy thử lại.","Could not save the notebook. Try again.")}
-        {status==="conflict"&&<button type="button" onClick={()=>{if(window.confirm(t("Tải bản mới và bỏ thay đổi trên màn hình này?","Reload the latest version and discard edits on this screen?"))){
-          setEdition(null);setStatus("idle");setReload(n=>n+1);
-        }}}>{t("Tải bản mới","Reload latest")}</button>}
+        {status==="conflict"&&<button type="button" onClick={()=>{void confirmDialog({message:t("Tải bản mới và bỏ thay đổi trên màn hình này?","Reload the latest version and discard edits on this screen?"),danger:true}).then(ok=>{
+          if(ok){setEdition(null);setStatus("idle");setReload(n=>n+1);}
+        });}}>{t("Tải bản mới","Reload latest")}</button>}
       </div>}
       {loadError&&<p role="alert">{t("Không cập nhật được dữ liệu.","Could not refresh.")}{" "}<button type="button" onClick={()=>setReload(n=>n+1)}>{t("Thử lại","Retry")}</button></p>}
       <LearningProcessingStatus status={data.processing} t={t} />
@@ -543,7 +548,9 @@ export default function LectureNotebook({filters, language, onOpen,onDirtyChange
     {!result&&!error&&<p role="status">{t("Đang tải ghi chép…","Loading notes…")}</p>}
     {scopes.size>1&&<label className={styles.scopeSelect}>{t("Sổ tay đang mở","Open notebook")}{" "}
       <select value={openedScope?scopeKey(openedScope):""} onChange={event=>{
-        if(!dirty||window.confirm(t("Bạn đang sửa sổ tay. Chuyển buổi học?","You are editing. Switch lessons?")))setScope(scopes.get(event.target.value));
+        const next=event.target.value;
+        if(!dirty){setScope(scopes.get(next));return;}
+        void confirmDialog({message:t("Bạn đang sửa sổ tay. Chuyển buổi học?","You are editing. Switch lessons?")}).then(ok=>{if(ok)setScope(scopes.get(next));});
       }}>{[...scopes].map(([key,item])=><option key={key} value={key}>{[item.classCode,item.sessionTitle||item.className].join(" · ")}</option>)}</select></label>}
     {openedScope&&<LessonEdition key={scopeKey(openedScope)} scope={openedScope} language={language} query={q} onOpen={onOpen}
       onDirtyChange={handleDirty}/>}

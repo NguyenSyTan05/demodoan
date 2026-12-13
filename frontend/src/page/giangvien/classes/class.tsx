@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog, notify } from "@/lib/notify";
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
@@ -358,7 +359,7 @@ export default function ClassManagement() {
       ? classes.filter((cls) => selectedClassIds.includes(cls.id))
       : filteredClasses;
     if (!rowsToExport.length) {
-      alert(t.noExport);
+      notify.info(t.noExport);
       return;
     }
     const rows = rowsToExport.map((cls) => ({
@@ -400,20 +401,20 @@ export default function ClassManagement() {
   // Xử lý Xóa lớp học (gọi API)
   const handleDeleteClass = async (id: string) => {
     if (isDeletingSelected) return;
-    if (!confirm(t.deleteConfirm)) return;
+    if (!(await confirmDialog({ message: t.deleteConfirm, danger: true }))) return;
     try {
       await api.delete(`/auth/lecturer/classes/${id}`);
       setClasses((current) => current.filter((c) => c.id !== id));
       setSelectedClassIds((selected) => selected.filter((selectedId) => selectedId !== id));
     } catch {
-      alert(t.deleteError);
+      notify.error(t.deleteError);
     }
   };
 
   const handleDeleteSelectedClasses = async () => {
     const selectedClasses = classes.filter((cls) => selectedClassIds.includes(cls.id));
     if (!selectedClasses.length || isDeletingSelected) return;
-    if (!confirm(t.deleteSelectedConfirm(selectedClasses.length))) return;
+    if (!(await confirmDialog({ message: t.deleteSelectedConfirm(selectedClasses.length), danger: true }))) return;
 
     setIsDeletingSelected(true);
     const results = await Promise.allSettled(
@@ -434,7 +435,7 @@ export default function ClassManagement() {
     setSelectedClassIds(failedClasses.map((cls) => cls.id));
 
     if (failedClasses.length) {
-      alert(
+      notify.error(
         t.deleteSelectedError(
           deletedIds.length,
           failedClasses.map(displayClassCode).join(", "),
@@ -442,7 +443,7 @@ export default function ClassManagement() {
       );
       return;
     }
-    alert(t.deleteSelectedSuccess(deletedIds.length));
+    notify.success(t.deleteSelectedSuccess(deletedIds.length));
   };
 
   // ===== Lịch học & bài giảng theo buổi =====
@@ -456,7 +457,7 @@ export default function ClassManagement() {
       );
       setClassSessions(data.sessions ?? []);
     } catch {
-      alert(t.sessionListError);
+      notify.error(t.sessionListError);
     } finally {
       setSessionsLoading(false);
     }
@@ -486,14 +487,15 @@ export default function ClassManagement() {
         data.slides > 0
           ? `${t.slidesUploaded} (${data.slides} ${language === "vi" ? "trang" : "pages"})`
           : t.slidesUploaded;
-      alert(uploadMessage);
+      notify.success(uploadMessage);
       setClassSessions((current) =>
         current.map((session) =>
           session.id === scheduleId ? { ...session, hasSlides: true } : session,
         ),
       );
-    } catch {
-      alert(t.slideUploadError);
+    } catch (error) {
+      const serverMessage = axios.isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined;
+      notify.error(serverMessage ? `${t.slideUploadError} ${serverMessage}` : t.slideUploadError);
     } finally {
       setUploadingScheduleId(null);
       event.target.value = "";

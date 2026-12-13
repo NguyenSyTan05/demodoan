@@ -1,4 +1,5 @@
 "use client";
+import { confirmDialog } from "@/lib/notify";
 import {useEffect,useState} from "react";
 import Link from "next/link";
 import {BookOpen, ChevronRight, Send} from "lucide-react";
@@ -38,7 +39,7 @@ export default function RoomDrawer({sessionId,student,live,close}:{sessionId:str
     return ()=>{controller.abort();clearInterval(timer);};
   },[tab,revision,live]);
   async function removeMine(id:string){
-    if(removing || !window.confirm("Xóa câu hỏi này? Giảng viên sẽ không còn thấy câu hỏi."))return;
+    if(removing || !(await confirmDialog({message:"Xóa câu hỏi này? Giảng viên sẽ không còn thấy câu hỏi.",danger:true})))return;
     setRemoving(id);setError("");
     try {
       const response=await aiFetch("/api/v1/questions/"+encodeURIComponent(id),{method:"DELETE"});

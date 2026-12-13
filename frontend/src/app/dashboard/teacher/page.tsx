@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog, notify } from "@/lib/notify";
 import { aiFetch } from "../../../lib/ai";
 import React, { Suspense, useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -433,7 +434,7 @@ function TeacherDashboard() {
       setShowTranslated((prev) => ({ ...prev, [id]: true }));
     } catch (error) {
       console.error("Cannot translate:", error);
-      alert(t.translateFailed);
+      notify.error(t.translateFailed);
     } finally {
       setTranslatingId(null);
     }
@@ -546,7 +547,7 @@ function TeacherDashboard() {
     const role = localStorage.getItem("user_role") || "teacher";
 
     if (role !== "teacher") {
-      alert(t.onlyTeacherAlert);
+      notify.error(t.onlyTeacherAlert);
       router.push("/");
       return;
     }
@@ -563,7 +564,7 @@ function TeacherDashboard() {
   ========================================================= */
 
   const removeCluster = async (cluster: ClusterOutput) => {
-    const confirmed = window.confirm(t.removeTopicConfirm(cluster.total_count));
+    const confirmed = await confirmDialog({ message: t.removeTopicConfirm(cluster.total_count), danger: true });
 
     if (!confirmed) return;
 

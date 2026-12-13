@@ -1,5 +1,6 @@
 "use client";
 
+import { notify } from "@/lib/notify";
 import { useEffect, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
 import authService from "../../services/auth.service";
@@ -58,7 +59,7 @@ export default function StudentProfileModal({ isEnglish, onClose }: { isEnglish:
   const onAvatar = (file?: File) => {
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
-      window.alert(isEnglish ? "Image must be 2 MB or smaller." : "Ảnh tối đa 2 MB.");
+      notify.error(isEnglish ? "Image must be 2 MB or smaller." : "Ảnh tối đa 2 MB.");
       return;
     }
     const reader = new FileReader();
@@ -72,12 +73,12 @@ export default function StudentProfileModal({ isEnglish, onClose }: { isEnglish:
       const earliest = new Date("1900-01-01T00:00:00");
       const latest = new Date(`${maxBirthday}T00:00:00`);
       if (Number.isNaN(birthday.getTime()) || birthday < earliest || birthday > latest) {
-        window.alert(isEnglish ? "Date of birth must be between 01/01/1900 and today." : "Ngày sinh phải từ 01/01/1900 đến hôm nay.");
+        notify.error(isEnglish ? "Date of birth must be between 01/01/1900 and today." : "Ngày sinh phải từ 01/01/1900 đến hôm nay.");
         return;
       }
     }
     if (!authService.saveProfileDetails(user, details)) {
-      window.alert(isEnglish ? "Could not save: browser storage is full or blocked. Try a smaller image." : "Không lưu được: bộ nhớ trình duyệt đầy hoặc bị chặn. Hãy thử ảnh nhỏ hơn.");
+      notify.error(isEnglish ? "Could not save: browser storage is full or blocked. Try a smaller image." : "Không lưu được: bộ nhớ trình duyệt đầy hoặc bị chặn. Hãy thử ảnh nhỏ hơn.");
       return;
     }
     const updated = { ...user, avatar_url: details.avatar };

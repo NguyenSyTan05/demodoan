@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/lib/notify";
 import axios from "axios";
 import {
   ArrowLeft,
@@ -182,7 +183,7 @@ export default function OfflineClassroomPage() {
   const handleEndSession = async () => {
     if (
       !sessionId ||
-      !window.confirm(copy("Kết thúc buổi học sẽ ngắt phiên của cả lớp. Tiếp tục?", "Ending this class will disconnect everyone. Continue?"))
+      !(await confirmDialog({ message: copy("Kết thúc buổi học sẽ ngắt phiên của cả lớp. Tiếp tục?", "Ending this class will disconnect everyone. Continue?"), danger: true }))
     ) {
       return;
     }

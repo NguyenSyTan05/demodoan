@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/lib/notify";
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
   type PointerEvent, type ReactNode,
@@ -60,7 +61,13 @@ export function RoomHostProvider({ children }: { children: ReactNode }) {
       // Đang có một buổi khác: hỏi trước khi thoát buổi đó (mic và phụ đề của nó sẽ dừng). Từ chối thì quay lại buổi cũ.
       const vi = document.documentElement.lang !== "en";
       const message = vi ? "Đang có một buổi học khác đang mở. Thoát buổi đó và vào buổi mới?" : "Another session is already open. Leave it and join the new one?"; // i18n-ignore: đã chọn theo ngôn ngữ
-      if (!window.confirm(message)) { router.replace("/room?session=" + encodeURIComponent(current.sessionId)); return; }
+      void confirmDialog({ message }).then(accepted => {
+        if (!accepted) { router.replace("/room?session=" + encodeURIComponent(current.sessionId)); return; }
+        setEnded(false);
+        setMicOn(false);
+        setActive({ sessionId, role });
+      });
+      return;
     }
     if (current?.sessionId === sessionId && current.role === role) return;
     setEnded(false);
@@ -149,7 +156,7 @@ export function RoomHostProvider({ children }: { children: ReactNode }) {
     const message = active?.role === "student"
       ? t("Bạn có muốn rời buổi học?", "Leave the session?")
       : t("Thoát buổi học? Micro và phụ đề của phòng sẽ dừng.", "Leave the session? The room's microphone and captions will stop.");
-    if (!window.confirm(message)) return;
+    if (!(await confirmDialog({ message, danger: true }))) return;
     if (active?.role === "student") {
       const leaving = active;
       await studentService.leaveSession(leaving.sessionId).catch(() => {});

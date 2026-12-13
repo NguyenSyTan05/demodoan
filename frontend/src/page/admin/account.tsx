@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog, notify } from "@/lib/notify";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import * as XLSX from "xlsx";
@@ -794,7 +795,7 @@ export default function AdminAccountsPage() {
       if (detailUser?.id === deleteUser.id) setDetailUser(null);
       await loadAccounts();
     } catch (err) {
-      alert(getRequestErrorMessage(err, "Không thể xóa"));
+      notify.error(getRequestErrorMessage(err, "Không thể xóa"));
     } finally {
       setSubmitting(false);
     }
@@ -803,7 +804,10 @@ export default function AdminAccountsPage() {
   async function handleBulkDelete() {
     if (selectedIds.size === 0) return;
     if (
-      !confirm(`Xóa ${selectedIds.size} tài khoản đã chọn? Không thể hoàn tác.`)
+      !(await confirmDialog({
+        message: `Xóa ${selectedIds.size} tài khoản đã chọn? Không thể hoàn tác.`,
+        danger: true,
+      }))
     )
       return;
     setSubmitting(true);
@@ -817,7 +821,7 @@ export default function AdminAccountsPage() {
       setToast(`Đã xóa ${count} tài khoản thành công.`);
       await loadAccounts();
     } catch (err) {
-      alert(getRequestErrorMessage(err, "Không thể xóa"));
+      notify.error(getRequestErrorMessage(err, "Không thể xóa"));
     } finally {
       setSubmitting(false);
     }

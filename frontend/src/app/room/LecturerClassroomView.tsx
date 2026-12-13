@@ -12,6 +12,8 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Camera, ChevronLeft, ChevronRight, FileUp, ListChecks, Lock, MessageSquare, Mic, MonitorUp, PenTool, Presentation, Sparkles, Users, X } from "lucide-react";
 import { aiFetch } from "@/lib/ai";
+import { notify } from "@/lib/notify";
+import { isEmbeddedRoom, postToHost } from "@/lib/room-bridge";
 import api from "@/services/api";
 import type { CaptionNotice, TranScript } from "@/types";
 import { control, primary, StageVideo } from "./LiveClassroomView";
@@ -83,22 +85,29 @@ export default function LecturerClassroomView(props: Props) {
     return () => { request.abort(); window.clearInterval(timer); props.onRoomStatus(false); };
   }, [props.sessionId, props.onRoomStatus, retry]);
 
+  // Buổi chưa bắt đầu hoặc đã kết thúc: báo ngắn rồi mở trang chi tiết buổi học (không dừng ở một trang chắn).
+  const redirected = useRef("");
+  useEffect(() => {
+    if (!session || session.status === "live" || redirected.current === session.id + session.status) return;
+    redirected.current = session.id + session.status;
+    notify.info(session.status === "ended"
+      ? t("Buổi học đã kết thúc.", "This session has ended.")
+      : t("Buổi học chưa bắt đầu. Bấm “Bắt đầu buổi học” để vào lớp.", "The session has not started. Press “Start session” to enter."));
+    const href = "/giangvien/classroom/" + encodeURIComponent(session.id);
+    if (isEmbeddedRoom()) postToHost({ type: "navigate", href }); else window.location.assign(href);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
+
   if (!session || session.status !== "live") {
-    // Nói rõ vì sao chưa vào được phòng (thay cho một câu chung): buổi trực tiếp (offline), chưa bắt đầu, hoặc đã kết thúc.
-    const offline = session?.deliveryMode?.toUpperCase() === "OFFLINE";
-    const reason = !session ? t("Đang vào phòng học…", "Joining the classroom…")
-      : session.status === "ended" ? t("Buổi học đã kết thúc.", "This session has ended.")
-        : offline ? t("Buổi học này được lên lịch học trực tiếp (offline) nên không mở phòng học trực tuyến. Hãy đổi hình thức học sang Online trong lịch học rồi bắt đầu lại.",
-          "This session is scheduled as in-person (offline), so the online classroom is not available. Change the delivery mode to Online in the schedule, then start it again.")
-          : t("Buổi học chưa bắt đầu. Hãy bấm “Bắt đầu buổi học” ở trang chi tiết buổi học.", "The session has not started. Press “Start session” on the session details page.");
+    // Không còn trang chắn riêng: buổi chưa bắt đầu (online hay offline đều như nhau) thì báo bằng thông báo
+    // và chuyển về trang chi tiết buổi học, nơi có nút "Bắt đầu buổi học".
     return <main className="grid min-h-dvh place-items-center bg-[#0b132b] px-6 text-center text-white">
       <div className="max-w-md">
-        <p role={error ? "alert" : "status"}>{error ? t("Không tải được phòng học hoặc bạn không phụ trách buổi này.", "Could not load the classroom, or you are not in charge of this session.") : reason}</p>
-        <div className="mt-3 flex flex-wrap justify-center gap-2">
-          {error && <button className={primary} type="button" onClick={() => { setError(false); setRetry(value => value + 1); }}>{t("Thử lại", "Retry")}</button>}
-          {session && !error && session.status !== "ended" && <Link href={"/giangvien/classroom/" + encodeURIComponent(session.id)} className={primary}>{t("Mở chi tiết buổi học", "Open session details")}</Link>}
+        <p role={error ? "alert" : "status"}>{error ? t("Không tải được phòng học hoặc bạn không phụ trách buổi này.", "Could not load the classroom, or you are not in charge of this session.") : t("Đang vào phòng học…", "Joining the classroom…")}</p>
+        {error && <div className="mt-3 flex flex-wrap justify-center gap-2">
+          <button className={primary} type="button" onClick={() => { setError(false); setRetry(value => value + 1); }}>{t("Thử lại", "Retry")}</button>
           <button className={control} type="button" onClick={props.onExit}>{t("Về danh sách buổi học", "Back to sessions")}</button>
-        </div>
+        </div>}
       </div>
     </main>;
   }
@@ -519,8 +528,7 @@ function LecturerRoom({ session, enTrans, vnTrans, captionNotice, onDismissCapti
               {speechModes.map(([mode, lang]) => <button key={mode} type="button" aria-pressed={speechLang === lang} onClick={() => onSpeechLang(lang)}
                 title={lang === "en" ? t("Nói tiếng Anh, dịch sang tiếng Việt", "Speak English, translate to Vietnamese") : lang === "vi" ? t("Nói tiếng Việt, dịch sang tiếng Anh", "Speak Vietnamese, translate to English") : t("Tự nhận tiếng Việt / tiếng Anh", "Detect Vietnamese / English automatically")}
                 className="min-h-9 min-w-10 cursor-pointer px-2.5 py-1.5 aria-pressed:bg-[#1d63ed]">{mode}</button>)}
-            </div>
-            <span className="max-lg:landscape:hidden inline-flex items-center gap-1 rounded-full border border-blue-800 px-2 py-0.5 text-xs text-blue-200" aria-label={`English captions: ${englishCaptionStatus}`}>
+            </div>            <span className="max-lg:landscape:hidden inline-flex items-center gap-1 rounded-full border border-blue-800 px-2 py-0.5 text-xs text-blue-200" aria-label={`English captions: ${englishCaptionStatus}`}>
               <strong>EN</strong> {englishCaptionStatus}
             </span>
             <span className="max-lg:landscape:hidden inline-flex items-center gap-1 rounded-full border border-emerald-800 px-2 py-0.5 text-xs text-emerald-300" aria-label={`Vietnamese captions: ${vietnameseCaptionStatus}`}>
@@ -537,8 +545,7 @@ function LecturerRoom({ session, enTrans, vnTrans, captionNotice, onDismissCapti
               className="cursor-pointer rounded p-0.5 hover:bg-amber-900"><X size={14} aria-hidden /></button>}
           </div>}
           <div className="text-sm">
-            {/* Nhãn cột theo NGÔN NGỮ; ô nào là lời gốc được đánh dấu "Gốc" theo từng câu, nên đổi EN/VI/ALL giữa buổi
-                không làm sai nhãn các câu cũ. */}
+            {/* Nhãn cột theo NGÔN NGỮ (không theo gốc/dịch), nên đổi EN/VI/ALL giữa buổi không làm sai nhãn các câu cũ. */}
             <CaptionScrollBoth enTrans={enTrans} vnTrans={vnTrans} enLabel={t("Tiếng Anh (EN)", "English (EN)")}
               viLabel={t("Tiếng Việt (VI)", "Vietnamese (VI)")}
               enBadge={englishCaptionStatus} viBadge={vietnameseCaptionStatus} empty={t("Chưa có phụ đề. Bật mic và bắt đầu nói.", "No captions yet. Turn on the mic and start speaking.")} />

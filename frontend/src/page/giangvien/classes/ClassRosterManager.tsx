@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/lib/notify";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import axios from "axios";
 import * as XLSX from "xlsx";
@@ -176,7 +177,7 @@ export default function ClassRosterManager({ classId, onStudentsChanged }: {
   };
 
   const removeField = async (field: ClassRosterField) => {
-    if (!window.confirm(t.confirmDeleteField(field.label))) return;
+    if (!(await confirmDialog({ message: t.confirmDeleteField(field.label), danger: true }))) return;
     setBusy(true);
     setError("");
     try {
@@ -226,7 +227,7 @@ export default function ClassRosterManager({ classId, onStudentsChanged }: {
   };
 
   const removeStudent = async (student: ClassRosterStudent) => {
-    if (!window.confirm(t.confirmDelete(student.fullName))) return;
+    if (!(await confirmDialog({ message: t.confirmDelete(student.fullName), danger: true }))) return;
     setBusy(true);
     setError("");
     try {
