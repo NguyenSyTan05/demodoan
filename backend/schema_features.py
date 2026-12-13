@@ -30,6 +30,8 @@ OPTIONAL_SCHEMA = {
     ("assessment_contents", None): "009_assessment_content",
     ("student_sessions", "kicked_at"): "010_student_session_kick",
     ("sessions", "presenting_file_id"): "011_session_presenting_file",
+    ("domain_keywords", "term_key"): "012_specialized_keywords",
+    ("learning_content_jobs", None): "013_keyword_document_index",
     ("lecturers", "contact_email"): "020_account_profile_fields",
     ("lecturers", "birth_date"): "020_account_profile_fields",
     ("lecturers", "gender"): "020_account_profile_fields",

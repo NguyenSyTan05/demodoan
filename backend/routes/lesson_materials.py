@@ -9,6 +9,7 @@ from auth_utils import LECTURER_ROLE, STUDENT_ROLES, current_role, role_required
 from extensions import db
 from user_lookup import current_lecturer_id, current_student_id
 from lesson_notes import notebook
+from schema_features import has_column
 
 materials_bp = Blueprint("lesson_materials", __name__, url_prefix="/learning")
 MEMBERS = (LECTURER_ROLE, *STUDENT_ROLES)
@@ -72,8 +73,10 @@ def lesson(session_id):
         AND tt.target_language='VI' WHERE t.session_id=:sid AND (t.file_id IS NULL OR EXISTS (
         SELECT 1 FROM lecture_files f JOIN sessions s ON s.session_id=t.session_id
         WHERE f.file_id=t.file_id AND """ + VISIBLE_FILE + """)) ORDER BY t.chunk_index LIMIT 1000"""), params).scalars().all()
-    keywords = db.session.execute(text("""SELECT term_en,term_vi,explanation_vi,definition_en FROM domain_keywords k
-        WHERE k.term_key IS NULL AND (k.summary_id IN (SELECT summary_id FROM lesson_summaries WHERE session_id=:sid)
+    # term_key do migration 012 thêm; DB chưa áp migration thì bỏ điều kiện này thay vì làm hỏng cả trang học liệu.
+    only_plain = "k.term_key IS NULL AND" if has_column("domain_keywords", "term_key") else ""
+    keywords = db.session.execute(text(f"""SELECT term_en,term_vi,explanation_vi,definition_en FROM domain_keywords k
+        WHERE {only_plain} (k.summary_id IN (SELECT summary_id FROM lesson_summaries WHERE session_id=:sid)
           OR (k.summary_id IS NULL AND (k.class_id=:cid OR (k.class_id IS NULL AND k.course_id=:course))))
         ORDER BY term_en"""), params).mappings()
     result = notebook(chunks, saved, [dict(k) for k in keywords], bilingual=current_role() in STUDENT_ROLES)
